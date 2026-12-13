@@ -7,6 +7,9 @@ export const modes={
 }
 export const isMode=value=>typeof value==='string'&&Object.hasOwn(modes,value)
 export const modeTitle=level=>modes[level].label+' · '+modes[level].multiplier+'×'
+// All modes share the same timed recovery rules and leaderboard limits.
+export const recoveryLimit=4
+export const recoverySeconds=5
 // 10,000 points for a six-minute Easy climb, including any penalty time.
 export const scoreBase=360000*10000
 export const points=(level,ms)=>Math.round(scoreBase*modes[level].multiplier/ms)

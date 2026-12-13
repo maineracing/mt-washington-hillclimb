@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import {makeRoad,gates,Run,time,clamp,steeringAssist,offLimit,wallLength} from './public/drive.mjs'
+import {makeRoad,gates,Run,time,clamp,steeringAssist,wallLength} from './public/drive.mjs'
+import {recoveryLimit} from './public/difficulty.mjs'
 import {barrierSections} from './public/world.mjs'
 
 const road=makeRoad(JSON.parse(fs.readFileSync(new URL('public/road.json',import.meta.url))))
@@ -25,41 +26,51 @@ for(const gate of [0,gates.at(-1)])for(const side of [-1,1]){
     assert.ok(Math.abs(coord(1)-p.h+.22)<.001)
   }
   const line=new Run(road)
-  line.s=gate-.04;line.next=gates.indexOf(gate);line.v=12;line.d=side*2.3
-  line.offCount=4
+  line.s=gate-.04;line.next=gates.indexOf(gate)
+  for(let i=0;i<4;i++)line.recover()
+  line.v=12;line.d=side*2.3
   line.step(dt,1,0,0)
   assert.ok(line.s>=gate&&line.v>11&&side*line.d>2.29)
-  assert.ok(!line.dnf&&line.offCount===4)
+  assert.ok(!line.dnf&&line.recoveries===(gate===0?0:4))
   if(gate===gates.at(-1))assert.ok(line.finished)
 }
 console.log('Start and finish clearance passed on both sides')
 
-assert.equal(offLimit,4)
+assert.equal(recoveryLimit,4)
 for(const level of ['easy','medium','hard'])for(const start of [0,2]){
   const r=new Run(road,start,level)
+  for(let i=0;i<6;i++)r.recover()
+  assert.ok(!r.dnf&&r.elapsed===0&&r.penalty===0&&r.recoveries===0)
   r.s=gates[start]+20;r.next=start+1
   const width=road.point(r.s).w
-  for(let i=1;i<=offLimit;i++){
-    r.d=(i%2?1:-1)*(width+.1)
-    for(let j=0;j<240;j++)r.step(dt,0,1,0)
-    assert.equal(r.offCount,i)
-    assert.ok(r.off&&!r.dnf)
-    r.d=width-.01;r.step(dt,0,1,0)
-    r.d=width+.01;r.step(dt,0,1,0)
-    assert.equal(r.offCount,i,'Edge jitter counts once')
-    if(i%2)r.recover()
-    else{r.d=0;r.step(dt,0,1,0)}
-    assert.equal(r.offCount,i)
+  for(let i=0;i<=recoveryLimit;i++){
+    // Repeated departures and driving back onto the pavement remain free,
+    // including after all four timed rejoins have been used.
+    for(let j=0;j<6;j++){
+      r.d=(j%2?1:-1)*(width+.1)
+      r.step(dt,0,1,0)
+      assert.ok(r.off&&!r.dnf)
+      r.d=0
+      r.step(dt,0,1,0)
+      assert.ok(!r.off&&!r.dnf)
+    }
+    assert.equal(r.recoveries,i)
+    assert.equal(r.penalty,i*5)
+    r.d=width+.1;r.step(dt,0,1,0)
+    const before=r.elapsed
+    r.recover()
+    assert.equal(r.elapsed,before+5)
+    assert.equal(r.recoveries,i+1)
+    assert.equal(r.dnf,i===recoveryLimit)
+    if(!r.dnf)assert.ok(!r.off&&r.d===0)
   }
-  r.s=gates[r.end]-.01;r.next=r.end;r.v=15;r.d=road.point(r.s).w+.1
-  r.step(dt,1,0,0)
-  assert.ok(r.dnf&&!r.finished&&r.s<gates[r.end]&&r.offCount===5)
+  assert.ok(r.dnf&&!r.finished&&r.recoveries===5)
   const stopped={...r}
   r.recover();r.step(dt,1,0,-1)
   assert.deepEqual({...r},stopped)
-  assert.equal(new Run(road,start,level).offCount,0)
+  assert.equal(new Run(road,start,level).recoveries,0)
 }
-console.log('Four excursions permitted, fifth ends the run before scoring')
+console.log('Only five-second rejoins count. The fifth ends the run.')
 
 // Exercise the opening left at full throttle with a real key-sized tap.
 // This checks driver authority independently of the simulated driver's model.
@@ -107,10 +118,8 @@ function simulate(start,steering=true,level='easy'){
     assert.ok(run.rpm>=1500&&run.rpm<=9500)
     if(run.s<gates[start])assert.equal(run.elapsed,0)
   }
-  if(!steering){
-    assert.ok(run.dnf&&!run.finished&&run.offCount===5)
-    return
-  }
+  assert.equal(run.recoveries,0)
+  if(!steering)assert.ok(off>0)
   assert.ok(run.finished&&!run.dnf)
   assert.equal(run.s,gates[run.end])
   assert.equal(run.splits.length,start?1:5)

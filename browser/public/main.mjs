@@ -1,5 +1,5 @@
-import {modes,isMode,modeTitle,points,formatPoints} from './difficulty.mjs'
-import {makeRoad,Run,names,gates,time,clamp,offLimit} from './drive.mjs'
+import {modes,isMode,modeTitle,points,formatPoints,recoveryLimit,recoverySeconds} from './difficulty.mjs'
+import {makeRoad,Run,names,gates,time,clamp} from './drive.mjs'
 import {picture,title,software} from './scenery.mjs'
 import {beginAttempt,offerScore,showScores} from './scores.mjs'
 import {controls,navigate} from './controller.mjs'
@@ -11,7 +11,8 @@ const views=['chase','far','bumper']
 let scene,run,road,hero,mode='menu',camera=0,sound=true,previous=0,accum=0,notice='',until=0
 let pad=null,attempt=null,lastHUD=0,level='easy'
 const levels=Object.keys(modes)
-const rule=offLimit+' off-road trips allowed · DNF on the fifth'
+const penaltyLabel='+'+recoverySeconds+' s'
+const rule=recoveryLimit+' rejoins ('+penaltyLabel+' each) · DNF on the fifth'
 $('rule').textContent=rule
 const bestKey=id=>id==='easy'?'mw.best.1':'mw.best.1.'+id
 const bests={easy:[],medium:[],hard:[]}
@@ -118,9 +119,9 @@ function practice(){
 }
 function guide(){
   dialog('Controls',[
-    ['Accelerate / brake','W / S  ·  ↑ / ↓'],['Steer','A / D  ·  ← / →'],['Camera','C'],['Rejoin (+5 s)','E'],['Restart','R'],['Pause','Esc / P'],['Sound','M']
+    ['Accelerate / brake','W / S  ·  ↑ / ↓'],['Steer','A / D  ·  ← / →'],['Camera','C'],['Rejoin ('+penaltyLabel+')','E'],['Restart','R'],['Pause','Esc / P'],['Sound','M']
   ].map(([name,bind])=>'<div class="row">'+name+'<span>'+bind+'</span></div>').join('')+
-    '<p><strong>'+rule+'.</strong> A trip counts when the center of the car leaves the pavement. Staying off road counts once. Rejoining keeps the count.</p>'+
+    '<p><strong>'+rule+'.</strong> Only using Rejoin after the clock starts counts. Drive back onto the road yourself to avoid a penalty.</p>'+
     '<p>Select difficulty on the title screen with left and right or the bumpers. Medium halves steering help. Hard gives you almost full control and removes automatic centering. If you hit the edge, steer back and accelerate or rejoin.</p><p><strong id="padState">Connect a controller and press a button.</strong></p><p>Steer with the left stick. Accelerate with RT / R2 and brake with LT / L2. Y / △ changes cameras, D-pad up rejoins, X / □ restarts and Menu / Options pauses.</p><p>Use the D-pad and A / × in menus. For initials, cycle letters with left and right, then advance with A / ×.</p>',
     [['Back',mode==='paused'?pause:close,'primary']])
 }
@@ -141,7 +142,7 @@ function finish(){
     const stage=run.start?'sector':'climb'
     dialog('DNF · Wheel damage',
       '<div class="damage">Did not finish · '+modes[run.level].label+'</div>'+
-      '<p>The fifth trip off road bent a wheel. You can leave the road up to '+offLimit+' times per run.</p>'+
+      '<p>After five timed rejoins, a bent wheel ended your run. Drive back onto the road yourself to save your rejoins.</p>'+
       '<p>No score recorded. Restart the '+stage+' with a repaired car.</p>',
       [['Restart '+stage,()=>start(run.start),'primary'],['Main menu',menu]])
     return
@@ -168,7 +169,10 @@ function tell(msg,seconds=2){
 }
 function rejoin(){
   if(mode!=='race')return
-  run.recover();tell(run.next>run.start?'Rejoined  +5 s':'Rejoined',1.4)
+  run.recover()
+  if(run.dnf){finish();return}
+  if(run.next===run.start)tell('Rejoined · No penalty',1.4)
+  else tell(penaltyLabel+' · '+offStatus(),run.recoveries===recoveryLimit?3:1.5)
 }
 function changeCamera(){
   if(mode==='race'){camera=(camera+1)%views.length;tell(['Chase','Wide chase','Bumper'][camera],.8)}
@@ -305,7 +309,7 @@ function map(){
   g.lineWidth=5;g.strokeStyle='#151b27';g.stroke();g.fillStyle='#ff6924';g.fill();g.restore()
 }
 function offStatus(){
-  return 'Off road '+run.offCount+'/'+offLimit+(run.offCount===offLimit?' · Next is DNF':'')
+  return 'Rejoins '+run.recoveries+'/'+recoveryLimit+(run.recoveries===recoveryLimit?' · Next is DNF':'')
 }
 function updateHUD(now){
   const {s,v,gear,rpm,start,end,elapsed}=run
@@ -316,9 +320,13 @@ function updateHUD(now){
   $('progress').firstElementChild.style.transform='scaleX('+clamp((s-gates[start])/(gates[end]-gates[start]),0,1)+')'
   $('tip').hidden=run.next>start||v>1
   $('recover').hidden=!run.off
-  if(!run.dnf&&$('offs').textContent!==offStatus()){
+  if(run.off){
+    const label=run.next===start?'Rejoin free':run.recoveries===recoveryLimit?'Rejoin · DNF':'Rejoin '+penaltyLabel
+    if($('recover').textContent!==label)$('recover').textContent=label
+  }
+  if($('offs').textContent!==offStatus()){
     $('offs').textContent=offStatus()
-    $('offs').classList.toggle('limit',run.offCount===offLimit)
+    $('offs').classList.toggle('limit',run.recoveries===recoveryLimit)
   }
   $('message').textContent=now<until?notice:''
   if(lastHUD===0||now-lastHUD>80){
@@ -338,7 +346,7 @@ function frame(now){
   if(mode!=='race')return
   accum+=previous?clamp((now-previous)*.001,0,.2):0
   previous=now
-  const next=run.next,offs=run.offCount
+  const next=run.next
   while(accum>=1/120){
     run.step(1/120,gas,brake,steer);accum-=1/120
   }
@@ -351,8 +359,6 @@ function frame(now){
       tell(names[next]+'  '+(high.length&&!run.start?(diff>0?'+':'')+diff.toFixed(2)+' s':time(run.elapsed)))
     }
   }
-  if(run.dnf){finish();return}
-  if(run.offCount!==offs)tell(offStatus(),run.offCount===offLimit?3:1.5)
   scene.render(run,views[camera],brake)
   updateHUD(now)
   if(sound)engine.play(run)

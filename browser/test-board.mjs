@@ -34,12 +34,12 @@ async function run(initials,ms=375123,difficulty='easy'){
 }
 assert.deepEqual(await list(),[])
 const full=await run('abc')
-for(const invalid of [{initials:'A1'},{initials:'LONG'},{splits:[12340]},{penalty:-5000},{splits:[1,2,3,4,5]}]){
+for(const invalid of [{initials:'A1'},{initials:'LONG'},{splits:[12340]},{penalty:-5000},{penalty:25000},{penalty:5500},{splits:[1,2,3,4,5]}]){
   await call('scores',{...full,...invalid},400)
 }
 await call('scores',{...full,...await call('start',{})},409)
 assert.deepEqual(await list(),[])
-assert.equal((await call('scores',full)).improved,true)
+assert.equal((await call('scores',{...full,penalty:20000})).improved,true)
 await call('scores',full,409)
 assert.equal((await call('scores',await run('ABC',390123))).improved,false)
 assert.equal((await call('scores',await run('ABC',371123))).improved,true)

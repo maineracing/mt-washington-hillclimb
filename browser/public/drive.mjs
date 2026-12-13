@@ -1,8 +1,7 @@
-import {modes,isMode} from './difficulty.mjs'
+import {modes,isMode,recoveryLimit,recoverySeconds} from './difficulty.mjs'
 export const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
 export const mix=(a,b,t)=>a+(b-a)*t
 export const gates=[0,3020,6210,8090,10292,11908]
-export const offLimit=4
 export const wallLength=12
 export const wallInset=1.45 // clearance from asphalt to inside face, in metres
 export const gateOffset=wallInset+.25
@@ -59,18 +58,25 @@ export class Run {
     this.next=start
     this.splits=[]
     this.elapsed=this.penalty=this.recoveries=this.spin=0
-    this.offCount=0
     this.finished=this.dnf=false
     this.center()
   }
   center() {
     this.v=this.d=this.heading=this.steer=this.throttle=this.gear=this.shift=this.acc=this.lateral=0
     this.rpm=1500
-    this.off=this.excursion=this.contact=false
+    this.off=this.contact=false
   }
   recover() {
     if(this.finished||this.dnf)return
-    if(this.next>this.start){this.penalty+=5;this.elapsed+=5;this.recoveries++}
+    if(this.next>this.start){
+      this.penalty+=recoverySeconds
+      this.elapsed+=recoverySeconds
+      if(++this.recoveries>recoveryLimit){
+        this.dnf=true
+        this.v=0
+        return
+      }
+    }
     this.center()
   }
   step(dt,gas,brake,steering) {
@@ -114,18 +120,7 @@ export class Run {
       if(!this.contact)this.v*=.27
       this.contact=true
     }else if(Math.abs(this.d)<edge-.2)this.contact=false
-    // Count the car's centre crossing the pavement edge once. Require a
-    // clear return onto the road so edge jitter can't consume another chance.
     this.off=Math.abs(this.d)>p.w
-    if(Math.abs(this.d)<p.w-.35)this.excursion=false
-    if(this.off&&!this.excursion){
-      this.excursion=true
-      if(++this.offCount>offLimit){
-        this.dnf=true
-        this.v=0
-        return
-      }
-    }
     // A barrier must not guide the car through a whole sector on the throttle.
     // Steering back onto the road or recovering releases a Hard-mode stop.
     if(this.level==='hard'&&this.contact&&Math.sign(this.d)*steering>=0){

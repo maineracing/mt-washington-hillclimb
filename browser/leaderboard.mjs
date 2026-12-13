@@ -1,6 +1,7 @@
-import {modes,isMode,scoreBase} from './public/difficulty.mjs'
+import {modes,isMode,scoreBase,recoveryLimit,recoverySeconds} from './public/difficulty.mjs'
 // Hosted on D1. The local server uses the same SQL against SQLite.
 const expiry=24*60*60*1000
+const recoveryMS=recoverySeconds*1000
 const distances=[3020,3190,1880,2202,1616]
 // Generate SQL from the same fixed multipliers the finish screen uses.
 // All prefixes and mode names below come from the application, never a request.
@@ -44,7 +45,7 @@ export async function leaderboard(request,db){
   const {ticket,splits,penalty}=body
   const initials=body.initials.toUpperCase()
   if(typeof ticket!=='string'||ticket.length!==36||!Array.isArray(splits)||splits.length!==5||
-     !Number.isSafeInteger(penalty)||penalty<0||penalty%5000!==0)
+     !Number.isSafeInteger(penalty)||penalty<0||penalty%recoveryMS!==0||penalty>recoveryLimit*recoveryMS)
     return fail('A timed full climb is required.')
   // Cumulative milliseconds. Allow for the inside line as well as gearing.
   if(splits.some((t,i)=>!Number.isSafeInteger(t)||t-(splits[i-1]??0)<distances[i]*12)||
