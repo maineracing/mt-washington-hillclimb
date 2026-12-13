@@ -1,12 +1,14 @@
 # Mt Washington Hillclimb
 
+**[Play in Browser](https://mount-washington-hillclimb.maineracing.chatgpt.site/)** · [Contribute to the browser game](browser/README.md) · [All platforms](platforms/README.md)
+
 Drive the **Hill Climb Car** from the Toll House to the summit of Mount Washington. Race the clock on the Auto Road, practice individual sectors, or tune the suspension and brakes in the garage and compare setups on the test pad.
 
 ## Play or contribute in a browser
 
 The [browser edition](browser/README.md) runs independently of the Unreal project. It includes the full timed climb, four practice sectors, keyboard, touch and standard gamepad controls, and a shared initials leaderboard. All client code, game assets, score API and browser tests live in [browser/](browser/).
 
-With Node.js 24 or newer, run `node browser/serve.mjs` from the repository root and open [the game](http://127.0.0.1:8148/). No package installation or release download is needed. The [contributor guide](browser/README.md) includes a sparse checkout for working on just that folder.
+With Node.js 24 or newer, run `node browser/serve.mjs` from the repository root and open [the local game](http://127.0.0.1:8148/). No package installation or release download is needed. The [contributor guide](browser/README.md) includes a sparse checkout for working on just that folder.
 
 ## Download and drive
 
