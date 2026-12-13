@@ -63,3 +63,4 @@ Thumbs.db
 *.mobileprovision
 **/Config/DefaultCrypto.ini
 **/Config/DefaultEncryption.ini
+/browser/.openai/
