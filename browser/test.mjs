@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import {makeRoad,gates,Run,time,clamp} from './public/drive.mjs'
+import {makeRoad,gates,Run,time,clamp,steeringAssist} from './public/drive.mjs'
 
 const road=makeRoad(JSON.parse(fs.readFileSync(new URL('public/road.json',import.meta.url))))
 const dt=1/120
@@ -12,6 +12,22 @@ for(let m=0;m<=11908;m+=2){
   assert.ok(p.w>2.9&&p.w<3.2)
   assert.ok(Math.abs(road.curve(m))<.1)
 }
+// Exercise the opening left at full throttle with a real key-sized tap.
+// This checks driver authority independently of the simulated driver's model.
+function openingOffset(direction){
+  const run=new Run(road)
+  for(let tick=0;tick<360;tick++){
+    const tap=tick>=180&&tick<222
+    run.step(dt,1,0,tap?direction:0)
+  }
+  return run.d
+}
+const neutral=openingOffset(0)
+assert.ok(neutral>1.5&&neutral<2.1,'Hands off should drift wide but stay on the pavement for three seconds')
+assert.ok(Math.abs(openingOffset(-1))<.75,'A short left tap should hold the opening line')
+assert.ok(openingOffset(1)>neutral+0.8,'The assist should not override countersteering')
+assert.ok(steeringAssist(45)<steeringAssist(20))
+
 function simulate(start,steering=true){
   const run=new Run(road,start)
   let off=0,topGear=0,target,angle
@@ -20,7 +36,7 @@ function simulate(start,steering=true){
       // Follow the recommended line with a feed-forward steering input and a
       // small lateral correction. Look 100 metres ahead for braking points.
       const {v,s,d,heading}=run
-      const feed=(.21+v*.002+Math.max(0,v-26)*.009)*road.curve(s+3)*v*v/Math.min(16,1.4+v*.59)
+      const feed=(1-steeringAssist(v))*road.curve(s+3)*v*v/Math.min(16,1.4+v*.59)
       angle=clamp(feed-d*.48-heading*3,-1,1)
       target=50
       for(let j=0;j<100;j+=5){

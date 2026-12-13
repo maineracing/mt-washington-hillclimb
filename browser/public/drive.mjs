@@ -38,6 +38,10 @@ export function makeRoad(points) {
 const gears=[3.12,2.28,1.77,1.44,1.21,1.06]
 const torque=[120,160,210,270,330,425,555,710,840,905,922,907,832,771,715,668,624,581,534,484,430]
 const rpmPerMS=4.44*60/(2*Math.PI*.325)
+// Fraction of the required cornering force supplied without steering input.
+// Fade more quickly above 94 km/h. Keep full steering authority for the driver.
+export const steeringAssist=v=>clamp(.54-v*.002-Math.max(0,v-26)*.009,.22,.54)
+
 export class Run {
   constructor(road,start=0) {
     this.road=road
@@ -81,13 +85,10 @@ export class Run {
     const force=this.shift || this.rpm>=9500?0:mix(torque[j],torque[j+1],ix-j)*derate*ratio*4.44*.85/.325
     const q=.5*rho(p.h)*v*v, g=9.81
     const grip=(g+q*3.2/1120)*1.5*(1-.65*gravel)
-    // Stabilized steering in the road tangent frame. The assist supplies part
-    // of the bend demand. The player places the car and manages corner speed.
     const demand=k*v*v
-    const assist=clamp(.79-v*.002-Math.max(0,v-26)*.009,.43,.79)
     const driver=this.steer*Math.min(16,1.4+v*.59,v*v*.24)
-    const recenter=clamp(d,-2,2)*Math.min(.42,v*.13)*(1-Math.abs(this.steer))
-    const lat=clamp(assist*demand+driver-recenter,-grip,grip)
+    const recenter=clamp(d,-2,2)*Math.min(.16,v*.05)*(1-Math.abs(this.steer))
+    const lat=clamp(steeringAssist(v)*demand+driver-recenter,-grip,grip)
     this.lateral=lat
     const traction=grip*Math.sqrt(Math.max(.18,1-(lat/grip)**2))
     const drive=brake?-Math.min(17,traction*1.25)*brake:Math.min(force*this.throttle/1120,traction)
