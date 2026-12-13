@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "revision": "progressive_bump_lane_1",
+  "lane_center_y_m": 60,
+  "start_x_m": 5,
+  "measurement_start_x_m": 42,
+  "measurement_end_x_m": 83,
+  "brake_start_x_m": 85,
+  "target_speed_kmh": 30,
+  "settle_duration_s": 4,
+  "lane_departure_limit_m": 1,
+  "speed_error_limit_kmh": 2,
+  "max_sample_interval_s": 0.025,
+  "vertical_acceleration_filter_hz": 10,
+  "bumps": [
+    {"center_x_m": 45, "height_m": 0.025, "length_m": 0.6, "width_m": 6},
+    {"center_x_m": 60, "height_m": 0.05, "length_m": 0.6, "width_m": 6},
+    {"center_x_m": 75, "height_m": 0.075, "length_m": 0.6, "width_m": 6}
+  ]
+}

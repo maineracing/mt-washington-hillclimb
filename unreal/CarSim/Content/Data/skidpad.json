@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "revision": "flat_circle_25m_1",
+  "center_x_m": -35,
+  "center_y_m": 50,
+  "radius_m": 25,
+  "target_speed_kmh": 30,
+  "settle_duration_s": 4,
+  "warmup_laps": 1,
+  "measurement_laps": 1,
+  "speed_error_limit_kmh": 1,
+  "radial_error_limit_m": 1,
+  "departure_limit_m": 2,
+  "heading_error_limit_deg": 10,
+  "speed_std_limit_kmh": 0.3,
+  "lateral_accel_std_limit_m_s2": 0.25,
+  "yaw_rate_std_limit_deg_s": 0.5,
+  "roll_std_limit_deg": 0.5,
+  "max_sample_interval_s": 0.012,
+  "surface_height_m": 0,
+  "surface_tolerance_m": 0.005,
+  "surface_corridor_half_width_m": 1.5
+}

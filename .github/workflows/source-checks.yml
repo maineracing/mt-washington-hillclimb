@@ -1,0 +1,32 @@
+name: Standalone physics
+"on": [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  physics:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile and run C++17 tests without Unreal
+        shell: bash
+        run: |
+          mkdir -p builds/tests
+          for test in hill_differential tire_response; do
+            clang++ -std=c++17 "scripts/test_$test.cpp" -o "builds/tests/$test.exe"
+            "./builds/tests/$test.exe"
+          done
+      - name: Check Windows launcher on a source-only checkout
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $output = & .\platforms\windows\VehicleLab.cmd hill 2>&1
+          if ($LASTEXITCODE -ne 1 -or "$output" -notmatch 'Missing Vehicle Lab content') {
+            throw "Unexpected launcher response: $output"
+          }
+          exit 0

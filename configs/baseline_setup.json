@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "vehicle_geometry_revision": "midnight-0.5.0",
+  "physics_model": "rigid_chassis_direct_wheel_springs_v1",
+  "parameters": {
+    "mass_kg": 1120,
+    "front_weight_fraction": 0.58,
+    "cg_height_cm": 50,
+    "cg_right_cm": 0,
+    "front_spring_n_m": 50000,
+    "rear_spring_n_m": 50000,
+    "front_damping_ratio": 0.45,
+    "rear_damping_ratio": 0.45,
+    "bump_travel_cm": 8,
+    "droop_travel_cm": 12,
+    "tire_grip_multiplier": 1,
+    "max_steering_deg": 30,
+    "engine_torque_nm": 300,
+    "front_brake_nm": 1500,
+    "rear_brake_nm": 1000
+  }
+}

@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "vehicle_geometry_revision": "midnight-0.5.0",
+  "physics_model": "rigid_chassis_direct_wheel_springs_v1",
+  "runtime_effect": "Documentation only; does not override setup values or recorded experiments.",
+  "baseline_source": "configs/baseline_setup.json",
+  "measured_vehicle_inputs": false,
+  "parameters": {
+    "mass_kg": {
+      "baseline_value": 1120,
+      "status": "assumed",
+      "meaning": "Assumed total rigid chassis mass; no component mass aggregation.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "front_weight_fraction": {
+      "baseline_value": 0.58,
+      "status": "assumed",
+      "meaning": "Assumed front axle fraction; converted to local COM X using declared axle positions.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "cg_height_cm": {
+      "baseline_value": 50,
+      "status": "assumed",
+      "meaning": "Assumed chassis-root local Z, not a measured road-to-COM height.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "cg_right_cm": {
+      "baseline_value": 0,
+      "status": "assumed",
+      "meaning": "Assumed local Y/right offset.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "front_spring_n_m": {
+      "baseline_value": 50000,
+      "status": "assumed",
+      "meaning": "Assumed direct wheel spring rate; no linkage-derived motion ratio.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "rear_spring_n_m": {
+      "baseline_value": 50000,
+      "status": "assumed",
+      "meaning": "Assumed direct wheel spring rate; no linkage-derived motion ratio.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "front_damping_ratio": {
+      "baseline_value": 0.45,
+      "status": "assumed",
+      "meaning": "Assumed native dimensionless damping ratio; no measured compression/rebound curve.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "rear_damping_ratio": {
+      "baseline_value": 0.45,
+      "status": "assumed",
+      "meaning": "Assumed native dimensionless damping ratio; no measured compression/rebound curve.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "bump_travel_cm": {
+      "baseline_value": 8,
+      "status": "assumed",
+      "meaning": "Assumed native suspension trace limit.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "droop_travel_cm": {
+      "baseline_value": 12,
+      "status": "assumed",
+      "meaning": "Assumed native suspension trace/free-length setting.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "tire_grip_multiplier": {
+      "baseline_value": 1,
+      "status": "assumed",
+      "meaning": "Assumed native tire-model multiplier; not a measured friction coefficient.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "max_steering_deg": {
+      "baseline_value": 30,
+      "status": "assumed",
+      "meaning": "Assumed native maximum roadwheel steering angle.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "engine_torque_nm": {
+      "baseline_value": 300,
+      "status": "assumed",
+      "meaning": "Assumed peak engine torque scale, with illustrative normalized torque curve.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "front_brake_nm": {
+      "baseline_value": 1500,
+      "status": "assumed",
+      "meaning": "Assumed maximum service brake torque per front wheel.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    },
+    "rear_brake_nm": {
+      "baseline_value": 1000,
+      "status": "assumed",
+      "meaning": "Assumed maximum service brake torque per rear wheel.",
+      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+    }
+  },
+  "reference_geometry": {
+    "status": "illustrative_asset_reference_not_verified_real_car",
+    "wheelbase_cm": 267.5,
+    "track_cm": 185,
+    "tire_radius_cm": 32.5,
+    "source": "assets/prepared/rig_report.json",
+    "axes": "Unreal chassis root: X forward, Y right, Z up, cm"
+  },
+  "derived_quantities": {
+    "local_com_x_cm": "-131.5 + 267.5 * front_weight_fraction",
+    "static_corner_loads": "Level-ground rigid-chassis equilibrium estimate; compared separately with native settled support.",
+    "corner_frequency": "sqrt(k / estimated corner mass) / (2*pi); independent-corner estimate, not coupled body modes."
+  },
+  "unknown_measured_inputs": [
+    "Corner weights and measured CG location relative to road and chassis root",
+    "Chassis and component inertia tensors and separate unsprung masses",
+    "Suspension pickup coordinates, joints, motion ratios, compliance and anti-roll-bar laws",
+    "Tire force/slip/load/pressure/temperature curves and enveloping",
+    "Damper compression/rebound force-versus-velocity curves and bump stops",
+    "Measured engine torque curve, driveline losses, brake characteristics, aero coefficients",
+    "Material, section, joint and fatigue data needed for strength predictions"
+  ],
+  "next_calibration_step": "Obtain a measured dimension and corner-weight sheet for one specified real configuration before fitting other inputs."
+}

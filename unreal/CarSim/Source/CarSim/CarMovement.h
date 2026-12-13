@@ -1,0 +1,45 @@
+#pragma once
+
+#include "ChaosWheeledVehicleMovementComponent.h"
+#include "Midnight2026.h"
+#include "CarDriverAids.h"
+#include "CarMovement.generated.h"
+
+namespace Midnight2026
+{
+    // Returns a factor relative to the center material and updates the tire normal.
+    float SampleTread(UWorld& World, FHitResult& Center, const FVector& Start, const FVector& End,
+        const FVector& Offset, const FCollisionQueryParams& Query, const FCollisionResponseParams& Channels);
+}
+
+// A simulation can outlive its game-thread owner during a setup change.
+// Publish both normalized readings together without accessing a pawn on the physics thread.
+struct FCarPowerReading
+{
+    // The game thread supplies the local uphill heading relative to the car.
+    TAtomic<float> HillAlignment{1.f};
+    TAtomic<uint32> Packed{0};
+    void Publish(float Spool, float Pedal)
+    {
+        Packed.Store((uint32(FMath::RoundToInt(Spool*10000.f))<<16) | uint32(FMath::RoundToInt(FMath::Clamp(Pedal,0.f,1.f)*10000.f)));
+    }
+    FVector2f Read() const
+    {
+        const uint32 Value=Packed.Load();
+        return FVector2f(float(Value>>16)*.0001f,float(Value&0xffff)*.0001f);
+    }
+};
+
+UCLASS()
+class CARSIM_API UCarMovement : public UChaosWheeledVehicleMovementComponent
+{
+    GENERATED_BODY()
+public:
+    // Copied into the physics-thread simulation on creation.
+    bool bMidnight2026 = false;
+    FCarDriverAids DriverAids;
+    Midnight2026::FHandling Handling;
+    TSharedPtr<FCarPowerReading,ESPMode::ThreadSafe> PowerReading;
+protected:
+    virtual TUniquePtr<Chaos::FSimpleWheeledVehicle> CreatePhysicsVehicle() override;
+};

@@ -1,0 +1,15 @@
+# Preserve asset and evidence checksums, including original line endings.
+* -text
+*.command text eol=lf
+*.cmd text eol=crlf
+
+# Keep native design assets and evidence archives as binary Git objects.
+*.blend binary
+*.fbx binary
+*.glb binary
+*.uasset binary
+*.umap binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.zip binary

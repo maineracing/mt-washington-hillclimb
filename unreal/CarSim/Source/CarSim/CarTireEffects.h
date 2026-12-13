@@ -1,0 +1,45 @@
+#pragma once
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "TireResponse.h"
+#include "CarTireEffects.generated.h"
+
+// One world-space batch for all three kinds of airborne material.
+UCLASS()
+class UCarTireEffects : public UInstancedStaticMeshComponent
+{
+    GENERATED_BODY()
+public:
+    UCarTireEffects();
+    void Update(class ACarPawn& Car, float Delta);
+    void ResetEffects();
+    int32 ActiveParticles() const { return Particles.Num(); }
+
+private:
+    struct FTire
+    {
+        TireResponse::FResponse Response;
+        FVector Anchor=FVector::ZeroVector;
+        float Ink=0, StillTime=0, Puffs=0, Chips=0;
+        bool Stamped=false;
+    };
+    struct FParticle
+    {
+        FVector Position, Velocity;
+        FLinearColor Color;
+        float Age, Life, Size, Angle;
+        bool Chip;
+    };
+    FTire Tires[4];
+    FRandomStream Random{6517};
+    TArray<FParticle> Particles;
+    UPROPERTY() TObjectPtr<UMaterialInterface> RubberMaterial;
+    TArray<TWeakObjectPtr<class UDecalComponent>> Marks;
+    int32 NextMark=0;
+
+    void Deposit(FTire& Tire, const FVector& Point, const FVector& Forward, float Width,
+        float Speed, float Ink, float Delta);
+    void Spray(FTire& Tire, const FVector& Point, const FVector& Velocity, const FVector& Kick,
+        const FVector& Outward, const TireResponse::FOutput& Output, float Delta);
+    void DrawParticles(float Delta);
+};
