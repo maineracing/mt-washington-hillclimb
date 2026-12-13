@@ -1,6 +1,12 @@
 # Windows · Win64
 
-**Experimental.** Build locally using this checkout. The v0.24.0 release provides the assets.
+## Play on Windows x64
+
+[Download the standalone Windows game](https://github.com/maineracing/mt-washington-hillclimb/releases/download/v0.24.0/Mt-Washington-Hillclimb-0.24.0-Windows-x64.zip). Extract the entire ZIP, open the **Mt Washington Hillclimb** folder and run **CarSim.exe**. Keep the accompanying files and folders together. Press **F5** in the garage to start the climb. The game is experimental and runs without Unreal Editor or Visual Studio.
+
+## Build from source
+
+Use the current `main` branch for the Windows fixes and the v0.24.0 project ZIP for the assets.
 
 1. Clone this revision to a short path such as `C:\Games\Hillclimb`. Download the **Unreal-5.8** ZIP from [the release](https://github.com/maineracing/mt-washington-hillclimb/releases/tag/v0.24.0). Copy only `unreal\CarSim\Content\VehicleLab\` and `Mapping\` from inside the ZIP's top folder to the same paths in your checkout. The ZIP's source predates the Windows fixes.
 2. Install the engine and tools below.
@@ -27,7 +33,7 @@ platforms\windows\VehicleLab.cmd garage
 platforms\windows\VehicleLab.cmd hill
 ```
 
-If the launcher reports missing content, check that `unreal\CarSim\Content\VehicleLab\Maps\TestPad.umap` exists. GitHub's automatic source ZIP omits the game assets.
+If the development launcher reports missing content, check that `unreal\CarSim\Content\VehicleLab\Maps\TestPad.umap` exists. GitHub's automatic source ZIP omits the game assets.
 
 To build the standalone Win64 Shipping game, run `platforms\windows\VehicleLab.cmd package`. Keep the entire `builds\windows\` folder together, including the credits, runtime terms and mapping data. Start the game with `CarSim.exe`.
 

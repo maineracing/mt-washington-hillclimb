@@ -14,12 +14,13 @@ With Node.js 24 or newer, run `node browser/serve.mjs` from the repository root 
 
 | Download | What you get | How to start |
 | --- | --- | --- |
+| [Windows game · x64](https://github.com/maineracing/mt-washington-hillclimb/releases/download/v0.24.0/Mt-Washington-Hillclimb-0.24.0-Windows-x64.zip) | Standalone game. No editor required. | Extract the entire ZIP and run **CarSim.exe** inside **Mt Washington Hillclimb**. |
 | [Mac app · Apple silicon](https://github.com/maineracing/mt-washington-hillclimb/releases/download/v0.24.0/Mt-Washington-Hillclimb-0.24.0-macOS-arm64.zip) | Standalone game. No editor required. | Extract the ZIP, read `Start Here.txt` and open **Mt Washington Hillclimb.app**. |
 | [Complete Unreal project · Windows x64 and Mac](https://github.com/maineracing/mt-washington-hillclimb/releases/download/v0.24.0/Mt-Washington-Hillclimb-0.24.0-Unreal-5.8.zip) | C++ source, both maps and all 157 Unreal assets. Requires Unreal Engine 5.8 and a C++ toolchain. | Extract the ZIP. Follow the [Windows](platforms/windows/README.md) or [Mac](platforms/macos/README.md) guide. |
 
-Both downloads include the mountain terrain, road, forest, scenery, custom car, driver, suspension hardware, test facility and materials. Neither requires Blender. Use the named downloads above or visit [Releases for checksums](https://github.com/maineracing/mt-washington-hillclimb/releases/tag/v0.24.0). GitHub's **Code → Download ZIP** and automatic source archives omit the Unreal assets.
+All three downloads include the mountain terrain, road, forest, scenery, custom car, driver, suspension hardware, test facility and materials. No Blender installation is needed. Use the named downloads above or visit [Releases for checksums](https://github.com/maineracing/mt-washington-hillclimb/releases/tag/v0.24.0). GitHub's **Code → Download ZIP** and automatic source archives omit the Unreal assets.
 
-The Mac app is locally signed and unnotarized. macOS may block it. Windows support is experimental. To build a standalone Win64 game, use the [Windows guide](platforms/windows/README.md) with this checkout and the assets from the full project ZIP. The v0.24.0 download predates the Windows source fixes.
+The Mac app is locally signed and unnotarized. macOS may block it. The Windows game is experimental and includes the Win64 fixes. To build it yourself, follow the [Windows guide](platforms/windows/README.md). The Unreal project ZIP supplies the assets, and the current `main` branch supplies the updated Windows source.
 
 ## First drive
 
