@@ -1,6 +1,14 @@
 # macOS
 
-Install Unreal Engine 5.8 and its compatible Xcode toolchain. Run these commands in the repository root. If needed, set `UE_ENGINE_ROOT` to your installation folder before running them.
+## Play on Apple silicon
+
+Download the **macOS-arm64** ZIP from [the release](https://github.com/maineracing/mt-washington-hillclimb/releases/tag/v0.24.0). Extract it and open **Mt Washington Hillclimb.app**. Read `Start Here.txt` and the included terms. Choose **Mount Washington** in the garage or press **F5**. The app is locally signed and unnotarized, so macOS may block it.
+
+## Build from the project
+
+Download and extract the **Unreal-5.8** ZIP from the same release. It includes the complete game content. Install Unreal Engine 5.8 and a compatible Xcode toolchain. Double-click **Drive Mount Washington.command** in the extracted folder to build the missing module and start the climb.
+
+To build manually, run these commands in the project root. Set `UE_ENGINE_ROOT` to your installation folder if needed.
 
 ```sh
 export UE_ENGINE_ROOT="${UE_ENGINE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
@@ -9,10 +17,6 @@ export UE_ENGINE_ROOT="${UE_ENGINE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
   -WaitMutex -NoHotReloadFromIDE -NoUBA
 ```
 
-## Drive with local content
-
-The public source tree omits the Unreal assets. If you have the matching content, place the entire `VehicleLab` folder under `unreal/CarSim/Content/`. Keep the original folder names, including `Maps/TestPad.umap` and `HillClimb/MountWashington.umap` inside `VehicleLab`.
-
 Launch the garage or start a climb directly in the editor's game mode.
 
 ```sh
@@ -20,8 +24,4 @@ Launch the garage or start a climb directly in the editor's game mode.
 ./Drive\ Mount\ Washington.command
 ```
 
-For a custom engine path, launch from the terminal where you set `UE_ENGINE_ROOT`.
-
-## Packaged builds
-
-Use `builds/macos/` for local packaging. Verify both maps, setup persistence, input and audio on a clean Mac without the editor. After distribution review, attach the tested package as `VehicleLab-<version>-macOS.zip` to the versioned release.
+For a custom engine path, launch from the terminal where you set `UE_ENGINE_ROOT`. If you see a missing content error, check that you extracted the full project ZIP and that `unreal/CarSim/Content/VehicleLab/` is present.

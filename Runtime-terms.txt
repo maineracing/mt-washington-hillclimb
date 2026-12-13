@@ -1,0 +1,14 @@
+Mt Washington Hillclimb • Packaged game
+
+You may download and run this build to play the simulator. You may use the
+embedded Unreal Engine technology only as necessary to run this game.
+By running the game you agree to these terms.
+
+To the extent permitted by applicable law, the publisher disclaims all
+representations, warranties, conditions and liabilities relating to the
+Unreal Engine licensed technology, including those of Epic Games, Inc.,
+its affiliates and licensors. No separate rights to that technology are
+granted by this download.
+
+The credits identify separately licensed data and artwork. These terms
+do not limit rights granted by their respective licenses.

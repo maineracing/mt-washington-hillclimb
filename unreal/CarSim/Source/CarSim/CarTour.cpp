@@ -8,6 +8,7 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/SplineComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -19,7 +20,7 @@ namespace
 {
 struct FShot { ECarTourShot Id; float Start; const TCHAR* Title; };
 constexpr FShot Shots[] = {
-    {ECarTourShot::Bodywork, 0, TEXT("Midnight")},
+    {ECarTourShot::Bodywork, 0, TEXT("Hill Climb Car")},
     {ECarTourShot::Setup, 6, TEXT("Chassis setup")},
     {ECarTourShot::Circuit, 12, TEXT("Handling circuit")},
     {ECarTourShot::Acceleration, 17, TEXT("Power delivery")},
@@ -160,6 +161,15 @@ void ACarPawn::UpdateTour(float Delta)
 void ACarPawn::CalcCamera(float Delta, FMinimalViewInfo& View)
 {
     Super::CalcCamera(Delta,View);
+    FrameLabCamera(Delta,View);
+    // Check the final camera, including walkthroughs and replays. Hide just
+    // the seated body when looking through the helmet, leaving the arms visible.
+    const FVector Head=DriverBody->GetComponentTransform().TransformPosition(FVector(-20,-34,118));
+    DriverBody->SetVisibility(FVector::DistSquared(Head,View.Location)>25.*25.,false);
+}
+
+void ACarPawn::FrameLabCamera(float Delta, FMinimalViewInfo& View)
+{
     if (FCarHillFilm::Enabled()) { FCarHillFilm::Camera(View); return; }
     if(Study.IsReplay() && Study.Frames.IsValidIndex(Study.Frame)){
         const auto& Frame=Study.Frames[Study.Frame];
@@ -171,7 +181,7 @@ void ACarPawn::CalcCamera(float Delta, FMinimalViewInfo& View)
     }
     const auto Cockpit=[&](){
         View.Location=GetActorTransform().TransformPosition(DriverEye());
-        View.Rotation=(GetActorQuat()*FRotator(-2,0,0).Quaternion()).Rotator();
+        View.Rotation=(GetActorQuat()*FRotator(CockpitPitch,0,0).Quaternion()).Rotator();
         View.FOV=CockpitFov;View.PerspectiveNearClipPlane=2;
     };
     if(SpringComparison.Active && !SpringComparison.Finished){
@@ -249,7 +259,7 @@ void ACarLabHUD::DrawTour(ACarPawn* C)
         DrawRect(Color,X*S,Y*S,Width*S,Height*S);
     };
     Rect(0,0,W,40,Panel);
-    Text(TEXT("VEHICLE LAB    /    MIDNIGHT"),30,9,.86f,Ink);
+    Text(TEXT("VEHICLE LAB    /    HILL CLIMB CAR"),30,9,.86f,Ink);
     if (!Tour.Capture) {
         Text(TEXT("END TOUR   /   TAB"),W-177,9,.78f,Muted);
         AddHitBox(FVector2D((W-202)*S,0),FVector2D(202*S,40*S),TEXT("EndTour"),true);

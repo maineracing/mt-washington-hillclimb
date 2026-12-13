@@ -245,6 +245,15 @@ private:
     float PowerAtLock=0.f;
     float RearSlide=0.f;
 
+    // Convert 1.1 m/s of excess tread speed into torque above the last
+    // contact load using the same inertia and integration interval as Chaos.
+    float TurnDriveLimit(const Chaos::FSimpleWheelSim& Wheel) const
+    {
+        const float Radius=Wheel.GetEffectiveRadius();
+        const float SlipTorque=110.f*Wheel.Inertia/FMath::Max(.001f,Radius*StepSeconds);
+        return Wheel.AvailableGrip*Radius+SlipTorque;
+    }
+
     // A deliberate first-gear turn after a spin. Once committed, allow the
     // driver to carry the slide through broadside, then restore normal drive.
     bool TurnAround(const FControlInputs& Inputs, bool Power, int32 Gear, const float (&Limits)[4])
@@ -254,7 +263,7 @@ private:
         const float Lock=FMath::Abs(Inputs.SteeringInput);
         const bool Turning=PowerAtLock>0.f;
         PowerAtLock=0.f;
-        if (!Power || Gear!=1 || FMath::Min(Lock,Inputs.ThrottleInput)<(Turning ? .70f : .90f) ||
+        if (!Power || Gear!=1 || VehicleState.bVehicleInAir || FMath::Min(Lock,Inputs.ThrottleInput)<(Turning ? .70f : .90f) ||
             Speed>(Turning ? 22.f : 11.f) || Alignment>(Turning ? .98f : .10f)) return false;
 
         PowerAtLock=1.f;
@@ -274,13 +283,8 @@ private:
                 const float Pull=.70f-.52f*FMath::SmoothStep(2.f,6.f,Speed);
                 Outer.SetDriveTorque(FMath::Min(Demand,Pull*Limits[Outside]));
             } else {
-                // Allow a little driven slip at full TC. Convert 1.1 m/s of
-                // excess tread speed to a torque above the last contact load
-                // using the same inertia and integration interval as Chaos.
-                const float Radius=Outer.GetEffectiveRadius();
-                const float SlipTorque=110.f*Outer.Inertia/FMath::Max(.001f,Radius*StepSeconds);
                 Outer.SetDriveTorque(Demand);
-                LimitDrive(Outer,Outer.AvailableGrip*Radius+SlipTorque);
+                LimitDrive(Outer,TurnDriveLimit(Outer));
             }
         }
         return true;
@@ -427,13 +431,20 @@ private:
         const float Threshold=ABS==ECarAssist::High ? .08f : ABS==ECarAssist::Medium ? .15f : .25f;
         float PreviousOmega[4]={};
         bool Regulate[4]={};
-        const int32 Count=FMath::Min(4,PVehicle->Wheels.Num());
-        for (int32 I=0; I<Count; ++I) {
+        const bool TightTurn=!bRace && PowerAtLock>.9f &&
+            VehicleState.VehicleWorldVelocity.Size2D()*.036f<(RearSlide>.2f ? 22.f : 11.f);
+        for (int32 I=0; I<4; ++I) {
             auto& W=PVehicle->Wheels[I];
             if (!bRace && TractionCut>0.f) {
                 const float Grip=W.GetWheelLoadForce()*W.GetSurfaceFriction()*W.FrictionMultiplier;
-                const float Side=FMath::Min(.98f*Grip,float(FMath::Abs(W.GetForceFromFriction().Y)));
-                LimitDrive(W,.97f*W.GetEffectiveRadius()*FMath::Sqrt(FMath::Max(0.f,Grip*Grip-Side*Side)));
+                if (TightTurn) {
+                    // Let the front pull against full lock. Only the driven
+                    // rear tire needs additional slip to bring the tail round.
+                    LimitDrive(W,I<2 ? .97f*Grip*W.GetEffectiveRadius() : TurnDriveLimit(W));
+                } else {
+                    const float Side=FMath::Min(.98f*Grip,float(FMath::Abs(W.GetForceFromFriction().Y)));
+                    LimitDrive(W,.97f*W.GetEffectiveRadius()*FMath::Sqrt(FMath::Max(0.f,Grip*Grip-Side*Side)));
+                }
             }
             W.ABSEnabled=ABS!=ECarAssist::Off;
             if (!W.ABSEnabled || !ServiceBrake || (Handbrake && W.HandbrakeEnabled) ||
@@ -453,8 +464,17 @@ private:
                 ABSHold[I]=FMath::Max(0.f,ABSHold[I]-Dt);
             }
         }
-        UChaosWheeledVehicleSimulation::ApplyWheelFrictionForces(Dt);
-        for (int32 I=0; I<Count; ++I) {
+        if (TightTurn && TractionCut>0.f) {
+            // The pad's rear drive is already limited to the requested slip.
+            // A second, straight-line cap would prevent the tire sharing its
+            // grip between the drive force and the lateral slide.
+            TGuardValue<bool> Left(PVehicle->Wheels[2].TractionControlEnabled,false);
+            TGuardValue<bool> Right(PVehicle->Wheels[3].TractionControlEnabled,false);
+            UChaosWheeledVehicleSimulation::ApplyWheelFrictionForces(Dt);
+        } else {
+            UChaosWheeledVehicleSimulation::ApplyWheelFrictionForces(Dt);
+        }
+        for (int32 I=0; I<4; ++I) {
             auto& W=PVehicle->Wheels[I];
             if (!Regulate[I] || !W.InContact()) continue;
             if (ABSHold[I]>0.f) W.bABSActivated=true;
@@ -479,6 +499,10 @@ private:
 
     void ApplyWheelFrictionForces(float DeltaTime) override
     {
+        if (PVehicle->Wheels.Num()!=4) {
+            UChaosWheeledVehicleSimulation::ApplyWheelFrictionForces(DeltaTime);
+            return;
+        }
         if (PowerAtLock>0.f || RearSlide>0.f) {
             auto& Left=PVehicle->Wheels[2];
             auto& Right=PVehicle->Wheels[3];
@@ -490,8 +514,7 @@ private:
             RearSlide=FMath::Lerp(RearSlide,Target,1.f-FMath::Exp(-DeltaTime/Time));
             if (Target==0.f && RearSlide<.001f) RearSlide=0.f;
         }
-        const float Grip=1.f-.27f*RearSlide, Cornering=1.f-.88f*RearSlide;
-        if (bRace && PVehicle->Wheels.Num()==4) {
+        if (bRace) {
             // Match the torque limiter and the contact solver. Restore each
             // multiplier afterwards so no scaling accumulates between steps.
             float Base[4], Curve[4];
@@ -520,6 +543,7 @@ private:
         }
         auto& Left=PVehicle->Wheels[2];
         auto& Right=PVehicle->Wheels[3];
+        const float Grip=1.f-.27f*RearSlide, Cornering=1.f-.88f*RearSlide;
         TGuardValue<float> LeftGrip(Left.FrictionMultiplier,Left.FrictionMultiplier*Grip);
         TGuardValue<float> RightGrip(Right.FrictionMultiplier,Right.FrictionMultiplier*Grip);
         TGuardValue<float> LeftCurve(Left.LateralSlipGraphMultiplier,Left.LateralSlipGraphMultiplier*Cornering);

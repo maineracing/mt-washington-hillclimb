@@ -1,6 +1,10 @@
 # Windows · Win64
 
-**Experimental.** The launcher targets the UE 5.8 editor. A Windows build and a drive on Windows still need verification. No installer or packaged game is included.
+**Experimental.** Windows requires a local build. A native Unreal build and a drive on Windows still need verification.
+
+1. Download the **Unreal-5.8** ZIP from [the release](https://github.com/maineracing/mt-washington-hillclimb/releases/tag/v0.24.0). Extract it to a short path such as `C:\Games\Hillclimb`. This ZIP includes all game content.
+2. Install the engine and tools below.
+3. Double-click **Drive Mount Washington.cmd** in the extracted folder. The launcher builds the missing editor module on first use, then starts the climb.
 
 ## Build the editor module
 
@@ -14,18 +18,22 @@ platforms\windows\VehicleLab.cmd build
 
 This builds the shared `CarSimEditor` target in the Development configuration. You can also generate Visual Studio project files from `unreal\CarSim\CarSim.uproject`.
 
-## Drive with local content
+## Launch or package
 
-The public source tree omits the Unreal assets. If you have the matching content, copy the entire `VehicleLab` folder into `unreal\CarSim\Content\`. The test pad should be at `unreal\CarSim\Content\VehicleLab\Maps\TestPad.umap`. Keep the original folder names. Use either command to launch.
+From the extracted project root, run one of these commands to open the garage or drive the hill. For custom installations use the same Command Prompt where you set `UE_ENGINE_ROOT`.
 
 ```bat
 platforms\windows\VehicleLab.cmd garage
 platforms\windows\VehicleLab.cmd hill
 ```
 
+If the launcher reports missing content, check that `unreal\CarSim\Content\VehicleLab\Maps\TestPad.umap` exists. GitHub's automatic source ZIP omits the game assets.
+
+To attempt a standalone Win64 build, run `platforms\windows\VehicleLab.cmd package`. The output goes in `builds\windows\`.
+
 ## Before marking Windows supported
 
 - Build from a clean checkout. Check steering, throttle, brakes, reverse, gamepad input and audio on the test pad.
 - Start a climb, change cameras, cross a timing gate, restart and verify that a setup survives relaunch.
 - Package to `builds/windows/`. Check the cooked maps, vehicle, materials and `Content/Data` JSON files on a PC without the editor. Record the engine, toolchain and GPU used.
-- After distribution review, attach the complete tested package as `VehicleLab-<version>-Windows-x64.zip` to the same release as macOS.
+- Include credits, runtime terms and mapping data with the tested Windows package.

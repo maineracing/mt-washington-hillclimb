@@ -201,7 +201,7 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
     } else if (Car.bRaceHill && !Run.Finished && !Run.HoldingRejoin && !Run.RejoinM.IsSet()) {
         const auto& Reading=CastChecked<UCarMovement>(Movement)->PowerReading;
         const float Spool=Reading ? Reading->Read().X : 0.f;
-        Label(FString::Printf(TEXT("MIDNIGHT 2026   /   TURBO SPOOL  %.0f%%"),100.f*Spool),39,Y+107,10,Muted);
+        Label(FString::Printf(TEXT("HILL CLIMB CAR   /   TURBO SPOOL  %.0f%%"),100.f*Spool),39,Y+107,10,Muted);
     } else {
         Label(Run.Finished ? TEXT("Menu / Tab   Garage") : Run.HoldingRejoin ? TEXT("Brake held    /    RT or W to drive") :
             Run.RejoinM.IsSet() ? TEXT("D-pad Up / F3   Rejoin   +5 s") : TEXT("Cross the line to start the clock"),39,Y+107,10,Muted);

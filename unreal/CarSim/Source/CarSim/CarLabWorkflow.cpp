@@ -1,5 +1,6 @@
 #include "CarLab.h"
 #include "CarGamepadTest.h"
+#include "Camera/CameraComponent.h"
 #include "Dom/JsonObject.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "HAL/FileManager.h"
@@ -275,6 +276,12 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
             &&C->WheelHardware->LeaderPoseComponent.Get()==C->GetMesh()&&!C->Exterior->IsCollisionEnabled()
             &&Paint!=INDEX_NONE&&!C->GetMesh()->IsMaterialSectionShown(Paint,0)
             &&Cage!=INDEX_NONE&&C->GetMesh()->IsMaterialSectionShown(Cage,0));
+        bool DriverReady=true;
+        for(const auto* Part : {C->DriverBody.Get(),C->SteeringWheel.Get(),C->UpperArm[0].Get(),
+                                C->UpperArm[1].Get(),C->Forearm[0].Get(),C->Forearm[1].Get()})
+            DriverReady &= Part && Part->GetStaticMesh() && !Part->IsCollisionEnabled();
+        Check(TEXT("driver_and_wheel_are_cosmetic"),DriverReady && C->DriverBody->GetAttachParent()==C->GetMesh()
+            && C->SteeringWheel->GetAttachParent()==C->DriverBody);
         Check(TEXT("tire_window_defaults_closed"),!C->bWheelTelemetryOpen);
         Click(TEXT("MenuTires"),960);
         Check(TEXT("tire_window_opens_in_garage"),C->bWheelTelemetryOpen&&C->bSetupOpen);
@@ -397,6 +404,81 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
 }
 
 void ACarLabGameMode::TickPreview(ACarPawn* C){
+    // Exercise actual steering and the change to the driver's eye at 30 fps.
+    if (FParse::Param(FCommandLine::Get(),TEXT("CarDriverViews"))) {
+        if (WorkflowStage==0) {
+            C->DrivePad();
+            C->bShowForces=false;
+            GetWorld()->GetFirstPlayerController()->GetHUD()->bShowHUD=false;
+            C->CameraBoom->bEnableCameraLag=C->CameraBoom->bEnableCameraRotationLag=false;
+            C->CameraBoom->SetRelativeLocation(FVector(-2,-34,98));
+            C->CameraBoom->SetRelativeRotation(FRotator(-9,-86,0));
+            C->CameraBoom->TargetArmLength=92;
+            C->Camera->SetFieldOfView(76);
+            WorkflowStage=1;
+        }
+        if (Elapsed<2.f) return;
+        if (WorkflowStage>240) {
+            bWroteReport=true;
+            FPlatformMisc::RequestExitWithStatus(false,0);
+            return;
+        }
+        if (WorkflowStage==121) {
+            C->DriveView=ECarDriveView::Cockpit;
+            C->ApplyCameraView();
+        }
+        const float Turn=FMath::Sin((WorkflowStage-1)*PI/60.f);
+        C->SetControls(.115f,0.f,.78f*Turn);
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("driver_%04d.png"),WorkflowStage++),false,false);
+        return;
+    }
+    // Matched views of the live shell, including its fit around the moving
+    // wheels. Save to the active test user's screenshot directory.
+    const bool bOrbit=FParse::Param(FCommandLine::Get(),TEXT("CarBodyOrbit"));
+    if (bOrbit || FParse::Param(FCommandLine::Get(),TEXT("CarBodyViews"))) {
+        if (WorkflowStage==0) {
+            if (FParse::Param(FCommandLine::Get(),TEXT("CarBodyDaylight"))) C->DrivePad();
+            else C->OpenGarage();
+            C->bShowForces=false;
+            GetWorld()->GetFirstPlayerController()->GetHUD()->bShowHUD=false;
+            C->CameraBoom->bEnableCameraLag=C->CameraBoom->bEnableCameraRotationLag=false;
+            C->CameraBoom->SocketOffset=FVector::ZeroVector;
+            WorkflowStage=1;
+        }
+        struct FAngle { const TCHAR* File; float Yaw,Pitch,Distance,X,Z,Fov,Y=0; };
+        static constexpr FAngle Views[]={
+            {TEXT("angle"),145,-10,766,27,70,41}, {TEXT("face"),180,-4,613,115,68,33},
+            {TEXT("wing"),114,-6,744,36,70,43}, {TEXT("hood"),210,-26,525,123,72,41},
+            {TEXT("detail"),207,-8,478,162,61,34},
+            {TEXT("rear"),35,-9,815,-49,80,43}, {TEXT("mount"),42,-8,387,-201,121,37},
+            {TEXT("driver"),112,-5,320,0,105,32,-34}, {TEXT("side"),88,-4,300,0,102,31,-34},
+            {TEXT("cabin"),-86,-9,92,-2,98,76,-34}};
+        constexpr int32 OrbitFrames=240;
+        if (WorkflowStage>(bOrbit ? OrbitFrames : int32(UE_ARRAY_COUNT(Views)))) {
+            bWroteReport=true;
+            FPlatformMisc::RequestExitWithStatus(false,0);
+            return;
+        }
+        FAngle V;
+        if (bOrbit) {
+            const float T=float(WorkflowStage-1)/(OrbitFrames-1);
+            const float Sweep=.5f-.5f*FMath::Cos(PI*T);
+            const float Close=FMath::Square(FMath::Sin(PI*Sweep));
+            V={nullptr,113+119*Sweep,-7-7*Sweep,790-173*Close,26+85*Close,69,42-7*Close};
+        } else V=Views[WorkflowStage-1];
+        C->CameraBoom->TargetArmLength=V.Distance;
+        C->CameraBoom->SetRelativeLocation(FVector(V.X,V.Y,V.Z));
+        C->CameraBoom->SetRelativeRotation(FRotator(V.Pitch,V.Yaw,0));
+        C->Camera->SetFieldOfView(V.Fov);
+        if (Elapsed>(WorkflowStage==1 ? 1.5f : (bOrbit ? 0.f : .55f))) {
+            const FString Path=bOrbit ? FString::Printf(TEXT("body_%04d.png"),WorkflowStage)
+                                      : FString(V.File)+TEXT(".png");
+            FScreenshotRequest::RequestScreenshot(Path,false,false);
+            ++WorkflowStage;
+            Elapsed=0;
+        }
+        return;
+    }
     if(WorkflowStage==0){
         C->OpenGarage();FString Mode;FParse::Value(FCommandLine::Get(),TEXT("CarPreview="),Mode);
         auto Read=[&](const TCHAR* Key){FString Path,Text;TSharedPtr<FJsonObject> O;if(FParse::Value(FCommandLine::Get(),Key,Path)&&FFileHelper::LoadFileToString(Text,*Path))FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),O);return C->IsBenchResultValid(O)?O:nullptr;};

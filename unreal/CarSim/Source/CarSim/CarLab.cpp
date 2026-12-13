@@ -18,6 +18,8 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/Skeleton.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PBDRigidsSolver.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DrawDebugHelpers.h"
@@ -138,6 +140,7 @@ ACarPawn::ACarPawn(const FObjectInitializer& Initializer)
     WheelHardware->SetGenerateOverlapEvents(false);
     WheelHardware->SetCanEverAffectNavigation(false);
     WheelHardware->SetSkeletalMesh(LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/VehicleLab/SK_MidnightHardware.SK_MidnightHardware")));
+    CreateDriver();
     auto* M=Movement();
     for(int i=0;i<4;++i){
         FChaosWheelSetup W;W.WheelClass=i<2?UCarFrontWheel::StaticClass():UCarRearWheel::StaticClass();
@@ -275,12 +278,22 @@ static void ConfigureLateralSlip(UChaosVehicleWheel* Wheel, float PeakForceN, bo
     Curve->AddKey(20.f, .90f * Peak);
 }
 
+// Both ResetVehicleState and a setup change recreate the Chaos vehicle.
+// Finish suspension traces before either path replaces the wheel simulation.
+static void WaitForVehiclePhysics(UWorld* World)
+{
+    auto* Scene = World ? World->GetPhysicsScene() : nullptr;
+    if (auto* Solver = Scene ? Scene->GetSolver() : nullptr)
+        Solver->WaitOnPendingTasks_External();
+}
+
 void ACarPawn::ApplySetup(){
     ResetGhostAttempt(false);
     VehicleMassKg=FMath::Clamp(VehicleMassKg,500.f,2500.f);
     FrontWeightFraction=FMath::Clamp(FrontWeightFraction,.3f,.7f);
     auto* M=Movement();
     const bool UseAuto = M->GetUseAutoGears();
+    WaitForVehiclePhysics(GetWorld());
     M->DestroyPhysicsState();M->Mass=VehicleMassKg;M->bEnableCenterOfMassOverride=true;
     // Chaos uses FrontRearSplit as the rear axle's share of AWD torque.
     const bool Race = IsRaceHill();
@@ -405,6 +418,7 @@ void ACarPawn::ResetAtStartTransform(){
     bPedalReverse=bReverse=false;
     LimitDriver={};TargetSpeedKmh=0;
     CancelBench();
+    WaitForVehiclePhysics(GetWorld());
     SetControls(0,0,0);Movement()->ResetVehicleState();
     // ResetVehicleState rebuilds the Chaos transmission with its default mode.
     if (HillCourse) Movement()->SetUseAutomaticGears(!bHillSequential);
@@ -462,7 +476,7 @@ void ACarPawn::ApplyCameraView()
     CameraBoom->SocketOffset = bSetupOpen ? FVector(0,-80,0) : FVector::ZeroVector;
     CameraBoom->SetRelativeLocation(Cockpit ? DriverEye() : Hood ? FVector(65,0,139) : FVector(0,0,MountainChase ? 148 : Chase ? 130 : 110));
     CameraBoom->TargetArmLength = Attached ? 0.f : (MountainChase ? 625.f : Chase ? 600.f : 1100.f);
-    CameraBoom->SetRelativeRotation(bSetupOpen ? FRotator(-18,145,0) : FRotator(Cockpit ? -2 : Hood ? -4 : Overhead ? -80 : MountainChase ? -13 : -14,0,0));
+    CameraBoom->SetRelativeRotation(bSetupOpen ? FRotator(-18,145,0) : FRotator(Cockpit ? CockpitPitch : Hood ? -4 : Overhead ? -80 : MountainChase ? -13 : -14,0,0));
     Camera->SetRelativeRotation(FRotator::ZeroRotator);
     Camera->FieldOfView = Cockpit ? CockpitFov : Hood ? 84.f : MountainChase ? 84.f : 70.f;
 }
@@ -537,6 +551,7 @@ void ACarPawn::Tick(float D){
     const bool CrossedFinish=Hill.Finished && !WasFinished;
     UpdateBench(D);
     if(Study.Active())UpdateSetupStudy(D);
+    if(!ReplayBody)PoseDriver(RoadWheelAngle());
     UpdateWheelHistory();
     const bool Braking=!bSetupOpen && Brake>.025f;
     if(Braking!=bBrakeLightsOn && BrakeLampSlot!=INDEX_NONE && RunningLampSlot!=INDEX_NONE){
@@ -668,6 +683,7 @@ void ACarPawn::FlushTelemetry(){if(!TelemetryPath.IsEmpty()&&!Telemetry.IsEmpty(
 void ACarPawn::EndPlay(const EEndPlayReason::Type R){if(HillCourse)LeaveHillClimb();if(bBenchRunning)FinishBench(false,TEXT("Session ended before the experiment completed"));RestoreExperimentClock();RestoreSmoothSpatialStudy();FlushTelemetry();Super::EndPlay(R);}
 
 UPhysicsAsset* UCarAssetTools::BuildChassisPhysics(USkeletalMesh* Mesh){
+#if WITH_EDITOR
     if(!Mesh)return nullptr;
     if(!Mesh->GetSkeleton()){
         UPackage* SkeletonPackage=CreatePackage(TEXT("/Game/VehicleLab/SKEL_Midnight"));
@@ -689,6 +705,9 @@ UPhysicsAsset* UCarAssetTools::BuildChassisPhysics(USkeletalMesh* Mesh){
     PA->UpdateBodySetupIndexMap();PA->UpdateBoundsBodiesArray();
     Mesh->SetPhysicsAsset(PA);PA->MarkPackageDirty();Mesh->MarkPackageDirty();
     return PA;
+#else
+    return nullptr;
+#endif
 }
 FString UCarAssetTools::DescribeRig(USkeletalMesh* Mesh){
     if(!Mesh)return TEXT("{}");

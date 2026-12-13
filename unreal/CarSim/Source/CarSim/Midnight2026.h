@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 
-// VSC publishes peak torque, power and redline, not a dyno trace or aero map.
+// The Hill Climb Car uses estimated torque curves and aerodynamic coefficients.
 // Keep the estimates together and separate from the lab's setup parameters.
 namespace Midnight2026
 {

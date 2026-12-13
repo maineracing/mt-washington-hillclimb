@@ -92,6 +92,7 @@ void ACarPawn::RecordWheelFrame()
     Frame.Time=Bench.TotalTime;
     Frame.Body=GetMesh()->GetComponentTransform();
     Frame.Bones=GetMesh()->GetBoneSpaceTransforms();
+    Frame.RoadAngle=RoadWheelAngle();
     Frame.Hub=Hub;
     Frame.Contact=Reading.InContact;
     Frame.LoadN=Reading.LoadN;
@@ -123,6 +124,8 @@ void ACarPawn::CreateReplayModel()
     ReplayHardware->SetSkeletalMesh(WheelHardware->GetSkeletalMeshAsset());
     ReplayHardware->RegisterComponent();
     ReplayHardware->SetLeaderPoseComponent(ReplayBody);
+    DriverBody->AttachToComponent(ReplayBody,FAttachmentTransformRules::KeepRelativeTransform);
+    DriverBody->SetVisibility(true,true);
 }
 
 void ACarPawn::DisplayWheelFrame(int32 Index)
@@ -131,6 +134,7 @@ void ACarPawn::DisplayWheelFrame(int32 Index)
     Study.Frame=Index;
     const auto& Frame=Study.Frames[Index];
     ReplayBody->SetWorldTransform(Frame.Body);
+    PoseDriver(Frame.RoadAngle);
     ReplayBody->BoneSpaceTransforms=Frame.Bones;
     ReplayBody->MarkRefreshTransformDirty();
     ReplayBody->RefreshBoneTransforms();
@@ -244,7 +248,10 @@ void ACarPawn::EndSetupStudy()
     SetPresentationInput(false);
     if(ReplayHardware){ReplayHardware->DestroyComponent();ReplayHardware=nullptr;}
     if(ReplayShell){ReplayShell->DestroyComponent();ReplayShell=nullptr;}
-    if(ReplayBody){ReplayBody->DestroyComponent();ReplayBody=nullptr;}
+    if(ReplayBody){
+        DriverBody->AttachToComponent(GetMesh(),FAttachmentTransformRules::KeepRelativeTransform);
+        ReplayBody->DestroyComponent();ReplayBody=nullptr;
+    }
     Study={};
     OpenGarage();
 }

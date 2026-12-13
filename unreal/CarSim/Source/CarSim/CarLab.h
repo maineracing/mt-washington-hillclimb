@@ -99,11 +99,16 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<class UCameraComponent> Camera;
     UPROPERTY(VisibleAnywhere) TObjectPtr<class UStaticMeshComponent> Exterior;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> WheelHardware;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> DriverBody;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> SteeringWheel;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> UpperArm[2];
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Forearm[2];
     FCarCornerReading ReadCorner(int32 WheelIndex) const;
     bool bWheelTelemetryOpen = false;
     TArray<FWheelHistorySample> WheelHistory;
     bool BrakeLightsOn() const { return bBrakeLightsOn; }
-    FVector DriverEye() const { return HillCourse ? FVector(-13,-36,118) : FVector(-29,-36,120); }
+    FVector DriverEye() const { return HillCourse ? FVector(-18,-34,118) : FVector(-29,-34,120); }
+    static constexpr float CockpitPitch = -4.f;
     static constexpr float CockpitFov = 94.f;
     void ToggleWheelTelemetry();
     class UChaosWheeledVehicleMovementComponent* Movement() const;
@@ -318,6 +323,10 @@ private:
     void ResetAtStartTransform();
     void UpdateHillClimb(float Delta);
     void ApplyHillCamera(float Delta, FMinimalViewInfo& View);
+    void FrameLabCamera(float Delta, FMinimalViewInfo& View);
+    void CreateDriver();
+    void PoseDriver(float RoadAngle);
+    float RoadWheelAngle() const;
     void LeaveHillClimb();
     void UpdateWheelHistory();
     bool IsHumanDriving() const;

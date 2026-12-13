@@ -162,7 +162,9 @@ void ACarLabHUD::DrawHillPaceNote(const ACarPawn& Car, float Scale, float Right,
         (Course.Road[Car.Hill.Segment+1]-Course.Road[Car.Hill.Segment]).GetSafeNormal());
     const bool Downhill = FVector::DotProduct(Car.GetVelocity(),Forward)<-200.;
     const bool Rejoin = Car.Hill.RejoinM.IsSet();
-    const bool Calling = !Rejoin && !Car.Hill.OffRoad && !Downhill;
+    const bool FacingDownhill = Car.IsRaceHill() && !Car.Hill.OffRoad && !Car.bReverse &&
+        Car.GetVelocity().Size2D()<250. && FVector::DotProduct(Car.GetActorForwardVector(),Forward)<-.35;
+    const bool Calling = !Rejoin && !Car.Hill.OffRoad && !Downhill && !FacingDownhill;
     const bool Linked = Calling && Note && Next && Next->EntryM - Note->ExitM <= 45. && Next->EntryM - Station <= PreviewM;
     const float W = 306, H = Linked ? 135 : 101;
     const float X = Right-W, Y = Bottom-H;
@@ -189,6 +191,12 @@ void ACarLabHUD::DrawHillPaceNote(const ACarPawn& Car, float Scale, float Right,
     }
     Rect(0,0,4,H,Accent);
     Text(TEXT("CO-DRIVER"),16,10,Muted,.87f);
+    if (FacingDownhill) {
+        Text(TEXT("Turn back uphill"),16,29,Ink,1.35f);
+        Text(TEXT("1st gear   /   Full lock and full throttle"),16,56,Amber,.95f);
+        Text(TEXT("Lift and straighten as you face uphill."),16,75,Muted,.9f);
+        return;
+    }
     if (!Calling) {
         Text(Car.Hill.OffRoad ? TEXT("Rejoin the road") : TEXT("Travelling downhill"),16,40,Ink,1.5f);
         return;
@@ -357,7 +365,7 @@ void ACarLabHUD::DrawHUD(){
         }();
         text(VersionLabel,42,38,Mint,.9f);
         text(TEXT("SETUP GARAGE"),42,67,Ink,1.65f);
-        text(TEXT("MIDNIGHT  /  VEHICLE SETUP"),42,111,Muted,.8f);
+        text(TEXT("HILL CLIMB CAR  /  SETUP"),42,111,Muted,.8f);
         const float RowHeight=FMath::Min(31.f,(Height-307)/ACarPawn::GarageRowCount);
         for(int i=0;i<ACarPawn::GarageRowCount;++i){
             const float Y=151+i*RowHeight+(i>=ACarPawn::TractionRow?23.f:0.f)+(i>=ACarPawn::EngineVolumeRow?23.f:0.f);

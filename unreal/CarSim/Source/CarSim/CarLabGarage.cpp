@@ -123,7 +123,7 @@ void ACarPawn::AdjustSetup(int Direction){
         Level=Next;
         ResetCar();
         GarageMessage=Level==ECarAssist::Auto ?
-            TEXT("Auto uses High on Midnight 2026, front only in Hill Lab and Off on the circuit and pad.") :
+            TEXT("Auto uses High on Hill Climb Car, front only in Hill Lab and Off on the circuit and pad.") :
             SetupLabel(SetupRow)+TEXT(". Save the slot to keep this setting.");
         return;
     }
@@ -287,7 +287,7 @@ void ACarPawn::GarageAction(FName Action){
     if(S.StartsWith(TEXT("Dec"))||S.StartsWith(TEXT("Inc"))){SetupRow=FCString::Atoi(*S.Mid(3));AdjustSetup(S.StartsWith(TEXT("Inc"))?1:-1);return;}
     if(S==TEXT("HillProfile")){
         bRaceHill=!bRaceHill;
-        GarageMessage=bRaceHill ? TEXT("Midnight 2026   /   670 hp, 9500 RPM, race AWD and aero. Garage torque applies to Lab only.")
+        GarageMessage=bRaceHill ? TEXT("Hill Climb Car   /   670 hp, 9500 RPM, race AWD and aero. Garage torque applies to Lab only.")
                                 : TEXT("Hill Lab   /   Garage engine, original hill handling and separate best time.");
         return;
     }

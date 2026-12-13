@@ -389,6 +389,8 @@ void ACarLabGameMode::TickHillTurnaroundTest(ACarPawn* C)
     }
     if (Frames && Elapsed>.8f)
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("turn_%06llu.png"),GFrameCounter),false,false);
+    if (!Frames && FApp::CanEverRender() && Elapsed>=1.25f && Elapsed-GetWorld()->GetDeltaSeconds()<1.25f)
+        FScreenshotRequest::RequestScreenshot(TEXT("turnaround_hint.png"),false,false);
     if (Elapsed<1.5f) return;
     if (WorkflowStage==1) {
         StartYaw=C->GetActorRotation().Yaw;
@@ -424,8 +426,8 @@ void ACarLabGameMode::TickHillTurnaroundTest(ACarPawn* C)
     Report.SetNumberField(TEXT("peak_speed_kmh"),MaxSpeed);
     Report.SetNumberField(TEXT("max_offset_m"),TurnTravelM);
     Report.SetNumberField(TEXT("travel_m"),FVector::Dist2D(DriveStart,C->GetActorLocation())*.01);
-    Finish(WorkflowStage==3 && Error<25. && Spin<20. && MaxSpeed<30. && TurnTravelM<3.2 &&
-        !C->Hill.OffRoad && !C->Hill.Recoveries && !Course.BrokenPostCount());
+    Finish(WorkflowStage==3 && Error<25. && Spin<20. && MaxSpeed<22. && TurnTravelM<3.05 &&
+        !C->Hill.OffRoad && !C->Hill.RejoinM.IsSet() && !C->Hill.Recoveries && !Course.BrokenPostCount());
 }
 
 // Launch through the normal driving inputs and measure continuous rotation and recovery.
@@ -441,6 +443,7 @@ void ACarLabGameMode::TickPowerTurnTest(ACarPawn* C)
     };
     if (!WorkflowReference) {
         WorkflowReference=MakeShared<FJsonObject>();
+        if (TestName.Contains(TEXT("_tc_"))) C->DriverAids.Traction=ECarAssist::High;
         if (Summit) C->DriveHillClimb();
         else C->DrivePad();
         Elapsed=0.f;

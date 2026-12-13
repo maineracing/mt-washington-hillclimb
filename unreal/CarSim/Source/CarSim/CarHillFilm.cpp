@@ -80,6 +80,7 @@ void FCarHillFilm::Tick(ACarPawn& Car)
             if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
     auto* Body=Car.ReplayBody.Get();
     Body->SetWorldTransform(FTransform(FRotator(P.Pitch,P.Yaw,P.Roll),FVector(P.X,P.Y,P.Z)));
+    Car.PoseDriver(P.Steer);
     static const FName Wheels[]={TEXT("wheel_FL"),TEXT("wheel_FR"),TEXT("wheel_RL"),TEXT("wheel_RR")};
     static const auto Rest=Body->BoneSpaceTransforms;
     for (int32 I=0;I<4;++I) {

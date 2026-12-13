@@ -1,13 +1,30 @@
 # Mt Washington Hillclimb
 
-Drive the Mount Washington Auto Road from the Toll House to the summit in a timed hill climb. The simulator runs on Vehicle Lab, an Unreal Engine 5.8 project built with Chaos Vehicles. Tune the suspension and brakes in the garage, compare setups on the test pad or practice individual sectors of the climb.
+Drive the **Hill Climb Car** from the Toll House to the summit of Mount Washington. Race the clock on the Auto Road, practice individual sectors, or tune the suspension and brakes in the garage and compare setups on the test pad.
 
-**This is a source release.** It includes the simulator's C++ code, project settings, track data and standalone physics tests. Driving requires vehicle assets, materials and maps that are absent from this repository. There is no playable download here.
+## Download and drive
 
-| Platform | Editor support | Packaged build |
+| Download | What you get | How to start |
 | --- | --- | --- |
-| [macOS](platforms/macos/README.md) | Editor module built on Apple silicon | Pending |
-| [Windows x64](platforms/windows/README.md) | Experimental launcher, native build unverified | Planned |
+| [Mac app · Apple silicon](https://github.com/maineracing/mt-washington-hillclimb/releases/download/v0.24.0/Mt-Washington-Hillclimb-0.24.0-macOS-arm64.zip) | Standalone game. No editor required. | Extract the ZIP, read `Start Here.txt` and open **Mt Washington Hillclimb.app**. |
+| [Complete Unreal project · Windows x64 and Mac](https://github.com/maineracing/mt-washington-hillclimb/releases/download/v0.24.0/Mt-Washington-Hillclimb-0.24.0-Unreal-5.8.zip) | C++ source, both maps and all 157 Unreal assets. Requires Unreal Engine 5.8 and a C++ toolchain. | Extract the ZIP. Follow the [Windows](platforms/windows/README.md) or [Mac](platforms/macos/README.md) guide. |
+
+Both downloads include the mountain terrain, road, forest, scenery, custom car, driver, suspension hardware, test facility and materials. Neither requires Blender. Use the named downloads above or visit [Releases for checksums](https://github.com/maineracing/mt-washington-hillclimb/releases/tag/v0.24.0). GitHub's **Code → Download ZIP** and automatic source archives omit the Unreal assets.
+
+The Mac app is locally signed and unnotarized. macOS may block it. Windows support is experimental and requires a local build. A standalone Windows game is still pending.
+
+## First drive
+
+From the garage, choose **Mount Washington**, then **Chase View** or **Cockpit**. You can also press **F5**. On some keyboards hold **Fn** for function keys.
+
+| Action | Control |
+| --- | --- |
+| Accelerate, brake, steer | **W**, **S**, **A / D** or Xbox triggers and left stick |
+| Change camera | **1** |
+| Rejoin the road | **F3** |
+| Select a practice sector at the start | **F4** |
+
+The Hill Climb Car is a custom simulation model. See [credits and data sources](CREDITS.md) and [packaged game terms](Runtime-terms.txt).
 
 ## Run the physics tests
 
@@ -39,8 +56,8 @@ Each test exits silently with status zero on success. The [source checks](.githu
 
 Both platforms use [CarSim.uproject](unreal/CarSim/CarSim.uproject) and the [same runtime module](unreal/CarSim/Source/CarSim). See [vehicle movement](unreal/CarSim/Source/CarSim/CarMovement.cpp), [hill-climb timing](unreal/CarSim/Source/CarSim/CarHillClimb.cpp) and the [baseline assumptions](configs/parameter_provenance.json).
 
-1. Follow the platform link above to build `CarSimEditor`.
-2. To drive, you need a matching local copy of `unreal/CarSim/Content/VehicleLab/`. The [asset inventory](content-manifest.json) lists file names and SHA-256 hashes. With Python 3 installed, run `python3 scripts/check_content.py` on macOS or `py -3 scripts\check_content.py` on Windows to check your copy.
-3. Launch the garage or the hill climb. Drive with **W A S D** or the Xbox triggers and left stick. Press **1** to switch views and **F3** to rejoin the hill course.
+Use the full project ZIP directly. If you already cloned the matching release tag, copy `unreal/CarSim/Content/VehicleLab/` from the ZIP to the same path in your clone. Keep the asset filenames intact so Unreal can resolve references.
 
-Keep local saves, telemetry, editor output and binary assets out of commits. The Blender design bridge and full native release verification use additional inputs outside this source release.
+To verify the [asset inventory](content-manifest.json) before editing, run `python3 scripts/check_content.py` on macOS or `py -3 scripts\check_content.py` on Windows with Python 3 installed. The script checks each asset against its SHA-256 digest.
+
+Keep local saves, telemetry, editor output and binary assets out of commits. The separate Blender design bridge and original modeling files are outside the scope of the simulator downloads.

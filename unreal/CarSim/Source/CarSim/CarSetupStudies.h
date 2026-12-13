@@ -9,6 +9,7 @@ struct FWheelReplayFrame
     TArray<FTransform> Bones;
     FVector Hub=FVector::ZeroVector;
     float LoadN=0, CompressionCm=0, SpeedKmh=0;
+    float RoadAngle=0;
     bool Contact=false;
 };
 
