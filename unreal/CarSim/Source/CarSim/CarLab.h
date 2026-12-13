@@ -162,8 +162,10 @@ public:
     void HandbrakeOff();
     void SetupToggle();
     static constexpr int32 SetupCount=15;
-    static constexpr int32 TractionRow=SetupCount, ABSRow=TractionRow+1;
-    static constexpr int32 EngineVolumeRow=ABSRow+1, TireVolumeRow=EngineVolumeRow+1;
+    static constexpr int32 TractionRow=SetupCount;
+    static constexpr int32 ABSRow=TractionRow+1;
+    static constexpr int32 EngineVolumeRow=ABSRow+1;
+    static constexpr int32 TireVolumeRow=EngineVolumeRow+1;
     static constexpr int32 GarageRowCount=TireVolumeRow+1;
     FCarDriverAids DriverAids;
     int32 EngineVolume=100, TireVolume=100;

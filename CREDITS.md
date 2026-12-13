@@ -13,4 +13,4 @@ Hill Climb Car is a custom simulation model. Its bodywork, chassis, controls and
 
 [Poly Haven](https://polyhaven.com/license) provided [Asphalt Track](https://polyhaven.com/a/asphalt_track), [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) and [Alps Field](https://polyhaven.com/a/alps_field) under CC0.
 
-Built with Unreal Engine 5.8 and Chaos Vehicles. Unreal Engine is a trademark of Epic Games, Inc. Unreal Engine copyright 1998–2026 Epic Games, Inc. All rights reserved. See the [Unreal Engine agreement](https://www.unrealengine.com/eula/unrealengine) for the engine terms. The packaged application includes additional third-party notices in `Contents/UE/NOTICES.txt`.
+Built with Unreal Engine 5.8 and Chaos Vehicles. Unreal Engine is a trademark of Epic Games, Inc. Unreal Engine copyright 1998–2026 Epic Games, Inc. All rights reserved. See the [Unreal Engine agreement](https://www.unrealengine.com/eula/unrealengine) for the engine terms. Additional third-party notices are in `NOTICES.txt` next to `CarSim.exe` on Windows and in `Contents/UE/NOTICES.txt` on macOS.

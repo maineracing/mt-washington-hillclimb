@@ -7,14 +7,14 @@
 void ACarPawn::CreateDriver()
 {
     auto Part = [this](FName Name, const TCHAR* Asset, USceneComponent* Parent) {
-        auto* Mesh = CreateDefaultSubobject<UStaticMeshComponent>(Name);
-        Mesh->SetupAttachment(Parent);
-        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Mesh->BodyInstance.bAutoWeld = false;
-        Mesh->SetGenerateOverlapEvents(false);
-        Mesh->SetCanEverAffectNavigation(false);
-        Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Asset));
-        return Mesh;
+        auto* PartMesh = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+        PartMesh->SetupAttachment(Parent);
+        PartMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        PartMesh->BodyInstance.bAutoWeld = false;
+        PartMesh->SetGenerateOverlapEvents(false);
+        PartMesh->SetCanEverAffectNavigation(false);
+        PartMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Asset));
+        return PartMesh;
     };
     DriverBody = Part(TEXT("DriverBody"),TEXT("/Game/VehicleLab/SM_MidnightDriver.SM_MidnightDriver"),GetMesh());
     SteeringWheel = Part(TEXT("SteeringWheel"),TEXT("/Game/VehicleLab/SM_MidnightSteering.SM_MidnightSteering"),DriverBody);
@@ -39,9 +39,9 @@ void ACarPawn::PoseDriver(float RoadAngle)
     const float Roll = FMath::Clamp(4.f*RoadAngle,-108.f,108.f);
     const FTransform Hub(FRotator(-13,0,Roll),FVector(23,-34,93));
     SteeringWheel->SetRelativeTransform(Hub);
-    auto Sleeve = [](UStaticMeshComponent* Mesh, const FVector& Start, const FVector& End) {
+    auto Sleeve = [](UStaticMeshComponent* PartMesh, const FVector& Start, const FVector& End) {
         const FVector Axis = End-Start;
-        Mesh->SetRelativeTransform(FTransform(Axis.Rotation(),Start,FVector(Axis.Size()/28.,1.,1.)));
+        PartMesh->SetRelativeTransform(FTransform(Axis.Rotation(),Start,FVector(Axis.Size()/28.,1.,1.)));
     };
     for (int32 I=0; I<2; ++I) {
         const double Side = I ? 1. : -1.;

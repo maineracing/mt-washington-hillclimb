@@ -11,7 +11,7 @@ Drive the **Hill Climb Car** from the Toll House to the summit of Mount Washingt
 
 Both downloads include the mountain terrain, road, forest, scenery, custom car, driver, suspension hardware, test facility and materials. Neither requires Blender. Use the named downloads above or visit [Releases for checksums](https://github.com/maineracing/mt-washington-hillclimb/releases/tag/v0.24.0). GitHub's **Code → Download ZIP** and automatic source archives omit the Unreal assets.
 
-The Mac app is locally signed and unnotarized. macOS may block it. Windows support is experimental and requires a local build. A standalone Windows game is still pending.
+The Mac app is locally signed and unnotarized. macOS may block it. Windows support is experimental. To build a standalone Win64 game, use the [Windows guide](platforms/windows/README.md) with this checkout and the assets from the full project ZIP. The v0.24.0 download predates the Windows source fixes.
 
 ## First drive
 
@@ -56,7 +56,7 @@ Each test exits silently with status zero on success. The [source checks](.githu
 
 Both platforms use [CarSim.uproject](unreal/CarSim/CarSim.uproject) and the [same runtime module](unreal/CarSim/Source/CarSim). See [vehicle movement](unreal/CarSim/Source/CarSim/CarMovement.cpp), [hill-climb timing](unreal/CarSim/Source/CarSim/CarHillClimb.cpp) and the [baseline assumptions](configs/parameter_provenance.json).
 
-Use the full project ZIP directly. If you already cloned the matching release tag, copy `unreal/CarSim/Content/VehicleLab/` from the ZIP to the same path in your clone. Keep the asset filenames intact so Unreal can resolve references.
+For a Git checkout, copy `unreal/CarSim/Content/VehicleLab/` and `Mapping/` from the matching full project ZIP to the same paths in your clone. Keep the asset filenames intact so Unreal can resolve references. Use the checkout's source and launchers when testing changes made after the release.
 
 To verify the [asset inventory](content-manifest.json) before editing, run `python3 scripts/check_content.py` on macOS or `py -3 scripts\check_content.py` on Windows with Python 3 installed. The script checks each asset against its SHA-256 digest.
 

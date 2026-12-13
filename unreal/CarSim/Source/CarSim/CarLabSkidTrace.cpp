@@ -9,7 +9,7 @@
 namespace {
 constexpr double Tau=6.2831853071795864769;
 constexpr int32 MaxSamples=8192,MaxBytes=8*1024*1024;
-const TCHAR* Header=TEXT("simulation_time_s,protocol_time_s,dt_s,progress_rad,root_x_m,root_y_m,com_x_m,com_y_m,speed_kmh,com_vx_m_s,com_vy_m_s,yaw_deg,yaw_rate_rad_s,radial_error_m,heading_error_deg,steering_input,FL_steer_deg,FR_steer_deg,lateral_accel_right_m_s2,roll_deg,roll_excursion_deg,body_sideslip_deg,FL_load_N,FR_load_N,RL_load_N,RR_load_N,FL_contact,FR_contact,RL_contact,RR_contact");
+const TCHAR* SkidTraceCsvHeader=TEXT("simulation_time_s,protocol_time_s,dt_s,progress_rad,root_x_m,root_y_m,com_x_m,com_y_m,speed_kmh,com_vx_m_s,com_vy_m_s,yaw_deg,yaw_rate_rad_s,radial_error_m,heading_error_deg,steering_input,FL_steer_deg,FR_steer_deg,lateral_accel_right_m_s2,roll_deg,roll_excursion_deg,body_sideslip_deg,FL_load_N,FR_load_N,RL_load_N,RR_load_N,FL_contact,FR_contact,RL_contact,RR_contact");
 bool Decimal(const FString& Text,double& Value){
     int32 I=0,Digits=0;const int32 N=Text.Len();
     if(I<N&&(Text[I]=='+'||Text[I]=='-'))++I;
@@ -62,8 +62,8 @@ bool FCarSkidpadTrace::Parse(const FString& Text,const TSharedPtr<FJsonObject>& 
     Result->TryGetNumberField(TEXT("sample_schema_version"),Schema);
     const bool HasTireLoads=Schema==2;
     const FString ExpectedHeader=HasTireLoads
-        ? FString(Header).Replace(TEXT("_load_N"),TEXT("_spring_force_N"))+TEXT(",FL_tire_load_N,FR_tire_load_N,RL_tire_load_N,RR_tire_load_N")
-        : FString(Header);
+        ? FString(SkidTraceCsvHeader).Replace(TEXT("_load_N"),TEXT("_spring_force_N"))+TEXT(",FL_tire_load_N,FR_tire_load_N,RL_tire_load_N,RR_tire_load_N")
+        : FString(SkidTraceCsvHeader);
     if(Lines.Num()!=int32(Count)+1||Lines[0].TrimStartAndEnd()!=ExpectedHeader)return Fail(TEXT("Sample count or column names differ from the recorded format."));
     Out.Direction=int32(Sign);Out.RunId=Result->GetStringField(TEXT("run_id"));
     double Total=0,Sum[8]={},Square[8]={},Loads[4]={},Loss[4]={},MaxError[3]={},Offset=0;

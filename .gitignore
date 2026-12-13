@@ -1,6 +1,7 @@
 # Local content and generated Unreal state
 /assets/
 /unreal/CarSim/Content/VehicleLab/
+/Mapping/road-and-buildings.json
 *.uasset
 *.umap
 *.ubulk

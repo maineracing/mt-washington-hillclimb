@@ -39,8 +39,8 @@ namespace
 constexpr uint32 FileVersion=1;
 constexpr int32 MaxPoints=26000;
 constexpr int32 PointSize=9*sizeof(float);
-constexpr int32 HeaderSize=5*sizeof(uint32);
-constexpr int32 MaxBytes=HeaderSize+MaxPoints*PointSize+sizeof(uint32);
+constexpr int32 GhostHeaderSize=5*sizeof(uint32);
+constexpr int32 MaxBytes=GhostHeaderSize+MaxPoints*PointSize+sizeof(uint32);
 
 void SerializePoint(FArchive& Ar,FGhostPoint& P)
 {
@@ -53,16 +53,16 @@ bool ReadLap(const FString& Path,uint32 Course,uint8 Driver,float Length,FGhostL
     auto& Files=IFileManager::Get();
     const int64 Size=Files.FileSize(*Path);
     TArray<uint8> Bytes;
-    if(Size<HeaderSize+2*PointSize+4 || Size>MaxBytes || !FFileHelper::LoadFileToArray(Bytes,*Path) || Bytes.Num()!=Size)return false;
+    if(Size<GhostHeaderSize+2*PointSize+4 || Size>MaxBytes || !FFileHelper::LoadFileToArray(Bytes,*Path) || Bytes.Num()!=Size)return false;
     FMemoryReader Reader(Bytes);
     uint32 Version=0,Route=0,DriverId=0,Count=0,Checksum=0;
     float SavedLength=0;
     Reader<<Version<<Route<<DriverId<<SavedLength<<Count;
     if(Version!=FileVersion || Route!=Course || DriverId!=Driver || SavedLength!=Length || Count<2
-        || Count>MaxPoints || Size!=HeaderSize+int64(Count)*PointSize+4)return false;
+        || Count>MaxPoints || Size!=GhostHeaderSize+int64(Count)*PointSize+4)return false;
     Reader.Seek(Size-4);Reader<<Checksum;
     if(Checksum!=FCrc::MemCrc32(Bytes.GetData(),Size-4))return false;
-    Reader.Seek(HeaderSize);
+    Reader.Seek(GhostHeaderSize);
     FGhostLap Loaded;
     Loaded.Points.Reserve(Count);
     for(uint32 I=0;I<Count;++I){

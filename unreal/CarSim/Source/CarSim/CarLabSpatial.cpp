@@ -22,11 +22,11 @@ bool ACarPawn::ApplySmoothSpatialStudy(const TSharedPtr<FJsonObject>& Config,con
     // Preflight every reference before changing any live component.
     for(int32 I=0;I<3;++I){
         const FString Path=FString::Printf(TEXT("/Game/VehicleLab/Track/Spatial/Segments%d/SM_SmoothBump_%d.SM_SmoothBump_%d"),SpatialStudySegments,I,I);
-        auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);UStaticMeshComponent* Component=nullptr;int32 Matches=0;
+        auto* VariantMesh=LoadObject<UStaticMesh>(nullptr,*Path);UStaticMeshComponent* Component=nullptr;int32 Matches=0;
         const FName Tag(*FString::Printf(TEXT("VehicleLabSmoothBump_%d"),I));
         for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)if(It->ActorHasTag(Tag)){++Matches;Component=It->GetStaticMeshComponent();}
-        if(!Mesh||Matches!=1||!Component||!Component->GetStaticMesh()){Reason=TEXT("Spatial variant assets or production references are missing.");return false;}
-        Variants.Add(Mesh);Components.Add(Component);
+        if(!VariantMesh||Matches!=1||!Component||!Component->GetStaticMesh()){Reason=TEXT("Spatial variant assets or production references are missing.");return false;}
+        Variants.Add(VariantMesh);Components.Add(Component);
     }
     bSpatialRoadActive=true;bSpatialRoadRestored=false;
     for(auto* C:Components){SpatialOriginalMeshes.Add(C->GetStaticMesh());SpatialComponents.Add(C);SpatialOriginalMobility.Add(int32(C->Mobility));SpatialOriginalLocations.Add(C->GetComponentLocation());}

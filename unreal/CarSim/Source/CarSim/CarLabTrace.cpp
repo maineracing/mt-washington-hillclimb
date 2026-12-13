@@ -8,7 +8,7 @@
 
 namespace {
 constexpr int32 MaxSamples=4096,MaxBytes=4*1024*1024;
-const TCHAR* Header=TEXT("simulation_time_s,protocol_time_s,dt_s,x_m,speed_kmh,com_z_m,com_vz_m_s,vertical_a_raw_m_s2,vertical_a_filtered_m_s2,pitch_deg,roll_deg,FL_travel_cm,FR_travel_cm,RL_travel_cm,RR_travel_cm,FL_load_N,FR_load_N,RL_load_N,RR_load_N,FL_contact,FR_contact,RL_contact,RR_contact");
+const TCHAR* TraceCsvHeader=TEXT("simulation_time_s,protocol_time_s,dt_s,x_m,speed_kmh,com_z_m,com_vz_m_s,vertical_a_raw_m_s2,vertical_a_filtered_m_s2,pitch_deg,roll_deg,FL_travel_cm,FR_travel_cm,RL_travel_cm,RR_travel_cm,FL_load_N,FR_load_N,RL_load_N,RR_load_N,FL_contact,FR_contact,RL_contact,RR_contact");
 bool Number(const FString& Text,double& Value){
     // Validate the complete decimal grammar before Atod; no partial parsing.
     int32 I=0,Digits=0;const int32 N=Text.Len();
@@ -66,8 +66,8 @@ bool FCarBumpTrace::Parse(const FString& Text,const TSharedPtr<FJsonObject>& Res
     Result->TryGetNumberField(TEXT("sample_schema_version"),Schema);
     const bool HasTireLoads=Schema==2;
     const FString ExpectedHeader=HasTireLoads
-        ? FString(Header).Replace(TEXT("_load_N"),TEXT("_spring_force_N"))+TEXT(",FL_tire_load_N,FR_tire_load_N,RL_tire_load_N,RR_tire_load_N")
-        : FString(Header);
+        ? FString(TraceCsvHeader).Replace(TEXT("_load_N"),TEXT("_spring_force_N"))+TEXT(",FL_tire_load_N,FR_tire_load_N,RL_tire_load_N,RR_tire_load_N")
+        : FString(TraceCsvHeader);
     if(Lines.Num()!=int32(Count)+1||Lines[0].TrimStartAndEnd()!=ExpectedHeader)return Fail(TEXT("Sample count or column names differ from the recorded format."));
     double Duration=0,Square=0,Peak=0,RawPeak=0,Heave=0,Pitch=0,SpeedPeak=0,SpeedSquare=0,MinDt=1.e9,MeasuredMaxDt=0;
     double TravelMin[4]={1.e9,1.e9,1.e9,1.e9},TravelMax[4]={-1.e9,-1.e9,-1.e9,-1.e9},ContactLoss[4]={},LoadPeak[4]={};

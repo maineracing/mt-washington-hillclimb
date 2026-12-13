@@ -166,7 +166,10 @@ bool ACarPawn::LoadSetupJson(const TSharedPtr<FJsonObject>& O){
     // Commit only after the entire file has passed validation.
     DriverAids=Aids;
     for(int I=0;I<SetupCount;++I)this->*Fields[I].Value=Parsed[I];
-    ResetCar();return true;
+    // BeginPlay applies the startup setup after loading it. Rebuilding Chaos
+    // twice before the first physics tick can leave the transmission in neutral.
+    if (SetupRevision > 0) ResetCar();
+    return true;
 }
 FString ACarPawn::DescribeSetupDifferences(const TSharedPtr<FJsonObject>& A,const TSharedPtr<FJsonObject>& B) const {
     TArray<float> Parsed;

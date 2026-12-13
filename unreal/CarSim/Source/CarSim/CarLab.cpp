@@ -119,7 +119,7 @@ ACarPawn::ACarPawn(const FObjectInitializer& Initializer)
     : Super(Initializer.SetDefaultSubobjectClass<UCarMovement>(VehicleMovementComponentName)) {
     PrimaryActorTick.bCanEverTick=true;
     PrimaryActorTick.TickGroup=TG_PostPhysics;
-    if(auto* Mesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/VehicleLab/SK_Midnight.SK_Midnight"),nullptr,LOAD_NoWarn))GetMesh()->SetSkeletalMesh(Mesh);
+    if(auto* ChassisMesh=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/VehicleLab/SK_Midnight.SK_Midnight"),nullptr,LOAD_NoWarn))GetMesh()->SetSkeletalMesh(ChassisMesh);
     GetMesh()->SetCollisionProfileName(TEXT("Vehicle"));
     GetMesh()->SetSimulatePhysics(true);
     GetMesh()->SetEnableGravity(true);

@@ -56,10 +56,10 @@ void ACarPawn::StartBumpProtocol(bool Smooth){
         const auto Obstacle=(*Bumps)[I]->AsObject();int32 Matches=0;
         const FName Tag(*FString::Printf(TEXT("VehicleLabBump_%d"),I));
         for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)if(It->ActorHasTag(Tag)){
-            ++Matches;const auto* Mesh=It->GetStaticMeshComponent();
+            ++Matches;const auto* BumpMesh=It->GetStaticMeshComponent();
             const FVector Location(Obstacle->GetNumberField(TEXT("center_x_m"))*100,Config->GetNumberField(TEXT("lane_center_y_m"))*100,Obstacle->GetNumberField(TEXT("height_m"))*50);
             const FVector Scale(Obstacle->GetNumberField(TEXT("length_m")),Obstacle->GetNumberField(TEXT("width_m")),Obstacle->GetNumberField(TEXT("height_m")));
-            if(!Mesh||!Mesh->GetStaticMesh()||Mesh->GetStaticMesh()->GetPathName()!=TEXT("/Engine/BasicShapes/Cube.Cube")||!Mesh->GetComponentLocation().Equals(Location,.01)||!Mesh->GetComponentScale().Equals(Scale,1.e-5)||!Mesh->GetComponentRotation().IsNearlyZero(.001)||Mesh->GetCollisionEnabled()==ECollisionEnabled::NoCollision){GarageMessage=TEXT("Saved bump collision geometry differs from the protocol.");return;}
+            if(!BumpMesh||!BumpMesh->GetStaticMesh()||BumpMesh->GetStaticMesh()->GetPathName()!=TEXT("/Engine/BasicShapes/Cube.Cube")||!BumpMesh->GetComponentLocation().Equals(Location,.01)||!BumpMesh->GetComponentScale().Equals(Scale,1.e-5)||!BumpMesh->GetComponentRotation().IsNearlyZero(.001)||BumpMesh->GetCollisionEnabled()==ECollisionEnabled::NoCollision){GarageMessage=TEXT("Saved bump collision geometry differs from the protocol.");return;}
             // Probe the road at both tire centerlines on the Midnight rig's 185 cm track.
             FCollisionQueryParams Query(SCENE_QUERY_STAT(SharpBumpWheelPaths),false,this);
             const FCollisionResponseParams WheelResponses(Movement()->WheelTraceCollisionResponses);
@@ -68,7 +68,7 @@ void ACarPawn::StartBumpProtocol(bool Smooth){
                 const FVector Top(Location.X,Location.Y+WheelY,TopZ);
                 FHitResult Hit;
                 if(!GetWorld()->LineTraceSingleByChannel(Hit,Top+FVector(0,0,100),Top-FVector(0,0,100),ECC_WorldDynamic,Query,WheelResponses)
-                    || Hit.GetComponent()!=Mesh || !FMath::IsNearlyEqual(Hit.ImpactPoint.Z,TopZ,.02)){
+                    || Hit.GetComponent()!=BumpMesh || !FMath::IsNearlyEqual(Hit.ImpactPoint.Z,TopZ,.02)){
                     GarageMessage=TEXT("Wheel traces must hit each sharp bump at its specified height on both sides.");return;
                 }
             }

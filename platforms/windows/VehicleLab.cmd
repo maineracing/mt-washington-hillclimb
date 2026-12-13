@@ -36,9 +36,20 @@ exit /b %errorlevel%
 
 :package
 if not exist "%UAT%" goto engine_missing
-for %%I in ("%~dp0..\..\builds\windows") do set "OUT=%%~fI"
+for %%I in ("%~dp0..\..") do set "ROOT=%%~fI"
+if not exist "%ROOT%\Mapping\road-and-buildings.json" (
+  echo Copy Mapping\road-and-buildings.json from the full project ZIP before packaging. 1>&2
+  exit /b 1
+)
+set "OUT=%ROOT%\builds\windows"
 call "%UAT%" BuildCookRun -project="%PROJECT%\CarSim.uproject" -platform=Win64 -clientconfig=Shipping -target=CarSim -build -cook -stage -pak -iostore -compressed -package -prereqs -archive -archivedirectory="%OUT%" -nodebuginfo -nop4 -unattended
-exit /b %errorlevel%
+if errorlevel 1 exit /b %errorlevel%
+if not exist "%OUT%\CarSim.exe" exit /b 1
+if not exist "%OUT%\Mapping" mkdir "%OUT%\Mapping" || exit /b 1
+copy /y "%ROOT%\Mapping\road-and-buildings.json" "%OUT%\Mapping\" >nul || exit /b 1
+copy /y "%ROOT%\CREDITS.md" "%OUT%\" >nul || exit /b 1
+copy /y "%ROOT%\Runtime-terms.txt" "%OUT%\" >nul || exit /b 1
+exit /b 0
 
 :engine_missing
 echo Unreal Engine 5.8 was not found. Set UE_ENGINE_ROOT to the folder containing Engine. 1>&2
