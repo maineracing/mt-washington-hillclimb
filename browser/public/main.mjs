@@ -1,3 +1,4 @@
+import {modes,isMode,modeTitle,points,formatPoints} from './difficulty.mjs'
 import {makeRoad,Run,names,gates,time,clamp} from './drive.mjs'
 import {picture,title,software} from './scenery.mjs'
 import {beginAttempt,offerScore,showScores} from './scores.mjs'
@@ -8,12 +9,37 @@ const panel=$('panel'),engine=new Engine()
 const keys=new Set(),touch=new Map()
 const views=['chase','far','bumper']
 let scene,run,road,hero,mode='menu',camera=0,sound=true,previous=0,accum=0,notice='',until=0
-let high=[],pad=null,attempt=null,lastHUD=0
+let pad=null,attempt=null,lastHUD=0,level='easy'
+const levels=Object.keys(modes)
+const bestKey=id=>id==='easy'?'mw.best.1':'mw.best.1.'+id
+const bests={easy:[],medium:[],hard:[]}
 try{
-  const best=JSON.parse(localStorage.getItem('mw.best.1'))
-  if(Array.isArray(best)&&best.length===5&&best.every(t=>Number.isFinite(t)&&t>0))high=best
+  const saved=localStorage.getItem('mw.level')
+  if(isMode(saved))level=saved
   sound=localStorage.getItem('mw.sound')!=='off'
 }catch{}
+for(const id of levels){
+  try{
+    const best=JSON.parse(localStorage.getItem(bestKey(id)))
+    if(Array.isArray(best)&&best.length===5&&best.every(t=>Number.isFinite(t)&&t>0))bests[id]=best
+  }catch{}
+  const button=document.createElement('button')
+  button.dataset.level=id
+  button.innerHTML=modes[id].label+' <span>'+modes[id].multiplier+'×</span>'
+  button.onclick=()=>chooseLevel(id)
+  $('difficulty').append(button)
+}
+function chooseLevel(id){
+  if(mode!=='menu')return
+  level=id
+  try{localStorage.setItem('mw.level',level)}catch{}
+  for(const btn of $('difficulty').children)btn.setAttribute('aria-pressed',btn.dataset.level===id)
+  const best=bests[id][4]
+  $('record').textContent=best?modes[id].label+' best · '+time(best)+' · '+formatPoints(points(id,Math.floor(best*1000)))+' pts':''
+}
+function stepLevel(delta){
+  chooseLevel(levels[(levels.indexOf(level)+delta+levels.length)%levels.length])
+}
 async function load(file,json=false){
   const response=await fetch(file)
   if(!response.ok)throw new Error(file+' could not load')
@@ -59,15 +85,16 @@ function clearControls(){
 function menu(){
   panel.close();engine.silence();clearControls()
   mode='menu';document.body.className='menu';$('hud').hidden=true
-  $('record').textContent=high.length?'Best   '+time(high[4]):''
+  chooseLevel(level)
   resize()
 }
 function start(n){
   panel.close();clearControls()
-  attempt=n?null:beginAttempt()
-  run=new Run(road,n);mode='race';accum=previous=until=lastHUD=0
+  attempt=n?null:beginAttempt(level)
+  run=new Run(road,n,level);mode='race';accum=previous=until=lastHUD=0
   document.body.className='race';$('hud').hidden=false
   $('stage').textContent=n?'Practice · '+names[n]:'Toll House'
+  $('raceLevel').textContent=n?modes[run.level].label:modeTitle(run.level)
   $('note').textContent=''
   if(sound)engine.start()
   updateHUD(1)
@@ -84,20 +111,20 @@ function dialog(heading,content,actions){
 }
 const close=()=>panel.close()
 function practice(){
-  dialog('Sector practice','<p>Start at a split and race to the next gate. Practice times stay separate from your full climb.</p>',
+  dialog('Sector practice','<p>'+modes[level].label+' · Race from a split to the next gate. Practice is unranked.</p>',
     [...[1,2,3,4].map(n=>[names[n]+'<span>'+((gates[n+1]-gates[n])/1000).toFixed(2)+' km</span>',()=>start(n),'row']),['Back',close]])
 }
 function guide(){
   dialog('Controls',[
     ['Accelerate / brake','W / S  ·  ↑ / ↓'],['Steer','A / D  ·  ← / →'],['Camera','C'],['Rejoin (+5 s)','E'],['Restart','R'],['Pause','Esc / P'],['Sound','M']
   ].map(([name,bind])=>'<div class="row">'+name+'<span>'+bind+'</span></div>').join('')+
-    '<p>Cross the line to start the clock. Watch the turn calls for suggested corner speeds. The gearbox shifts automatically.</p><p><strong id="padState">Connect a controller and press a button.</strong></p><p>Steer with the left stick. Accelerate with RT / R2 and brake with LT / L2. Y / △ changes cameras, D-pad up rejoins, X / □ restarts and Menu / Options pauses.</p><p>Use the D-pad and A / × in menus. For initials, cycle letters with left and right, then advance with A / ×.</p>',
+    '<p>Select difficulty on the title screen with left and right or the bumpers. Medium halves steering help. Hard gives you almost full control and removes automatic centering. If you hit the edge, steer back and accelerate or rejoin.</p><p><strong id="padState">Connect a controller and press a button.</strong></p><p>Steer with the left stick. Accelerate with RT / R2 and brake with LT / L2. Y / △ changes cameras, D-pad up rejoins, X / □ restarts and Menu / Options pauses.</p><p>Use the D-pad and A / × in menus. For initials, cycle letters with left and right, then advance with A / ×.</p>',
     [['Back',mode==='paused'?pause:close,'primary']])
 }
 function pause(){
   if(!['race','paused'].includes(mode))return
   mode='paused';engine.silence();clearControls()
-  dialog('Paused','<p>'+names[run.start]+' to '+names[run.end]+' · '+time(run.elapsed)+'</p>',
+  dialog('Paused','<p>'+(run.start?modes[run.level].label:modeTitle(run.level))+'</p><p>'+names[run.start]+' to '+names[run.end]+' · '+time(run.elapsed)+'</p>',
     [['Resume',resume,'primary'],['Restart',()=>start(run.start)],['Controls',guide],['Main menu',menu]])
 }
 function resume(){
@@ -106,15 +133,18 @@ function resume(){
 }
 function finish(){
   mode='done';engine.silence();clearControls()
+  const high=bests[run.level]
   const record=!run.start&&(!high.length||run.elapsed<high[4])
   let details='<p>'+(record?'Personal best · ':'')+time(run.elapsed)+'</p>'
+  if(run.start)details='<p>'+modes[run.level].label+' · Practice</p>'+details
+  else details='<div class="finishPoints">'+modeTitle(run.level)+'<strong>'+formatPoints(points(run.level,Math.floor(run.elapsed*1000)))+' pts</strong></div>'+details
   run.splits.forEach((t,i)=>{
     details+='<div class="row">'+names[i+1+run.start]+'<span>'+time(t)+'</span></div>'
   })
   if(run.penalty)details+='<p>Includes '+run.penalty+' seconds for recovery.</p>'
   if(record){
-    high=run.splits.slice()
-    try{localStorage.setItem('mw.best.1',JSON.stringify(high))}catch{}
+    bests[run.level]=run.splits.slice()
+    try{localStorage.setItem(bestKey(run.level),JSON.stringify(bests[run.level]))}catch{}
   }
   dialog(run.start?'Sector complete':'Summit reached',details,
     [['Drive again',()=>start(run.start),run.start?'primary':''],['Main menu',menu]])
@@ -179,6 +209,12 @@ window.addEventListener('keydown',e=>{
   if(e.repeat)return
   if(k==='KeyM')toggleSound()
   if(k==='KeyF')fullscreen()
+  if(mode==='menu'&&(k==='ArrowLeft'||k==='ArrowRight')){
+    e.preventDefault()
+    stepLevel(k==='ArrowLeft'?-1:1)
+    if($('difficulty').contains(e.target))$('difficulty').querySelector('[aria-pressed=true]').focus()
+    return
+  }
   if(mode==='menu'&&k==='Enter'&&e.target===document.body)start(0)
   if(mode!=='race')return
   if(k==='KeyC')changeCamera()
@@ -230,7 +266,8 @@ function input(){
       if(hit(1))panel.dispatchEvent(new Event('cancel',{cancelable:true}))
       else navigate(pad,panel)
     }else if(mode==='menu'){
-      if(hit(3))$('board').click()
+      if(hit(4)||hit(5)||hit(14)||hit(15))stepLevel(hit(4)||hit(14)?-1:1)
+      else if(hit(3))$('board').click()
       else if(hit(0)&&!$('buttons').contains(document.activeElement))start(0)
       else navigate(pad,$('buttons'))
     }
@@ -287,6 +324,7 @@ function frame(now){
     if(next===run.start)tell('Go!',.75)
     else{
       $('stage').textContent=names[next]
+      const high=bests[run.level]
       const diff=run.elapsed-high[next-1]
       tell(names[next]+'  '+(high.length&&!run.start?(diff>0?'+':'')+diff.toFixed(2)+' s':time(run.elapsed)))
     }

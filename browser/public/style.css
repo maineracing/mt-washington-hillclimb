@@ -137,3 +137,44 @@ body:not(.menu) #board{display:none}
 @media(max-width:420px){#board{width:34px}#controller{bottom:-46px}#stage{display:block;max-width:142px;letter-spacing:.07em}}
 @media(max-width:360px){.submitScore{grid-template-columns:1fr 1fr}.submitScore label{grid-column:1/-1}}
 @media(max-height:490px){#controller{display:none}}
+#difficulty{display:flex;margin-top:clamp(18px,3.8vh,40px);width:fit-content;gap:5px;background:#080f19aa;padding:4px;border-radius:8px;border:1px solid #fff3}
+#difficulty button{min-height:42px;padding:0 clamp(10px,1.15vw,24px);font:700 clamp(1rem,1.3vw,1.18rem) Dash;text-transform:uppercase;letter-spacing:.045em;border-radius:4px;white-space:nowrap}
+#difficulty button span{opacity:.8;margin-left:.22em;letter-spacing:0}
+#difficulty button:hover{background:#ffffff24}
+#difficulty button[aria-pressed=true]{background:#fff;color:#101b27}
+#difficulty button[aria-pressed=true] span{color:#b83b0c;opacity:1}
+#buttons{margin-top:14px}
+#raceLevel{font:700 1.05rem Dash;text-transform:uppercase;letter-spacing:.07em;margin-top:5px;color:#ffcb94}
+.finishPoints{display:flex;align-items:center;justify-content:space-between;font:700 1.2rem Dash;text-transform:uppercase;background:#ff772016;padding:10px 14px;border-left:3px solid var(--fire)}
+.finishPoints strong{font:italic 800 1.65rem Race;color:#ffa16e}
+.score{grid-template-columns:10% 15% 23% 30% 22%;font-size:1.125rem;letter-spacing:.02em}
+.score.labels,.score.labels span{font:700 .8rem Barlow;letter-spacing:.04em;text-transform:uppercase;color:#b7c4d1}
+.score.labels+.score{color:#ffae7d}
+.score span:last-child{font-weight:700}
+.scoreHelp{font-size:.9375rem;color:#c3cfda}
+@media(max-width:430px){
+ #difficulty{width:100%;gap:0}
+ #difficulty button{flex:1;padding:0 4px;font-size:1rem}
+ .score{font-size:1rem}
+ .score.labels,.score.labels span,.score span:first-child{font-size:.75rem}
+ #record{font-size:.78rem}
+}
+@media(max-aspect-ratio:1.03){
+ #home{top:12%}
+ h1{font-size:min(14.3vw,8vh)}
+ #difficulty{margin-top:2vh}
+}
+@media(max-height:620px) and (min-aspect-ratio:1.03){
+ #home{top:49%}
+ h1{font-size:min(8vw,10vh)}
+ #buttons,#difficulty{margin-top:10px}
+ #difficulty button{min-height:32px;font-size:.94rem}
+ #difficulty{padding:2px}
+}
+@media(max-height:430px){
+ #home{top:50%}
+ .stats{font-size:.875rem}
+ #difficulty button{min-height:29px}
+ #buttons,#difficulty{margin-top:6px}
+ #record{margin-top:2px;margin-left:70px}
+}

@@ -14,8 +14,8 @@ for(let m=0;m<=11908;m+=2){
 }
 // Exercise the opening left at full throttle with a real key-sized tap.
 // This checks driver authority independently of the simulated driver's model.
-function openingOffset(direction){
-  const run=new Run(road)
+function openingOffset(direction,level='easy'){
+  const run=new Run(road,0,level)
   for(let tick=0;tick<360;tick++){
     const tap=tick>=180&&tick<222
     run.step(dt,1,0,tap?direction:0)
@@ -28,15 +28,21 @@ assert.ok(Math.abs(openingOffset(-1))<.75,'A short left tap should hold the open
 assert.ok(openingOffset(1)>neutral+0.8,'The assist should not override countersteering')
 assert.ok(steeringAssist(45)<steeringAssist(20))
 
-function simulate(start,steering=true){
-  const run=new Run(road,start)
+const medium=openingOffset(0,'medium'),hard=openingOffset(0,'hard')
+console.log('Opening offset (m)',{neutral,medium,hard})
+assert.ok(neutral<medium&&medium<hard)
+assert.ok(steeringAssist(0,'hard')<.03)
+assert.throws(()=>new Run(road,0,'invalid'),RangeError)
+
+function simulate(start,steering=true,level='easy'){
+  const run=new Run(road,start,level)
   let off=0,topGear=0,target,angle
   for(let i=0;!run.finished&&i<120*1800;i++){
     if(i%6===0){
       // Follow the recommended line with a feed-forward steering input and a
       // small lateral correction. Look 100 metres ahead for braking points.
       const {v,s,d,heading}=run
-      const feed=(1-steeringAssist(v))*road.curve(s+3)*v*v/Math.min(16,1.4+v*.59)
+      const feed=(1-steeringAssist(v,level))*road.curve(s+3)*v*v/Math.min(16,1.4+v*.59)
       angle=clamp(feed-d*.48-heading*3,-1,1)
       target=50
       for(let j=0;j<100;j+=5){
@@ -60,12 +66,23 @@ function simulate(start,steering=true){
   run.step(dt,1,0,1)
   run.recover()
   assert.equal(run.elapsed,finish)
-  console.log(start?'Sector '+start:'Full stage',time(finish),topGear+' gears',Math.round(off*dt)+' s on gravel')
+  console.log(level,start?'Sector '+start:'Full stage',time(finish),topGear+' gears',Math.round(off*dt)+' s on gravel')
   return finish
 }
 const full=simulate(0)
 for(let i=1;i<=4;i++)simulate(i)
 assert.ok(simulate(0,false)>full)
+for(const level of ['medium','hard']){
+  for(let i=0;i<=4;i++)simulate(i,true,level)
+}
+const wall=new Run(road,0,'hard')
+for(let i=0;i<1200;i++)wall.step(dt,1,0,0)
+assert.ok(wall.contact&&wall.v===0&&wall.s<150)
+const stoppedAt=wall.s
+for(let i=0;i<240;i++)wall.step(dt,1,0,-Math.sign(wall.d))
+assert.ok(!wall.contact&&wall.s>stoppedAt)
+wall.recover()
+assert.equal(wall.level,'hard')
 const r=new Run(road)
 for(let i=0;i<380;i++)r.step(dt,1,0,0)
 const t=r.elapsed,s=r.s

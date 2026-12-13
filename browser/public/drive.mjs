@@ -1,3 +1,4 @@
+import {modes,isMode} from './difficulty.mjs'
 export const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
 export const mix=(a,b,t)=>a+(b-a)*t
 export const gates=[0,3020,6210,8090,10292,11908]
@@ -40,10 +41,12 @@ const torque=[120,160,210,270,330,425,555,710,840,905,922,907,832,771,715,668,62
 const rpmPerMS=4.44*60/(2*Math.PI*.325)
 // Fraction of the required cornering force supplied without steering input.
 // Fade more quickly above 94 km/h. Keep full steering authority for the driver.
-export const steeringAssist=v=>clamp(.54-v*.002-Math.max(0,v-26)*.009,.22,.54)
+export const steeringAssist=(v,level='easy')=>modes[level].assist*clamp(.54-v*.002-Math.max(0,v-26)*.009,.22,.54)
 
 export class Run {
-  constructor(road,start=0) {
+  constructor(road,start=0,level='easy') {
+    if(!isMode(level))throw new RangeError('Unknown difficulty')
+    this.level=level
     this.road=road
     this.start=start
     this.end=start?start+1:5
@@ -87,15 +90,16 @@ export class Run {
     const grip=(g+q*3.2/1120)*1.5*(1-.65*gravel)
     const demand=k*v*v
     const driver=this.steer*Math.min(16,1.4+v*.59,v*v*.24)
-    const recenter=clamp(d,-2,2)*Math.min(.16,v*.05)*(1-Math.abs(this.steer))
-    const lat=clamp(steeringAssist(v)*demand+driver-recenter,-grip,grip)
+    const tune=modes[this.level]
+    const recenter=tune.centering*clamp(d,-2,2)*Math.min(.16,v*.05)*(1-Math.abs(this.steer))
+    const lat=clamp(steeringAssist(v,this.level)*demand+driver-recenter,-grip,grip)
     this.lateral=lat
     const traction=grip*Math.sqrt(Math.max(.18,1-(lat/grip)**2))
     const drive=brake?-Math.min(17,traction*1.25)*brake:Math.min(force*this.throttle/1120,traction)
     this.acc=drive-g*p.grade-q*1.06/1120-.28-(1-this.throttle)*.9-gravel*(1.2+v*.74)
     this.v=Math.max(0,v+dt*this.acc)
     this.spin+=dt*v/.325
-    const damping=2.5+Math.min(2,v/15)
+    const damping=tune.alignment*(2.5+Math.min(2,v/15))
     this.heading=clamp(this.heading+dt*((lat-demand)/Math.max(4,v)-damping*this.heading),-.6,.6)
     this.d+=v*Math.sin(this.heading)*dt
     if(Math.abs(this.d)>p.w+1.15){
@@ -104,6 +108,13 @@ export class Run {
       if(!this.contact)this.v*=.27
       this.contact=true
     }else if(Math.abs(this.d)<p.w+.95)this.contact=false
+    // A barrier must not guide the car through a whole sector on the throttle.
+    // Steering back onto the road or recovering releases a Hard-mode stop.
+    if(this.level==='hard'&&this.contact&&Math.sign(this.d)*steering>=0){
+      this.v=0
+      if(this.next>this.start)this.elapsed+=dt
+      return
+    }
     this.s+=v*Math.cos(this.heading)*dt/Math.max(.68,1-k*this.d)
     if(this.next>this.start)this.elapsed+=dt
     if(this.s>=gates[this.next]){
