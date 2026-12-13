@@ -2,6 +2,11 @@ import {modes,isMode} from './difficulty.mjs'
 export const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
 export const mix=(a,b,t)=>a+(b-a)*t
 export const gates=[0,3020,6210,8090,10292,11908]
+export const offLimit=4
+export const wallLength=12
+export const wallInset=1.45 // clearance from asphalt to inside face, in metres
+export const gateOffset=wallInset+.25
+export const atWall=s=>Math.abs(s)<=wallLength||Math.abs(s-gates.at(-1))<=wallLength
 export const names=['Toll House','Lower Forest','Signal Corps','Cragway Turn','Cow Pasture','Summit']
 export const time=t=>[Math.floor(t/60),Math.floor(t%60),Math.floor(t*1000)%1000].map((n,i)=>String(n).padStart(i===2?3:2,'0')).join(':').replace(/:(\d{3})$/,'.$1')
 export function makeRoad(points) {
@@ -54,24 +59,24 @@ export class Run {
     this.next=start
     this.splits=[]
     this.elapsed=this.penalty=this.recoveries=this.spin=0
-    this.finished=false
+    this.offCount=0
+    this.finished=this.dnf=false
     this.center()
   }
   center() {
     this.v=this.d=this.heading=this.steer=this.throttle=this.gear=this.shift=this.acc=this.lateral=0
     this.rpm=1500
-    this.off=this.contact=false
+    this.off=this.excursion=this.contact=false
   }
   recover() {
-    if(this.finished)return
+    if(this.finished||this.dnf)return
     if(this.next>this.start){this.penalty+=5;this.elapsed+=5;this.recoveries++}
     this.center()
   }
   step(dt,gas,brake,steering) {
-    if(this.finished)return
+    if(this.finished||this.dnf)return
     const {s,d,v,road}=this,p=road.point(s),k=road.curve(s)
     const gravel=clamp((Math.abs(d)+1-p.w)/1.3,0,1)
-    this.off=Math.abs(d)>p.w
     this.throttle=mix(this.throttle,gas,1-Math.exp(-dt*14))
     this.steer=mix(this.steer,steering,1-Math.exp(-dt*(steering?9:13)))
     const wheel=v*rpmPerMS
@@ -102,12 +107,25 @@ export class Run {
     const damping=tune.alignment*(2.5+Math.min(2,v/15))
     this.heading=clamp(this.heading+dt*((lat-demand)/Math.max(4,v)-damping*this.heading),-.6,.6)
     this.d+=v*Math.sin(this.heading)*dt
-    if(Math.abs(this.d)>p.w+1.15){
-      this.d=Math.sign(this.d)*(p.w+1.15)
+    const edge=p.w+(atWall(s)?wallInset-1.1:1.15)
+    if(Math.abs(this.d)>edge){
+      this.d=Math.sign(this.d)*edge
       this.heading=0
       if(!this.contact)this.v*=.27
       this.contact=true
-    }else if(Math.abs(this.d)<p.w+.95)this.contact=false
+    }else if(Math.abs(this.d)<edge-.2)this.contact=false
+    // Count the car's centre crossing the pavement edge once. Require a
+    // clear return onto the road so edge jitter can't consume another chance.
+    this.off=Math.abs(this.d)>p.w
+    if(Math.abs(this.d)<p.w-.35)this.excursion=false
+    if(this.off&&!this.excursion){
+      this.excursion=true
+      if(++this.offCount>offLimit){
+        this.dnf=true
+        this.v=0
+        return
+      }
+    }
     // A barrier must not guide the car through a whole sector on the throttle.
     // Steering back onto the road or recovering releases a Hard-mode stop.
     if(this.level==='hard'&&this.contact&&Math.sign(this.d)*steering>=0){
@@ -119,8 +137,8 @@ export class Run {
     if(this.next>this.start)this.elapsed+=dt
     if(this.s>=gates[this.next]){
       const overshoot=dt*(this.s-gates[this.next])/Math.max(1e-8,this.s-s)
-      // Gate pylons are solid. Resolve an edge strike on the inside of the pylon.
-      if(Math.abs(this.d)>p.w-.95){
+      // The start and finish pillars sit behind the roadside barriers.
+      if(this.next>0&&this.next<gates.length-1&&Math.abs(this.d)>p.w-.95){
         this.d=Math.sign(this.d)*(p.w-.95)
         this.heading=0
         this.v*=.45

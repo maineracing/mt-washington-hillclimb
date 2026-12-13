@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import {gates,clamp,mix} from './drive.mjs'
+import {gates,clamp,mix,atWall,gateOffset,wallLength,wallInset} from './drive.mjs'
 import {carModel} from './car.mjs'
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
 let seed=401
@@ -200,9 +200,10 @@ function course(scene,road) {
           }
           if(i&&j===2&&rand()<(high?.86:.33)){
             const size=.22+rand()**3*(high?1.75:1.08)
-            rocks.push([a.x,a.h-.09,a.z,size*1.5,size*.85,size*1.2,rand()*6,rand()>.5?0x857f75:0x6b6863])
+            const rockData=[a.x,a.h-.09,a.z,size*1.5,size*.85,size*1.2,rand()*6,rand()>.5?0x857f75:0x6b6863]
+            if(!atWall(s))rocks.push(rockData)
           }
-          if(i&&j===1&&s%16===0&&gates.every(g=>Math.abs(s-g)>5)){
+          if(i&&j===1&&s%16===0&&!atWall(s)&&gates.every(g=>Math.abs(s-g)>5)){
             posts.push([a.x,a.h+.32,a.z,.13,.9,.13,-p.yaw,0x70503b],
               [a.x,a.h+.665,a.z,.135,.13,.14,-p.yaw,0xffbc37])
           }
@@ -218,6 +219,37 @@ function course(scene,road) {
   }
   return s=>{for(const c of chunks)c.group.visible=c.start<s+520 && c.start>s-275}
 }
+// Use the same two-metre cross sections as the road mesh. Adjacent
+// barrier blocks share their end face even on the steep summit bend.
+export function barrierSections(road,gate,side){
+  const sections=[]
+  for(let s=gate-wallLength;s<=gate+wallLength;s+=2){
+    const d=road.point(s).w+wallInset
+    const a=road.point(s,side*d),b=road.point(s,side*(d+.5))
+    sections.push([a.x,a.h-.22,a.z, b.x,b.h-.22,b.z,
+      b.x,b.h+.56,b.z, a.x,a.h+.56,a.z])
+  }
+  return sections
+}
+function barriers(scene,road,gate){
+  const materials=[0xf0e9df,0xf34e12].map(color=>
+    new T.MeshLambertMaterial({color,flatShading:true,side:T.DoubleSide}))
+  for(const side of [-1,1]){
+    const sections=barrierSections(road,gate,side)
+    for(let i=1;i<sections.length;i++){
+      const indices=[]
+      for(let j=0;j<4;j++){
+        const k=(j+1)%4
+        indices.push(j,k,k+4,j,k+4,j+4)
+      }
+      if(i===1)indices.push(0,2,1,0,3,2)
+      if(i===sections.length-1)indices.push(4,5,6,4,6,7)
+      const block=mesh([...sections[i-1],...sections[i]],null,indices,materials[i%2])
+      block.castShadow=block.receiveShadow=true
+      scene.add(block)
+    }
+  }
+}
 function timing(scene,road){
   const box=new T.BoxGeometry()
   function block(parent,x,y,z,w,h,d,col){
@@ -228,7 +260,7 @@ function timing(scene,road){
     const p=road.point(s),gate=new T.Group(),big=n===0||n===5
     gate.position.set(p.x,p.h,p.z)
     gate.rotation.set(Math.atan(p.grade),-p.yaw,0,'YXZ')
-    const w=p.w+.39
+    const w=p.w+(big?gateOffset:.39)
     for(const sign of [-1,1]){
       const x=sign*w
       block(gate,x,1.95,0,.46,4.6,.48,0x141d28)
@@ -246,10 +278,7 @@ function timing(scene,road){
     sign.position.y=4.18;gate.add(sign)
     for(let j=0;j<2;j++)for(let i=0;i<24;i++)
       block(gate,p.w*((i+.5)/12-1),.016, .24*j,p.w/12,.01,.245,(i+j)%2?0xffffff:0x1e2530)
-    if(big)for(const side of [-1,1])for(let i=-6;i<5;i++){
-      const x=side*(w+.36),z=i*2.05
-      block(gate,x,.31,z,.51,.68,2,i%2?0xf34e12:0xf0e9df)
-    }
+    if(big)barriers(scene,road,s)
     scene.add(gate)
   }
 }

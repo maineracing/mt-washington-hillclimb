@@ -1,5 +1,5 @@
 import {modes,isMode,modeTitle,points,formatPoints} from './difficulty.mjs'
-import {makeRoad,Run,names,gates,time,clamp} from './drive.mjs'
+import {makeRoad,Run,names,gates,time,clamp,offLimit} from './drive.mjs'
 import {picture,title,software} from './scenery.mjs'
 import {beginAttempt,offerScore,showScores} from './scores.mjs'
 import {controls,navigate} from './controller.mjs'
@@ -11,6 +11,8 @@ const views=['chase','far','bumper']
 let scene,run,road,hero,mode='menu',camera=0,sound=true,previous=0,accum=0,notice='',until=0
 let pad=null,attempt=null,lastHUD=0,level='easy'
 const levels=Object.keys(modes)
+const rule=offLimit+' off-road trips allowed · DNF on the fifth'
+$('rule').textContent=rule
 const bestKey=id=>id==='easy'?'mw.best.1':'mw.best.1.'+id
 const bests={easy:[],medium:[],hard:[]}
 try{
@@ -111,20 +113,21 @@ function dialog(heading,content,actions){
 }
 const close=()=>panel.close()
 function practice(){
-  dialog('Sector practice','<p>'+modes[level].label+' · Race from a split to the next gate. Practice is unranked.</p>',
+  dialog('Sector practice','<p>'+modes[level].label+' · Race from a split to the next gate. Practice is unranked.</p><p>'+rule+'</p>',
     [...[1,2,3,4].map(n=>[names[n]+'<span>'+((gates[n+1]-gates[n])/1000).toFixed(2)+' km</span>',()=>start(n),'row']),['Back',close]])
 }
 function guide(){
   dialog('Controls',[
     ['Accelerate / brake','W / S  ·  ↑ / ↓'],['Steer','A / D  ·  ← / →'],['Camera','C'],['Rejoin (+5 s)','E'],['Restart','R'],['Pause','Esc / P'],['Sound','M']
   ].map(([name,bind])=>'<div class="row">'+name+'<span>'+bind+'</span></div>').join('')+
+    '<p><strong>'+rule+'.</strong> A trip counts when the center of the car leaves the pavement. Staying off road counts once. Rejoining keeps the count.</p>'+
     '<p>Select difficulty on the title screen with left and right or the bumpers. Medium halves steering help. Hard gives you almost full control and removes automatic centering. If you hit the edge, steer back and accelerate or rejoin.</p><p><strong id="padState">Connect a controller and press a button.</strong></p><p>Steer with the left stick. Accelerate with RT / R2 and brake with LT / L2. Y / △ changes cameras, D-pad up rejoins, X / □ restarts and Menu / Options pauses.</p><p>Use the D-pad and A / × in menus. For initials, cycle letters with left and right, then advance with A / ×.</p>',
     [['Back',mode==='paused'?pause:close,'primary']])
 }
 function pause(){
   if(!['race','paused'].includes(mode))return
   mode='paused';engine.silence();clearControls()
-  dialog('Paused','<p>'+(run.start?modes[run.level].label:modeTitle(run.level))+'</p><p>'+names[run.start]+' to '+names[run.end]+' · '+time(run.elapsed)+'</p>',
+  dialog('Paused','<p>'+(run.start?modes[run.level].label:modeTitle(run.level))+'</p><p>'+names[run.start]+' to '+names[run.end]+' · '+time(run.elapsed)+'</p><p>'+offStatus()+'</p>',
     [['Resume',resume,'primary'],['Restart',()=>start(run.start)],['Controls',guide],['Main menu',menu]])
 }
 function resume(){
@@ -133,6 +136,16 @@ function resume(){
 }
 function finish(){
   mode='done';engine.silence();clearControls()
+  if(run.dnf){
+    attempt=null
+    const stage=run.start?'sector':'climb'
+    dialog('DNF · Wheel damage',
+      '<div class="damage">Did not finish · '+modes[run.level].label+'</div>'+
+      '<p>The fifth trip off road bent a wheel. You can leave the road up to '+offLimit+' times per run.</p>'+
+      '<p>No score recorded. Restart the '+stage+' with a repaired car.</p>',
+      [['Restart '+stage,()=>start(run.start),'primary'],['Main menu',menu]])
+    return
+  }
   const high=bests[run.level]
   const record=!run.start&&(!high.length||run.elapsed<high[4])
   let details='<p>'+(record?'Personal best · ':'')+time(run.elapsed)+'</p>'
@@ -202,6 +215,7 @@ window.addEventListener('keydown',e=>{
   if(!scene||e.ctrlKey||e.altKey||e.metaKey)return
   const k=e.code
   if(panel.open){
+    if(!e.repeat&&k==='KeyR'&&mode==='done'&&run.dnf)start(run.start)
     if(!e.repeat&&k==='KeyP'&&mode==='paused')resume()
     return
   }
@@ -261,7 +275,8 @@ function input(){
       else if(hit(12))rejoin()
       steer=pad.steer||steer
       gas=Math.max(gas,pad.gas);brake=Math.max(brake,pad.brake)
-    }else if(mode==='paused'&&hit(9))resume()
+    }else if(mode==='done'&&run.dnf&&hit(2))start(run.start)
+    else if(mode==='paused'&&hit(9))resume()
     else if(panel.open){
       if(hit(1))panel.dispatchEvent(new Event('cancel',{cancelable:true}))
       else navigate(pad,panel)
@@ -289,6 +304,9 @@ function map(){
   g.beginPath();g.moveTo(0,-24);g.lineTo(17,16);g.lineTo(0,10);g.lineTo(-17,16);g.closePath()
   g.lineWidth=5;g.strokeStyle='#151b27';g.stroke();g.fillStyle='#ff6924';g.fill();g.restore()
 }
+function offStatus(){
+  return 'Off road '+run.offCount+'/'+offLimit+(run.offCount===offLimit?' · Next is DNF':'')
+}
 function updateHUD(now){
   const {s,v,gear,rpm,start,end,elapsed}=run
   $('clock').textContent=time(elapsed)
@@ -298,6 +316,10 @@ function updateHUD(now){
   $('progress').firstElementChild.style.transform='scaleX('+clamp((s-gates[start])/(gates[end]-gates[start]),0,1)+')'
   $('tip').hidden=run.next>start||v>1
   $('recover').hidden=!run.off
+  if(!run.dnf&&$('offs').textContent!==offStatus()){
+    $('offs').textContent=offStatus()
+    $('offs').classList.toggle('limit',run.offCount===offLimit)
+  }
   $('message').textContent=now<until?notice:''
   if(lastHUD===0||now-lastHUD>80){
     lastHUD=now
@@ -316,7 +338,7 @@ function frame(now){
   if(mode!=='race')return
   accum+=previous?clamp((now-previous)*.001,0,.2):0
   previous=now
-  const next=run.next
+  const next=run.next,offs=run.offCount
   while(accum>=1/120){
     run.step(1/120,gas,brake,steer);accum-=1/120
   }
@@ -329,6 +351,8 @@ function frame(now){
       tell(names[next]+'  '+(high.length&&!run.start?(diff>0?'+':'')+diff.toFixed(2)+' s':time(run.elapsed)))
     }
   }
+  if(run.dnf){finish();return}
+  if(run.offCount!==offs)tell(offStatus(),run.offCount===offLimit?3:1.5)
   scene.render(run,views[camera],brake)
   updateHUD(now)
   if(sound)engine.play(run)

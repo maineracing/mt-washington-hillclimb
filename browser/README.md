@@ -27,6 +27,8 @@ Choose a difficulty on the title screen. Easy keeps the original steering assist
 
 Select **Start climb** and accelerate through the first gate. The gearbox shifts automatically. Tap steering for small corrections and brake before tight bends. Suggested speeds are estimates. **Practice** starts a single timed sector. On touchscreens, hold the steering and pedal buttons.
 
+**Four trips off road are allowed per run.** A trip starts when the center of the car leaves the pavement. Staying on the shoulder counts once. Drive back onto the road or rejoin to end that trip. Rejoining keeps the count. At 4/4 the counter turns red. A fifth trip causes wheel damage and a DNF (did not finish). You must restart the climb or practice sector. A DNF earns no points and cannot replace a personal best.
+
 | Action | Keyboard | Xbox | PlayStation |
 | --- | --- | --- | --- |
 | Choose difficulty on title screen | Left and right arrows | D-pad left/right or LB/RB | D-pad left/right or L1/R1 |

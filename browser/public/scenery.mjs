@@ -1,4 +1,4 @@
-import {gates,clamp} from './drive.mjs'
+import {gates,clamp,gateOffset} from './drive.mjs'
 export async function picture(name){
   const img=new Image();img.src=name+'.png';await img.decode()
   return img
@@ -179,7 +179,7 @@ export async function software(canvas,road) {
       }
       const gate=gates.indexOf(s)
       if(gate!==-1){
-        const span=k*3.45
+        const span=k*(q.w+(gate===0||gate===gates.length-1?gateOffset:.39))
         for(const sign of [-1,1]){
           g.fillStyle='#18212c';g.fillRect(x+sign*span-k*.2,y-4*k,.4*k,4.1*k)
           g.fillStyle='#fc5822';g.fillRect(x+sign*span-k*.21,y-1.3*k,.42*k,1.31*k)
@@ -194,7 +194,7 @@ export async function software(canvas,road) {
         if(!high && s>24 && s%4===0){
           const size=(5+rnd()*7)*k,tx=x+(6+rnd()*4)*k*sign
           if(size<H*5)g.drawImage(forest[Math.floor(rnd()*4)],tx-size*.2,y-size,size*.4,size)
-        }else if(s%6===0){
+        }else if(s%6===0&&gate<0){
           const tx=x+(5+rnd()*2)*k*sign,r=(.35+rnd())*k
           poly(g,'#615f57',tx-r,y,tx-r*.7,y-r*.69,tx,y-r*.82,tx+r,y)
           poly(g,'#988e7c',tx-r,y,tx-r*.7,y-r*.69,tx,y-r*.82,tx-.3*r,y)

@@ -145,6 +145,23 @@ body:not(.menu) #board{display:none}
 #difficulty button[aria-pressed=true] span{color:#b83b0c;opacity:1}
 #buttons{margin-top:14px}
 #raceLevel{font:700 1.05rem Dash;text-transform:uppercase;letter-spacing:.07em;margin-top:5px;color:#ffcb94}
+.raceRule{display:flex;align-items:center;gap:.48em;margin-top:12px;font-weight:700;text-shadow:0 1px 5px #101523}
+.raceRule svg{width:1.2em;height:1.2em;fill:none;stroke:var(--fire);stroke-width:2;stroke-linejoin:round}
+#offs,.damage{font:700 1.05rem Dash;text-transform:uppercase;letter-spacing:.05em}
+#offs{margin-top:8px;width:fit-content;border-radius:4px;padding:4px 9px;background:#101824ce}
+#offs.limit{background:#ad2e0b}
+.damage{color:#ff9e70}
+@media(max-height:620px),(max-width:430px){.raceRule{margin-top:6px;font-size:.875rem}}
+@media(max-width:760px){
+ #offs{font-size:.9rem;margin-top:4px}
+ #note{top:max(19vh,150px)}
+ #message{top:max(26vh,194px)}
+}
+@media(max-height:560px) and (min-aspect-ratio:1.03){
+ #note{top:16vh;font-size:1rem;padding:5px 10px}
+ #message{top:36%;font-size:1.45rem}
+ #offs{margin-top:3px;font-size:.875rem}
+}
 .finishPoints{display:flex;align-items:center;justify-content:space-between;font:700 1.2rem Dash;text-transform:uppercase;background:#ff772016;padding:10px 14px;border-left:3px solid var(--fire)}
 .finishPoints strong{font:italic 800 1.65rem Race;color:#ffa16e}
 .score{grid-template-columns:10% 15% 23% 30% 22%;font-size:1.125rem;letter-spacing:.02em}
