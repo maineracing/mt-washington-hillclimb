@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "WinWheelForce.h"
 
 class ACarPawn;
 class ACarLabHUD;
@@ -27,6 +28,9 @@ struct FWheelProfile
     FWheelRange Steering, Gas, Brake, Clutch;
     float Left = 0;
     int32 SteeringDead = 2, PedalDead = 3, LockPercent = 100, BrakePercent = 100;
+    int32 ForcePercent = 0;
+    bool InvertForce = false;
+    float MotorForce(float Torque) const;
     enum { Up, Down, Reverse, Camera, Restart, Rejoin, Count };
     int32 Buttons[Count] = {-1,-1,-1,-1,-1,-1};
     bool Valid(bool SeparatePedals) const;
@@ -52,6 +56,9 @@ private:
     EStep Step = EStep::Idle;
     TUniquePtr<FWinWheelDevices> Devices;
     FWheelProfile Saved, Draft;
+    FWheelForce Feedback;
+    bool ForceFailed = false;
+    double LastForceTime = 0;
     FWheelSample Sample, Rest, Previous;
     FString WheelId, PedalId, WheelName, PedalName, Message;
     FString Directory;

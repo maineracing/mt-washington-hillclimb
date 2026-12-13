@@ -40,6 +40,7 @@ float FWheelRange::Pedal(const FWheelSample& Sample, float Deadzone) const
 
 bool FWheelProfile::Valid(bool SeparatePedals) const
 {
+    if (ForcePercent<0 || ForcePercent>FWheelForce::MaxPercent) return false;
     if (!Steering.Valid() || !FWheelRange{Steering.Axis,Steering.Rest,Left}.Valid() ||
         (Left-Steering.Rest)*(Steering.Full-Steering.Rest)>=0 ||
         !Gas.Valid() || !Brake.Valid() || Gas.Axis==Brake.Axis) return false;
@@ -66,6 +67,11 @@ float FWheelProfile::Turn(const FWheelSample& Sample) const
     return (Right ? 1.f : -1.f)*AboveDeadzone(Travel,SteeringDead*.01f);
 }
 
+float FWheelProfile::MotorForce(float Torque) const
+{
+    return ((Steering.Full<Steering.Rest)!=InvertForce) ? -Torque : Torque;
+}
+
 bool FWheelProfile::Save(const FString& Path) const
 {
     auto Data=MakeShared<FJsonObject>();
@@ -83,6 +89,8 @@ bool FWheelProfile::Save(const FString& Path) const
     Data->SetNumberField(TEXT("pedalDead"),PedalDead);
     Data->SetNumberField(TEXT("lockPercent"),LockPercent);
     Data->SetNumberField(TEXT("brakePercent"),BrakePercent);
+    Data->SetNumberField(TEXT("forcePercent"),ForcePercent);
+    Data->SetBoolField(TEXT("invertForce"),InvertForce);
     for (int32 I=0; I<Count; ++I)
         Data->SetNumberField(FString::Printf(TEXT("button%d"),I),Buttons[I]);
     FString Json;
@@ -112,6 +120,16 @@ bool FWheelProfile::Load(const FString& Path, bool SeparatePedals)
         !Data->TryGetNumberField(TEXT("brakePercent"),P.BrakePercent)) return false;
     for (int32 I=0; I<Count; ++I)
         if (!Data->TryGetNumberField(FString::Printf(TEXT("button%d"),I),P.Buttons[I])) return false;
+    // Profiles from the calibration build have neither field. Fail closed
+    // on incomplete settings without discarding working pedal calibration.
+    int32 Strength=0;
+    bool Invert=false;
+    if (Data->TryGetNumberField(TEXT("forcePercent"),Strength) &&
+        Strength>=0 && Strength<=FWheelForce::MaxPercent &&
+        Data->TryGetBoolField(TEXT("invertForce"),Invert)) {
+        P.ForcePercent=Strength;
+        P.InvertForce=Invert;
+    }
     if (!P.Valid(SeparatePedals)) return false;
     *this=P;
     return true;

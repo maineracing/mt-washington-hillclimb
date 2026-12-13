@@ -2,6 +2,8 @@
 #include "WinWheelDevices.h"
 #include "../CarLab.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
@@ -47,6 +49,9 @@ FString FWinWheel::ProfilePath() const
 void FWinWheel::Select(const FString& Wheel, const FString& Pedals)
 {
     Devices->Release();
+    Feedback={};
+    ForceFailed=false;
+    LastForceTime=0;
     WheelId=Wheel;
     PedalId=Pedals;
     WheelName=TEXT("No wheel detected");
@@ -122,9 +127,35 @@ void FWinWheel::Tick(ACarPawn& Car, bool Human)
     if (!Panel && !Enabled && !Driving) return;
     const double Now=FPlatformTime::Seconds();
     if (!Connected && Now>=NextScan) Scan();
+    if (Enabled && Saved.ForcePercent>0 && !Panel) {
+        const auto* Player=Cast<APlayerController>(Car.GetController());
+        if (Player && Player->WasInputKeyJustPressed(EKeys::End)) {
+            Devices->Release();
+            Saved.ForcePercent=Draft.ForcePercent=0;
+            if (!Saved.Save(ProfilePath()))
+                Message=TEXT("Feedback stopped. Save at 0% to keep it off after restart.");
+        }
+    }
+    const bool Request=Human && Enabled && !Panel && !ForceFailed && !Car.GetWorld()->IsPaused() &&
+        Saved.ForcePercent>0 && Saved.Steering.Axis==0;
     FWheelSample Reading;
-    const bool Available=!WheelId.IsEmpty() && Devices->Read(WheelId,PedalId,Reading);
+    const bool Available=!WheelId.IsEmpty() && Devices->Read(WheelId,PedalId,Reading,Request);
     Process(Car,Human,Available,Reading);
+    if (!Available || !Request || !Devices->ForceReady()) {
+        if (!Available) Devices->Release();
+        if (Available && Request) ForceFailed=true;
+        Feedback={};
+        LastForceTime=0;
+        return;
+    }
+    const float Dt=LastForceTime>0 ? float(Now-LastForceTime) : 0.f;
+    LastForceTime=Now;
+    const float Torque=Feedback.Update(FFrontAxle::Read(Car),Saved.Turn(Sample),Dt,
+        Driving && Armed ? Saved.ForcePercent : 0);
+    if (!Devices->SetForce(Saved.MotorForce(Torque))) {
+        Devices->Release();
+        ForceFailed=true;
+    }
 }
 
 void FWinWheel::Process(ACarPawn& Car, bool Human, bool Available, const FWheelSample& Reading)
@@ -212,6 +243,8 @@ bool FWinWheel::Click(ACarPawn& Car, FName Name)
         else Select(WheelId,Next);
     } else if (Name==TEXT("Start") && Connected) {
         Message.Reset();
+        Draft.ForcePercent=0;
+        Draft.InvertForce=false;
         Listening=-1;
         Step=EStep::Rest;
     } else if (Name==TEXT("Capture")) Capture();
@@ -235,6 +268,11 @@ bool FWinWheel::Click(ACarPawn& Car, FName Name)
         Adjust(TEXT("Dead"),Draft.PedalDead,0,20,1);
         Adjust(TEXT("Lock"),Draft.LockPercent,30,100,5);
         Adjust(TEXT("Pressure"),Draft.BrakePercent,25,100,5);
+        if (Devices->IsG920(WheelId) && Draft.Steering.Axis==0) {
+            Adjust(TEXT("Force"),Draft.ForcePercent,0,FWheelForce::MaxPercent,5);
+            if (Name==TEXT("Invert") && Draft.ForcePercent>0) Draft.InvertForce=!Draft.InvertForce;
+        }
+        if (Name==TEXT("NoForce")) Draft.ForcePercent=0;
     }
     return true;
 }

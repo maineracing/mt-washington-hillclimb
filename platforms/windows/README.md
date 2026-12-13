@@ -33,7 +33,7 @@ To build the standalone Win64 Shipping game, run `platforms\windows\VehicleLab.c
 
 ## Logitech G920 wheel and pedals
 
-This preview uses Windows DirectInput. The published v0.24.0 ZIP predates wheel support. Use the game built from this branch. The game sends no wheel force feedback.
+This preview uses Windows DirectInput. The published v0.24.0 ZIP predates wheel support. Use the game built from this branch. G920 force feedback starts off, including when loading a profile from the calibration build.
 
 1. Connect the pedals to the G920, plug in power and USB, and check that Windows sees the wheel in `joy.cpl`. Check the wheel and pedals in Logitech G HUB. Use separate throttle and brake axes.
 2. Start `CarSim.exe` in the extracted folder. In the garage, press **F2** or click **Wheel & Pedals**. If the launcher took you to the hill, click **Garage** first.
@@ -46,6 +46,16 @@ This preview uses Windows DirectInput. The published v0.24.0 ZIP predates wheel 
 
 The game saves profiles per device pair in the game's `Saved/Wheel` directory. **Back** discards unsaved changes. **Use keyboard / pad** disables the wheel without deleting the calibration. A disconnected wheel releases its inputs. After reconnecting or switching back to the game, release the accelerator before pressing it again.
 
+### G920 force feedback
+
+1. Check the wheel is mounted securely. In the garage press **F2**. If the live inputs look right, keep your existing calibration. With the G920 selected, click **+** beside **Strength** once for **5%**. Leave **Direction** on **Normal**, then click **Save & Enable**.
+2. Drive slowly on the **Dynamics Pad**. Keep hold of the rim and try a small turn each way. Check that the wheel gently pulls toward center while rolling. **End** on the keyboard stops game feedback and saves zero strength. If it pulls away from center, press **End**, stop the car, then return to **F2**, set 5%, switch **Direction** to **Inverted** and save before retesting.
+3. Check that the force stops when stationary, back in the garage, or after switching away from the game. Release the accelerator before resuming. Increase strength gradually in 5% steps up to 50%. To disable feedback while keeping steering and pedals, choose **Off** in the feedback row and **Save & Enable**.
+
+Steering weight increases with road speed and front tire load. Front slip and loose surfaces reduce centering. Uneven suspension movement and loose surfaces add small pulses. This is a steering feel model based on vehicle telemetry. Driver-side centering may still be present when game feedback is off.
+
+Only the G920 steering X axis receives forces. The game requests exclusive foreground access to the wheel while driving with feedback enabled. If this fails, it falls back to input alone. Check the feedback row in **F2**, close other wheel apps, check G HUB and the wheel power supply, then save to retry.
+
 ## Automated driving tests
 
 From PowerShell in the repository root, run the first command after building the editor module or the second after packaging.
@@ -57,7 +67,7 @@ From PowerShell in the repository root, run the first command after building the
 
 The garage test saves a custom setup, then launches a second process to load it and drive on the test pad. The other tests check the stock car's acceleration, braking and steering, simulated controller input, reverse, skidpad collision and a timed climb to the summit. The runner writes fresh JSON reports under `builds\tests\` and fails if the game exits unsuccessfully or a passing report is missing. To rerun a single test, add `-Tests hill_climb`.
 
-Run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests wheel_input` to check DirectInput enumeration, simulated G920-style calibration and a test-pad drive. The test runs in a temporary profile and uses simulated axis and button data. Verify the actual G920 in the garage and on the pad. These checks run without graphics or sound.
+Run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests wheel_input` to check DirectInput enumeration, simulated G920 calibration, legacy profiles, torque limits and centering during a test-pad drive. The test uses temporary settings and simulated controls. It never sends force to hardware. Verify motor direction and strength with the physical G920 using the steps above.
 
 ## Windows verification
 

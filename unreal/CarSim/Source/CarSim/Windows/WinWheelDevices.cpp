@@ -18,6 +18,9 @@ namespace
     struct FReader
     {
         IDirectInputDevice8W* Device = nullptr;
+        IDirectInputEffect* Motor = nullptr;
+        DIPROPDWORD Center{};
+        bool RestoreCenter = false, Playing = false;
         HWND Window = nullptr;
         FString Id;
         float Min[8]{}, Span[8]{};
@@ -25,20 +28,73 @@ namespace
         void Close()
         {
             if (Device) {
+                if (Motor) {
+                    Motor->Stop();
+                    Motor->Release();
+                    Motor=nullptr;
+                    Playing=false;
+                }
                 Device->Unacquire();
+                if (RestoreCenter) {
+                    Device->SetProperty(DIPROP_AUTOCENTER,&Center.diph);
+                    RestoreCenter=false;
+                }
                 Device->Release();
                 Device = nullptr;
             }
         }
         ~FReader() { Close(); }
 
-        bool Open(IDirectInput8W& Input, const GUID& Guid, HWND Handle)
+        bool PrepareMotor()
+        {
+            DIDEVCAPS Caps{};
+            Caps.dwSize=sizeof(Caps);
+            DIDEVICEOBJECTINSTANCEW Axis{};
+            Axis.dwSize=sizeof(Axis);
+            if (FAILED(Device->GetCapabilities(&Caps)) || !(Caps.dwFlags & DIDC_FORCEFEEDBACK) ||
+                FAILED(Device->GetObjectInfo(&Axis,DIJOFS_X,DIPH_BYOFFSET)) ||
+                !(Axis.dwFlags & DIDOI_FFACTUATOR)) return false;
+
+            Center.diph={sizeof(Center),sizeof(Center.diph),0,DIPH_DEVICE};
+            const HRESULT Status=Device->GetProperty(DIPROP_AUTOCENTER,&Center.diph);
+            if (Status==DIERR_UNSUPPORTED) return true;
+            if (FAILED(Status)) return false;
+            if (Center.dwData==DIPROPAUTOCENTER_ON) {
+                DIPROPDWORD Off=Center;
+                Off.dwData=DIPROPAUTOCENTER_OFF;
+                if (FAILED(Device->SetProperty(DIPROP_AUTOCENTER,&Off.diph))) return false;
+                RestoreCenter=true;
+            }
+            return true;
+        }
+
+        bool CreateMotor()
+        {
+            DWORD Axis=DIJOFS_X;
+            LONG Direction=0; // single-axis DirectInput uses a signed magnitude
+            DICONSTANTFORCE Constant{};
+            DIEFFECT Effect{};
+            Effect.dwSize=sizeof(Effect);
+            Effect.dwFlags=DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS;
+            Effect.dwDuration=150000; // microseconds, expires even if the game stalls
+            Effect.dwGain=DI_FFNOMINALMAX;
+            Effect.dwTriggerButton=DIEB_NOTRIGGER;
+            Effect.cAxes=1;
+            Effect.rgdwAxes=&Axis;
+            Effect.rglDirection=&Direction;
+            Effect.cbTypeSpecificParams=sizeof(Constant);
+            Effect.lpvTypeSpecificParams=&Constant;
+            return SUCCEEDED(Device->CreateEffect(GUID_ConstantForce,&Effect,&Motor,nullptr)) && Motor;
+        }
+
+        bool Open(IDirectInput8W& Input, const GUID& Guid, HWND Handle, bool Force)
         {
             Close();
             if (FAILED(Input.CreateDevice(Guid,&Device,nullptr))) return false;
-            // Foreground, nonexclusive input only. No effects or gain changes.
+            const DWORD Access=Force ? DISCL_EXCLUSIVE : DISCL_NONEXCLUSIVE;
             if (FAILED(Device->SetDataFormat(&c_dfDIJoystick2)) ||
-                FAILED(Device->SetCooperativeLevel(Handle, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE))) {
+                FAILED(Device->SetCooperativeLevel(Handle, DISCL_FOREGROUND | Access)) ||
+                (Force && !PrepareMotor())) {
                 Close();
                 return false;
             }
@@ -55,7 +111,7 @@ namespace
                 Min[I] = Known ? float(Range.lMin) : 0.f;
                 Span[I] = Known ? float(Range.lMax) - Min[I] : 65535.f;
             }
-            if (FAILED(Device->Acquire())) {
+            if (FAILED(Device->Acquire()) || (Force && !CreateMotor())) {
                 Close();
                 return false;
             }
@@ -98,20 +154,23 @@ struct FWinWheelDevices::FNative
         auto& Owner = *static_cast<FWinWheelDevices*>(Context);
         const FString Id = DeviceId(Info->guidInstance);
         const FString Name(Info->tszProductName);
-        const bool IsWheel = Info->guidProduct.Data1==0xc262046d || Name.Contains(TEXT("G920")) ||
+        const bool G920 = Info->guidProduct.Data1==0xc262046d || Name.Contains(TEXT("G920"));
+        const bool IsWheel = G920 ||
             GET_DIDEVICE_TYPE(Info->dwDevType) == DI8DEVTYPE_DRIVING ||
             Name.Contains(TEXT("Wheel")) || Name.Contains(TEXT("Driving Force"));
-        Owner.List.Add({Id, Name, IsWheel});
+        Owner.List.Add({Id, Name, IsWheel, G920});
         Owner.Native->Ids.Add(Id,Info->guidInstance);
         return 1;
     }
 
-    bool ReadDevice(FReader& Reader, HWND Handle, const FString& Id, float* Axes, bool* Buttons)
+    bool ReadDevice(FReader& Reader, HWND Handle, const FString& Id, float* Axes, bool* Buttons, bool Force=false)
     {
         const GUID* Guid = Ids.Find(Id);
         if (!Guid || !Input) return false;
-        if ((!Reader.Device || Reader.Window != Handle || Reader.Id != Id) &&
-            !Reader.Open(*Input,*Guid,Handle)) return false;
+        if (!Reader.Device || Reader.Window!=Handle || Reader.Id!=Id || (Reader.Motor!=nullptr)!=Force) {
+            if (!Reader.Open(*Input,*Guid,Handle,Force) &&
+                (!Force || !Reader.Open(*Input,*Guid,Handle,false))) return false;
+        }
         return Reader.Read(Axes,Buttons);
     }
 };
@@ -142,14 +201,48 @@ bool FWinWheelDevices::Enumerate()
     return true;
 }
 
-bool FWinWheelDevices::Read(const FString& WheelId, const FString& PedalId, FWheelSample& Result)
+bool FWinWheelDevices::IsG920(const FString& Id) const
+{
+    return List.ContainsByPredicate([&](const FDevice& Item){ return Item.Id==Id && Item.G920; });
+}
+
+bool FWinWheelDevices::ForceReady() const
+{
+    return Native->Wheel.Motor!=nullptr;
+}
+
+bool FWinWheelDevices::SetForce(float Torque)
+{
+    auto& Wheel=Native->Wheel;
+    if (!Wheel.Motor) return false;
+    const float Limit=FWheelForce::MaxPercent*.01f;
+    DICONSTANTFORCE Constant{};
+    if (FMath::IsFinite(Torque) && GetForegroundWindow()==Wheel.Window)
+        Constant.lMagnitude=FMath::RoundToInt(FMath::Clamp(Torque,-Limit,Limit)*DI_FFNOMINALMAX);
+    if (!Constant.lMagnitude) {
+        if (Wheel.Playing && FAILED(Wheel.Motor->Stop())) return false;
+        Wheel.Playing=false;
+        return true;
+    }
+    DIEFFECT Effect{};
+    Effect.dwSize=sizeof(Effect);
+    Effect.dwFlags=DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS;
+    Effect.cbTypeSpecificParams=sizeof(Constant);
+    Effect.lpvTypeSpecificParams=&Constant;
+    const HRESULT Result=Wheel.Motor->SetParameters(&Effect,DIEP_TYPESPECIFICPARAMS | DIEP_START);
+    Wheel.Playing=SUCCEEDED(Result) && Result!=DI_DOWNLOADSKIPPED;
+    return Wheel.Playing;
+}
+
+bool FWinWheelDevices::Read(const FString& WheelId, const FString& PedalId, FWheelSample& Result, bool RequestForce)
 {
     HWND Handle = GetForegroundWindow();
     DWORD Process = 0;
     if (!Handle || !GetWindowThreadProcessId(Handle,&Process) || Process != GetCurrentProcessId() ||
         IsIconic(Handle)) return false;
 
-    if (!Native->ReadDevice(Native->Wheel,Handle,WheelId,Result.Wheel,Result.Buttons)) return false;
+    if (!Native->ReadDevice(Native->Wheel,Handle,WheelId,Result.Wheel,Result.Buttons,
+        RequestForce && IsG920(WheelId))) return false;
     if (PedalId.IsEmpty()) {
         FMemory::Memcpy(Result.Pedals,Result.Wheel,sizeof(Result.Wheel));
         return true;

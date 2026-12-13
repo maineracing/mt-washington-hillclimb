@@ -1,4 +1,5 @@
 #include "WinWheel.h"
+#include "WinWheelDevices.h"
 #include "../CarLab.h"
 #include "Engine/Engine.h"
 
@@ -6,8 +7,8 @@ bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
 {
     if (!Panel) return false;
     if (!Car.bSetupOpen || Car.bHistoryOpen || Car.bControllerMenuOpen) return false;
-    const float S=FMath::Min(Width/1280.f,Height/760.f);
-    const float X=(Width-1280*S)*.5f, Y=(Height-760*S)*.5f;
+    const float S=FMath::Min(Width/1280.f,Height/836.f);
+    const float X=(Width-1280*S)*.5f, Y=(Height-836*S)*.5f;
     const FLinearColor Ink(.90f,.96f,.98f), Muted(.48f,.62f,.69f), Mint(.20f,.93f,.70f);
     const FLinearColor Gold(1.f,.67f,.23f), Tile(.025f,.046f,.064f), Track(.075f,.13f,.16f);
     const FLinearColor Dim(.20f,.29f,.33f), Accent(.045f,.28f,.23f);
@@ -120,9 +121,23 @@ bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
         Button(FString::Printf(TEXT("Bind%d"),I),Label,L+99,T,120,Listening==I,Editable);
         Button(FString::Printf(TEXT("Clear%d"),I),TEXT("x"),L+229,T,34,false,Editable);
     }
-    Button(TEXT("Off"),TEXT("USE KEYBOARD / PAD"),40,696,225);
-    if (!Message.IsEmpty()) Text(Message,282,705,.76f,Gold);
-    else Text(TEXT("Q selects reverse at rest. Clutch trims throttle in manual mode."),287,705,.82f,Muted);
-    Button(TEXT("Save"),TEXT("SAVE & ENABLE"),1020,696,220,true,Editable && Complete && Listening<0);
+    const bool CanForce=Editable && Devices->IsG920(WheelId) && Draft.Steering.Axis==0 && Complete;
+    Box(40,684,1200,70,Tile);
+    Text(TEXT("G920 FORCE FEEDBACK"),61,696,.82f,Mint);
+    const TCHAR* Hint=ForceFailed ? TEXT("Force unavailable. Check G HUB and save to retry.") :
+        !CanForce ? TEXT("Requires a calibrated G920 on the X axis.") :
+        TEXT("Start at 5% on the pad. Press END to stop feedback.");
+    Text(Hint,61,721,.80f,ForceFailed ? Gold : Muted);
+    Text(TEXT("Strength"),622,710,.85f,Ink);
+    Button(TEXT("ForceMinus"),TEXT("-"),724,701,34,false,CanForce);
+    Text(Draft.ForcePercent ? FString::Printf(TEXT("%d%%"),Draft.ForcePercent) : FString(TEXT("OFF")),773,710,.85f,Mint);
+    Button(TEXT("ForcePlus"),TEXT("+"),826,701,34,false,CanForce);
+    Button(TEXT("Invert"),Draft.InvertForce ? TEXT("DIRECTION  /  INVERTED") : TEXT("DIRECTION  /  NORMAL"),
+        882,701,230,Draft.InvertForce,CanForce && Draft.ForcePercent>0);
+    Button(TEXT("NoForce"),TEXT("OFF"),1130,701,90,false,Editable && Draft.ForcePercent>0);
+    Button(TEXT("Off"),TEXT("USE KEYBOARD / PAD"),40,772,225);
+    if (!Message.IsEmpty()) Text(Message,282,781,.76f,Gold);
+    else Text(TEXT("Q selects reverse at rest. Clutch trims throttle in manual mode."),287,781,.82f,Muted);
+    Button(TEXT("Save"),TEXT("SAVE & ENABLE"),1020,772,220,true,Editable && Complete && Listening<0);
     return true;
 }

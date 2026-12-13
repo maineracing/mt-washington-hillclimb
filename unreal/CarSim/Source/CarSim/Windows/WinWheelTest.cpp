@@ -3,6 +3,59 @@
 #include "../CarLab.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonSerializer.h"
+
+namespace
+{
+    bool CheckTorque()
+    {
+        constexpr float Dt=1.f/60.f;
+        FFrontAxle Road{24,1,0,0,0};
+        auto Steady=[&](float Turn, int32 Strength=25) {
+            FWheelForce Model;
+            float Torque=0;
+            for (int I=0; I<60; ++I) Torque=Model.Update(Road,Turn,1.f/60.f,Strength);
+            return Torque;
+        };
+        const float Left=Steady(-.6f);
+        if (Left<=0 || !FMath::IsNearlyEqual(Left,-Steady(.6f)) || Steady(0)!=0 ||
+            Steady(-1,100)>.5f || Steady(-1,0)!=0) return false;
+        Road.Slip=16;
+        if (Steady(-.6f)>=Left*.4f) return false;
+        Road.Slip=0;
+        Road.Speed=3;
+        if (Steady(-.6f)>=Left) return false;
+        Road.Speed=24;
+        FWheelForce Model;
+        if (Model.Update(Road,-1,Dt,25)>=Left) return false;
+        Road.Load=0;
+        if (Model.Update(Road,-1,Dt,25)!=0) return false;
+        Road.Load=1;
+        Road.Loose=1;
+        if (Model.Update(Road,0,Dt,25)==0) return false;
+        Road.Loose=0;
+        Road.Travel=.3f;
+        if (Model.Update(Road,0,Dt,25)<=0 || Model.Update(Road,.9f,.2f,25)!=0) return false;
+        Road.Speed=0;
+        return Model.Update(Road,1,Dt,25)==0;
+    }
+
+    bool CheckOldProfile(const FString& Path)
+    {
+        FString Json;
+        TSharedPtr<FJsonObject> Data;
+        if (!FFileHelper::LoadFileToString(Json,*Path) ||
+            !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json),Data) || !Data) return false;
+        Data->RemoveField(TEXT("forcePercent"));
+        Data->RemoveField(TEXT("invertForce"));
+        Json.Reset();
+        FWheelProfile Old;
+        return FJsonSerializer::Serialize(Data.ToSharedRef(),TJsonWriterFactory<>::Create(&Json)) &&
+            FFileHelper::SaveStringToFile(Json,*Path) && Old.Load(Path,false) &&
+            Old.ForcePercent==0 && !Old.InvertForce && Old.LockPercent==95;
+    }
+}
 
 // Exercise the production calibration, profile and driving paths without a
 // USB device. The reader itself must still be checked with a physical wheel.
@@ -60,11 +113,23 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
         Send(false);
         R.Buttons[7]=false;
         Click(Car,TEXT("LockMinus"));
+        if (Draft.ForcePercent || !CheckTorque()) return Fail(TEXT("Force model"));
+        Devices->List.Add({WheelId,TEXT("Simulated G920"),true,true});
+        Click(Car,TEXT("ForcePlus"));
+        Click(Car,TEXT("Invert"));
         if (!Commit(true)) return Fail(TEXT("Cannot save profile"));
         Close();
         if (!Enabled || Saved.Buttons[0]!=6 || Saved.Buttons[1]!=7 || Saved.LockPercent!=95 ||
             Saved.Gas.Axis!=3 || Saved.Brake.Axis!=2) return Fail(TEXT("Profile reload"));
         FWheelProfile Other=Saved;
+        if (Saved.ForcePercent!=5 || !Saved.InvertForce || Saved.MotorForce(.25f)!=-.25f ||
+            !CheckOldProfile(ProfilePath())) return Fail(TEXT("Feedback settings or legacy profile"));
+        Other.InvertForce=false;
+        if (Other.MotorForce(.25f)!=.25f) return Fail(TEXT("Normal torque direction"));
+        Other.ForcePercent=51;
+        if (Other.Valid(false)) return Fail(TEXT("Invalid feedback strength"));
+        Other.ForcePercent=0;
+        Report.SetBoolField(TEXT("force_model_and_legacy_profile"),true);
         Other.Gas={0,0,1};
         if (Other.Valid(false) || !Other.Valid(true)) return Fail(TEXT("Separate USB pedal mapping"));
         FWheelSample Standalone;
@@ -110,11 +175,19 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
     if (Seconds>=6.f) R.Wheel[2]=.18f;
     Send();
     const float Speed=FMath::Abs(Car.Movement()->GetForwardSpeed())*.01f;
+    // Run real pad telemetry through the model, never the motor.
+    const float Torque=Feedback.Update(FFrontAxle::Read(Car),Saved.Turn(Sample),1.f/60.f,5);
+    if (!FMath::IsFinite(Torque) || FMath::Abs(Torque)>.05001f || Devices->ForceReady())
+        return Fail(TEXT("Feedback limit or physical motor opened during test"));
+    if (Seconds>4.f && Seconds<6.f && Torque<-.001f)
+        Report.SetNumberField(TEXT("pad_restoring_force"),Torque);
     if (Seconds>=5.9f && Seconds<6.f) {
         Report.SetNumberField(TEXT("speed_m_s"),Speed);
         Report.SetNumberField(TEXT("yaw_deg"),FMath::Abs(Car.GetActorRotation().Yaw));
     }
     if (Seconds<10.f) return false;
+    if (!Report.HasField(TEXT("pad_restoring_force")) || Torque!=0)
+        return Fail(TEXT("Missing pad feedback or torque at rest"));
     double Moving=0, Turn=0;
     Report.SetNumberField(TEXT("stop_m_s"),Speed);
     if (!Report.TryGetNumberField(TEXT("speed_m_s"),Moving) || Moving<4 ||
