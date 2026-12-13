@@ -1,4 +1,7 @@
 #include "CarLab.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WinWheel.h"
+#endif
 #include "CarDrivingAudio.h"
 #include "AudioDevice.h"
 #include "CarTrace.h"
@@ -31,6 +34,16 @@ void ACarLabGameMode::Tick(float D){
     auto* PC=GetWorld()->GetFirstPlayerController();auto* C=PC?Cast<ACarPawn>(PC->GetPawn()):nullptr;
     if(!C||C->Movement()->Wheels.Num()!=4)return;
     C->bTestMode=true;Elapsed+=D;
+#if PLATFORM_WINDOWS
+    if (TestName==TEXT("wheel_input")) {
+        if (!WorkflowReference) WorkflowReference=MakeShared<FJsonObject>();
+        if (C->WinWheel->Test(*C,Elapsed,*WorkflowReference)) {
+            bWroteReport=true;
+            WriteLabTest(TestName,WorkflowReference.ToSharedRef(),!WorkflowReference->HasField(TEXT("error")));
+        }
+        return;
+    }
+#endif
     if(TestName.StartsWith(TEXT("hill_spool_")) || TestName.StartsWith(TEXT("hill_ride")) || TestName==TEXT("hill_calibration") || TestName==TEXT("hill_launch") || TestName==TEXT("hill_pace") || TestName==TEXT("hill_line")){TickHillCalibrationTest(C);return;}
     if(TestName==TEXT("hill_climb")){TickHillClimbTest(C);return;}
     if(TestName==TEXT("hill_brake") || TestName==TEXT("hill_brake_half")){TickHillBrakeTest(C);return;}

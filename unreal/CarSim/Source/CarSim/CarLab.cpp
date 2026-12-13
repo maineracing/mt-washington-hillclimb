@@ -1,4 +1,7 @@
 #include "CarLab.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WinWheel.h"
+#endif
 #include "CarHillFilm.h"
 #include "CarDrivingAudio.h"
 #include "CarTireEffects.h"
@@ -223,6 +226,10 @@ void ACarPawn::BeginPlay(){
     }
     bRaceHill = !FParse::Param(FCommandLine::Get(),TEXT("CarHillLab"));
     FString Test; bTestMode=FParse::Value(FCommandLine::Get(),TEXT("CarTest="),Test);
+#if PLATFORM_WINDOWS
+    if (!bTestMode || Test==TEXT("wheel_input") || Test==TEXT("preview"))
+        WinWheel = MakeShared<FWinWheel>(bTestMode);
+#endif
     FParse::Value(FCommandLine::Get(),TEXT("CarMass="),VehicleMassKg);
     FParse::Value(FCommandLine::Get(),TEXT("CarFrontWeight="),FrontWeightFraction);
     FString SetupFile;
@@ -375,6 +382,9 @@ void ACarPawn::ApplyDrivingPedals()
 }
 void ACarPawn::ThrottleInput(float V)
 {
+#if PLATFORM_WINDOWS
+    if (WinWheel && WinWheel->Driving) return;
+#endif
     if (bTestMode) return;
     AcceleratorPedal=V;
     if (IsAIDriving() || bSetupOpen || bBenchRunning) return;
@@ -382,6 +392,9 @@ void ACarPawn::ThrottleInput(float V)
 }
 void ACarPawn::BrakeInput(float V)
 {
+#if PLATFORM_WINDOWS
+    if (WinWheel && WinWheel->Driving) return;
+#endif
     if (bTestMode) return;
     const bool Pressed = BrakePedal<.10f && V>=.10f;
     BrakePedal=V;
@@ -396,6 +409,9 @@ void ACarPawn::BrakeInput(float V)
 }
 void ACarPawn::SteeringInput(float Value)
 {
+#if PLATFORM_WINDOWS
+    if (WinWheel && WinWheel->Driving) return;
+#endif
     if (bTestMode || IsAIDriving() || bSetupOpen || bBenchRunning) return;
     const float SpeedKmh = FMath::Abs(Movement()->GetForwardSpeed()) * .036f;
     const float Fast = FMath::Clamp((SpeedKmh - 30.f) / 55.f, 0.f, 1.f);
@@ -482,6 +498,9 @@ void ACarPawn::ApplyCameraView()
 }
 void ACarPawn::SetupPlayerInputComponent(UInputComponent* I){
     Super::SetupPlayerInputComponent(I);
+#if PLATFORM_WINDOWS
+    I->BindKey(EKeys::F2,IE_Pressed,this,&ACarPawn::ToggleWheelPanel);
+#endif
     I->BindAxis("Throttle",this,&ACarPawn::ThrottleInput);I->BindAxis("Brake",this,&ACarPawn::BrakeInput);I->BindAxis("Steer",this,&ACarPawn::SteeringInput);
     I->BindKey(EKeys::F5,IE_Pressed,this,&ACarPawn::DriveHillClimb);
     I->BindKey(EKeys::F3,IE_Pressed,this,&ACarPawn::RecoverHillClimb);
@@ -541,6 +560,9 @@ void ACarPawn::Tick(float D){
     if(bSetupOpen){SetControls(0,1,0);M->SetHandbrakeInput(true);}
     if(bHillRequested && GetController()){bHillRequested=false;DriveHillClimb();}
     if (FCarHillFilm::Enabled()) { if (GetController()) FCarHillFilm::Tick(*this); return; }
+#if PLATFORM_WINDOWS
+    if (WinWheel && !bTestMode) WinWheel->Tick(*this,IsHumanDriving());
+#endif
     if(bWheelFilmRequested && GetController() && GetWorld()->GetTimeSeconds()>1.f){bWheelFilmRequested=false;StartWheelReplay();}
     if(bSpringFilmRequested && GetController() && GetWorld()->GetTimeSeconds()>1.f){bSpringFilmRequested=false;StartSpringComparison();}
     if (bTourRequested && GetController() && GetWorld()->GetTimeSeconds() > 1.f) { bTourRequested = false; StartTour(); }
@@ -680,7 +702,12 @@ void ACarPawn::WriteSetupEvent(){
     FFileHelper::SaveStringToFile(Data+TEXT("\n"),*(TelemetryPath+TEXT(".setups.jsonl")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
 }
 void ACarPawn::FlushTelemetry(){if(!TelemetryPath.IsEmpty()&&!Telemetry.IsEmpty()){FFileHelper::SaveStringToFile(Telemetry,*TelemetryPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);Telemetry.Reset();}}
-void ACarPawn::EndPlay(const EEndPlayReason::Type R){if(HillCourse)LeaveHillClimb();if(bBenchRunning)FinishBench(false,TEXT("Session ended before the experiment completed"));RestoreExperimentClock();RestoreSmoothSpatialStudy();FlushTelemetry();Super::EndPlay(R);}
+void ACarPawn::EndPlay(const EEndPlayReason::Type R){
+#if PLATFORM_WINDOWS
+    WinWheel.Reset();
+#endif
+    if(HillCourse)LeaveHillClimb();if(bBenchRunning)FinishBench(false,TEXT("Session ended before the experiment completed"));RestoreExperimentClock();RestoreSmoothSpatialStudy();FlushTelemetry();Super::EndPlay(R);
+}
 
 UPhysicsAsset* UCarAssetTools::BuildChassisPhysics(USkeletalMesh* Mesh){
 #if WITH_EDITOR

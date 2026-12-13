@@ -1,0 +1,69 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class ACarPawn;
+class ACarLabHUD;
+class FJsonObject;
+
+struct FWheelSample
+{
+    // X, Y, Z, Rx, Ry, Rz, slider 0, slider 1 from each selected device.
+    float Wheel[8]{};
+    float Pedals[8]{};
+    bool Buttons[128]{};
+};
+
+struct FWheelRange
+{
+    int32 Axis = -1;
+    float Rest = 0, Full = 0;
+    bool Valid() const;
+    float Pedal(const FWheelSample& Sample, float Deadzone) const;
+};
+
+struct FWheelProfile
+{
+    FWheelRange Steering, Gas, Brake, Clutch;
+    float Left = 0;
+    int32 SteeringDead = 2, PedalDead = 3, LockPercent = 100, BrakePercent = 100;
+    enum { Up, Down, Reverse, Camera, Restart, Rejoin, Count };
+    int32 Buttons[Count] = {-1,-1,-1,-1,-1,-1};
+    bool Valid(bool SeparatePedals) const;
+    float Turn(const FWheelSample& Sample) const;
+    bool Save(const FString& Path) const;
+    bool Load(const FString& Path, bool SeparatePedals);
+};
+
+struct FWinWheelDevices;
+
+struct FWinWheel
+{
+    explicit FWinWheel(bool IsTest);
+    ~FWinWheel();
+    void Tick(ACarPawn& Car, bool Human);
+    bool Click(ACarPawn& Car, FName Name);
+    bool Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height);
+    bool Test(ACarPawn& Car, float Seconds, FJsonObject& Report);
+    bool Driving = false;
+
+private:
+    enum class EStep { Idle, Rest, Left, Right, Gas, Brake, Clutch };
+    EStep Step = EStep::Idle;
+    TUniquePtr<FWinWheelDevices> Devices;
+    FWheelProfile Saved, Draft;
+    FWheelSample Sample, Rest, Previous;
+    FString WheelId, PedalId, WheelName, PedalName, Message;
+    FString Directory;
+    bool Panel = false, Connected = false, Enabled = false, Armed = false, TestStarted = false;
+    int32 Listening = -1;
+    double NextScan = 0;
+    FString ProfilePath() const;
+    void Select(const FString& Wheel, const FString& Pedals);
+    void Scan();
+    void Close();
+    bool Capture();
+    bool Commit(bool Enable);
+    void Process(ACarPawn& Car, bool Human, bool Available, const FWheelSample& Reading);
+    friend class ACarPawn;
+};

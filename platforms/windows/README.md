@@ -31,6 +31,21 @@ If the launcher reports missing content, check that `unreal\CarSim\Content\Vehic
 
 To build the standalone Win64 Shipping game, run `platforms\windows\VehicleLab.cmd package`. Keep the entire `builds\windows\` folder together, including the credits, runtime terms and mapping data. Start the game with `CarSim.exe`.
 
+## Logitech G920 wheel and pedals
+
+This preview uses Windows DirectInput. The published v0.24.0 ZIP predates wheel support. Use the game built from this branch. The game sends no wheel force feedback.
+
+1. Connect the pedals to the G920, plug in power and USB, and check that Windows sees the wheel in `joy.cpl`. Check the wheel and pedals in Logitech G HUB. Use separate throttle and brake axes.
+2. Start `CarSim.exe` in the extracted folder. In the garage, press **F2** or click **Wheel & Pedals**. If the launcher took you to the hill, click **Garage** first.
+3. Check that the steering device shows the G920. Click the device name to cycle controllers. Leave **Pedals** on **Connected to wheel** for the stock set. For a separate USB pedal unit, select it here. Click **Rescan devices** after changing connections.
+4. Press and release all pedals once. Click **Calibrate**. Hold each requested position and click **Capture** with the mouse. Record center with feet off the pedals, full left, full right, then center again and press one pedal at a time. Capture the firmest comfortable brake press. Capture the clutch or choose **Skip**.
+5. Check that steering centers at zero, reaches both ends, and the throttle and brake independently read 0% released and 100% pressed. Click **Bind** beside **Shift up** and pull the right paddle. Bind **Shift down** to the left paddle. Bind other wheel buttons as desired. Click **x** to clear a binding.
+6. Click **Save & Enable**, release the accelerator, and choose **Dynamics Pad**. Test gentle turns, braking, both paddles and reverse before going to the mountain. **Q** selects reverse at rest. The brake remains a brake. In manual mode the optional clutch progressively cuts throttle. There is no simulated clutch engagement or H-pattern gearbox in this build.
+
+**Center deadzone** and **Pedal deadzone** suppress idle movement. **Steering range** sets how much of the calibrated wheel travel reaches full steering. For example, 60% of a 900-degree calibration gives 540 degrees of usable travel. The physical wheel stops remain unchanged. Reduce **Full brake** to reach maximum braking with less pedal travel.
+
+The game saves profiles per device pair in the game's `Saved/Wheel` directory. **Back** discards unsaved changes. **Use keyboard / pad** disables the wheel without deleting the calibration. A disconnected wheel releases its inputs. After reconnecting or switching back to the game, release the accelerator before pressing it again.
+
 ## Automated driving tests
 
 From PowerShell in the repository root, run the first command after building the editor module or the second after packaging.
@@ -42,12 +57,12 @@ From PowerShell in the repository root, run the first command after building the
 
 The garage test saves a custom setup, then launches a second process to load it and drive on the test pad. The other tests check the stock car's acceleration, braking and steering, simulated controller input, reverse, skidpad collision and a timed climb to the summit. The runner writes fresh JSON reports under `builds\tests\` and fails if the game exits unsuccessfully or a passing report is missing. To rerun a single test, add `-Tests hill_climb`.
 
-These checks run without graphics or sound. Verify rendering, audio and a physical gamepad separately.
+Run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests wheel_input` to check DirectInput enumeration, simulated G920-style calibration and a test-pad drive. The test runs in a temporary profile and uses simulated axis and button data. Verify the actual G920 in the garage and on the pad. These checks run without graphics or sound.
 
 ## Windows verification
 
 Tested on December 13, 2026 with Unreal Engine 5.8.4, Visual Studio 2022 Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.26100.0 and a GeForce RTX 2060 SUPER.
 
-The Shipping build passed all seven automated checks. The simulated driver covered 11,908 m from the Toll House to the summit with zero failures across 29,775 road collision probes. Separate checks confirmed the garage, chase and cockpit views rendered and the audio mixer produced engine sound at idle and under acceleration. The sound check used a temporary profile with background audio enabled.
+The original v0.24.0 Shipping build passed its seven automated checks. The simulated driver covered 11,908 m from the Toll House to the summit with zero failures across 29,775 road collision probes. Separate checks confirmed the garage, chase and cockpit views rendered and the audio mixer produced engine sound at idle and under acceleration. The sound check used a temporary profile with background audio enabled.
 
 Before marking Windows supported, test a physical gamepad and run the package on a PC without Unreal Editor installed.
