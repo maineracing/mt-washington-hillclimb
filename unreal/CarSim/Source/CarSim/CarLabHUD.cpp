@@ -1,4 +1,7 @@
 #include "CarLab.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WinWheel.h"
+#endif
 #include "CarHillFilm.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Engine/Canvas.h"
@@ -13,6 +16,9 @@
 void ACarLabHUD::NotifyHitBoxClick(FName Name){
     Super::NotifyHitBoxClick(Name);
     if(PlayerOwner)if(auto* Car=Cast<ACarPawn>(PlayerOwner->GetPawn())){
+#if PLATFORM_WINDOWS
+        if (Car->WinWheel && Car->WinWheel->Click(*Car,Name)) return;
+#endif
         if(Car->Study.Active()){
             if(Name==TEXT("EndStudy"))Car->EndSetupStudy();
             else if(Name==TEXT("ReplayPause"))Car->ToggleReplayPause();
@@ -264,6 +270,9 @@ void ACarLabHUD::DrawHUD(){
     if(C->Study.Active()){DrawSetupStudy(C);return;}
     if(C->SpringComparison.Active){if(!C->SpringComparison.Capture)DrawSpringComparison(C);return;}
     if(C->Tour.Active){DrawTour(C);return;}
+#if PLATFORM_WINDOWS
+    if (C->WinWheel && C->WinWheel->Draw(*this,*C,Canvas->SizeX,Canvas->SizeY)) return;
+#endif
     const float Scale=FMath::Clamp(Canvas->SizeX/1440.f,.65f,1.5f);
     const float Width=Canvas->SizeX/Scale,Height=Canvas->SizeY/Scale-MenuBarHeight;
     // A small roof marker keeps the reference locatable over the player's
@@ -408,6 +417,9 @@ void ACarLabHUD::DrawHUD(){
             const auto Loads=C->ExpectedStaticLoadsN();
             box(402,22,Width-764,148,Panel);
             text(TEXT("SETUP ESTIMATES  /  LEVEL GROUND"),420,40,Mint,.85f);
+#if PLATFORM_WINDOWS
+            button(TEXT("WinWheelOpen"),TEXT("WHEEL & PEDALS  /  F2"),Width-588,34,206,36,true,.78f);
+#endif
             text(FString::Printf(TEXT("FL / FR   %.0f / %.0f N"),Loads[0],Loads[1]),420,67,Ink,.85f);
             text(FString::Printf(TEXT("RL / RR   %.0f / %.0f N"),Loads[2],Loads[3]),420,91,Ink,.85f);
             text(FString::Printf(TEXT("Approx. frequency F/R   %.2f / %.2f Hz"),C->EstimatedAxleFrequencyHz(true),C->EstimatedAxleFrequencyHz(false)),420,115,Ink,.8f);

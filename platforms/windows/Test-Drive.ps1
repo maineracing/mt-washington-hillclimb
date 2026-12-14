@@ -1,7 +1,7 @@
 param(
     [switch] $Packaged,
-    [ValidateSet('garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'hill_climb')]
-    [string[]] $Tests = @('garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'hill_climb')
+    [ValidateSet('wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'hill_climb')]
+    [string[]] $Tests = @('wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'hill_climb')
 )
 
 $ErrorActionPreference = 'Stop'

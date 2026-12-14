@@ -73,6 +73,10 @@ UCLASS(Config=Game) class CARSIM_API ACarPawn : public AWheeledVehiclePawn {
     GENERATED_BODY()
 public:
     ACarPawn(const FObjectInitializer& ObjectInitializer);
+#if PLATFORM_WINDOWS
+    TSharedPtr<struct FWinWheel> WinWheel;
+    void ToggleWheelPanel();
+#endif
     virtual void BeginPlay() override;
     virtual void PossessedBy(AController* NewController) override;
     virtual void Tick(float Delta) override;
