@@ -144,4 +144,6 @@ For a Git checkout, copy `unreal/CarSim/Content/VehicleLab/` and `Mapping/` from
 
 To verify the [asset inventory](content-manifest.json) before editing, run `python3 scripts/check_content.py` on macOS or `py -3 scripts\check_content.py` on Windows with Python 3 installed. The script checks each asset against its SHA-256 digest.
 
+To apply the summer scenery update to the v0.24.0 project, verify the assets first. Open the project in Unreal Editor 5.8 and choose **Tools → Execute Python Script**. Select [summer_terrain.py](unreal/CarSim/Content/Python/summer_terrain.py) from this checkout. It saves new versions of `M_Region`, `M_Highlands` and `M_Horizon`, so those three hashes will differ from the release inventory afterward. Rebuild packaged games to include the update.
+
 Keep local saves, telemetry, editor output and unreviewed binary assets out of commits. The separate Blender design bridge and original modeling files are outside the scope of the simulator downloads.
