@@ -7,8 +7,8 @@ bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
 {
     if (!Panel) return false;
     if (!Car.bSetupOpen || Car.bHistoryOpen || Car.bControllerMenuOpen) return false;
-    const float S=FMath::Min(Width/1280.f,Height/836.f);
-    const float X=(Width-1280*S)*.5f, Y=(Height-836*S)*.5f;
+    const float S=FMath::Min(Width/1280.f,Height/882.f);
+    const float X=(Width-1280*S)*.5f, Y=(Height-882*S)*.5f;
     const FLinearColor Ink(.90f,.96f,.98f), Muted(.48f,.62f,.69f), Mint(.20f,.93f,.70f);
     const FLinearColor Gold(1.f,.67f,.23f), Tile(.025f,.046f,.064f), Track(.075f,.13f,.16f);
     const FLinearColor Dim(.20f,.29f,.33f), Accent(.045f,.28f,.23f);
@@ -122,25 +122,31 @@ bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
         Button(FString::Printf(TEXT("Clear%d"),I),TEXT("x"),L+229,T,34,false,Editable);
     }
     const bool CanForce=Editable && Devices->IsG920(WheelId) && Draft.Steering.Axis==0 && Complete;
-    Box(40,684,1200,70,Tile);
-    Text(TEXT("G920 FORCE FEEDBACK    /    0-100%"),61,696,.82f,Mint);
+    Box(40,684,1200,116,Tile);
+    Text(TEXT("G920 FORCE FEEDBACK"),61,697,.84f,Mint);
     FString Hint=TEXT("Start at 5% on the pad. Press END to stop feedback.");
     if (ForceFailed) Hint=TEXT("Force unavailable. Check G HUB and save to retry.");
     else if (!CanForce) Hint=TEXT("Requires a calibrated G920 on the X axis.");
     else if (PeakForce>0) Hint=FString::Printf(TEXT("Peak sent %.0f%% at %d%% strength. END stops feedback."),
         PeakForce*100.f,Saved.ForcePercent);
-    else if (Draft.ForcePercent>=50) Hint=TEXT("Above 50% adds weight in turns. END stops feedback.");
-    Text(Hint,61,721,.80f,ForceFailed ? Gold : Muted);
-    Text(TEXT("Strength"),622,710,.85f,Ink);
-    Button(TEXT("ForceMinus"),TEXT("-"),724,701,34,false,CanForce);
-    Text(Draft.ForcePercent ? FString::Printf(TEXT("%d%%"),Draft.ForcePercent) : FString(TEXT("OFF")),773,710,.85f,Mint);
-    Button(TEXT("ForcePlus"),TEXT("+"),826,701,34,false,CanForce && Draft.ForcePercent<FWheelForce::MaxPercent);
+    else if (Draft.ForcePercent>=50) Hint=TEXT("Strength caps all forces. END stops feedback.");
+    Text(Hint,61,730,.80f,ForceFailed ? Gold : Muted);
+    Text(TEXT("Weight sets steering effort. Road feel sets bumps and rumble."),61,766,.78f,Muted);
+    auto ForceControl=[&](const FString& Key,const TCHAR* Label,int32 Value,int32 Min,int32 Max,float L,float T) {
+        Text(Label,L,T+9,.85f,Ink);
+        Button(Key+TEXT("Minus"),TEXT("-"),L+102,T,34,false,CanForce && Value>Min);
+        Text(Value ? FString::Printf(TEXT("%d%%"),Value) : FString(TEXT("OFF")),L+149,T+9,.83f,Mint);
+        Button(Key+TEXT("Plus"),TEXT("+"),L+204,T,34,false,CanForce && Value<Max);
+    };
+    ForceControl(TEXT("Force"),TEXT("Strength"),Draft.ForcePercent,0,FWheelForce::MaxPercent,622,701);
+    ForceControl(TEXT("Weight"),TEXT("Weight"),Draft.Feel.Weight,100,200,622,748);
+    ForceControl(TEXT("Road"),TEXT("Road feel"),Draft.Feel.Road,0,100,924,748);
     Button(TEXT("Invert"),Draft.InvertForce ? TEXT("DIRECTION  /  INVERTED") : TEXT("DIRECTION  /  NORMAL"),
         882,701,230,Draft.InvertForce,CanForce && Draft.ForcePercent>0);
     Button(TEXT("NoForce"),TEXT("OFF"),1130,701,90,false,Editable && Draft.ForcePercent>0);
-    Button(TEXT("Off"),TEXT("USE KEYBOARD / PAD"),40,772,225);
-    if (!Message.IsEmpty()) Text(Message,282,781,.76f,Gold);
-    else Text(TEXT("Q selects reverse at rest. Clutch trims throttle in manual mode."),287,781,.82f,Muted);
-    Button(TEXT("Save"),TEXT("SAVE & ENABLE"),1020,772,220,true,Editable && Complete && Listening<0);
+    Button(TEXT("Off"),TEXT("USE KEYBOARD / PAD"),40,818,225);
+    if (!Message.IsEmpty()) Text(Message,282,827,.76f,Gold);
+    else Text(TEXT("Q selects reverse at rest. Clutch trims throttle in manual mode."),287,827,.82f,Muted);
+    Button(TEXT("Save"),TEXT("SAVE & ENABLE"),1020,818,220,true,Editable && Complete && Listening<0);
     return true;
 }

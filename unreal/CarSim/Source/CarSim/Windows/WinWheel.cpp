@@ -152,8 +152,8 @@ void FWinWheel::Tick(ACarPawn& Car, bool Human)
     }
     const float Dt=LastForceTime>0 ? float(Now-LastForceTime) : 0.f;
     LastForceTime=Now;
-    const float Torque=Feedback.Update(FFrontAxle::Read(Car),Saved.Turn(Sample),Dt,
-        Driving && Armed ? Saved.ForcePercent : 0);
+    const float Torque=Feedback.Update(FWheelForceInput::Read(Car),Saved.Turn(Sample),Dt,
+        Driving && Armed ? Saved.ForcePercent : 0,Saved.Feel);
     if (!Devices->SetForce(Saved.MotorForce(Torque))) {
         Devices->Release();
         ForceFailed=true;
@@ -248,6 +248,7 @@ bool FWinWheel::Click(ACarPawn& Car, FName Name)
     } else if (Name==TEXT("Start") && Connected) {
         Message.Reset();
         Draft.ForcePercent=0;
+        Draft.Feel={};
         Draft.InvertForce=false;
         Listening=-1;
         Step=EStep::Rest;
@@ -274,6 +275,8 @@ bool FWinWheel::Click(ACarPawn& Car, FName Name)
         Adjust(TEXT("Pressure"),Draft.BrakePercent,25,100,5);
         if (Devices->IsG920(WheelId) && Draft.Steering.Axis==0) {
             Adjust(TEXT("Force"),Draft.ForcePercent,0,FWheelForce::MaxPercent,5);
+            Adjust(TEXT("Weight"),Draft.Feel.Weight,100,200,25);
+            Adjust(TEXT("Road"),Draft.Feel.Road,0,100,10);
             if (Name==TEXT("Invert") && Draft.ForcePercent>0) Draft.InvertForce=!Draft.InvertForce;
         }
         if (Name==TEXT("NoForce")) Draft.ForcePercent=0;

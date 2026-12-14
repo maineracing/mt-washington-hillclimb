@@ -40,7 +40,7 @@ float FWheelRange::Pedal(const FWheelSample& Sample, float Deadzone) const
 
 bool FWheelProfile::Valid(bool SeparatePedals) const
 {
-    if (ForcePercent<0 || ForcePercent>FWheelForce::MaxPercent) return false;
+    if (ForcePercent<0 || ForcePercent>FWheelForce::MaxPercent || !Feel.Valid()) return false;
     if (!Steering.Valid() || !FWheelRange{Steering.Axis,Steering.Rest,Left}.Valid() ||
         (Left-Steering.Rest)*(Steering.Full-Steering.Rest)>=0 ||
         !Gas.Valid() || !Brake.Valid() || Gas.Axis==Brake.Axis) return false;
@@ -90,6 +90,8 @@ bool FWheelProfile::Save(const FString& Path) const
     Data->SetNumberField(TEXT("lockPercent"),LockPercent);
     Data->SetNumberField(TEXT("brakePercent"),BrakePercent);
     Data->SetNumberField(TEXT("forcePercent"),ForcePercent);
+    Data->SetNumberField(TEXT("weightPercent"),Feel.Weight);
+    Data->SetNumberField(TEXT("roadPercent"),Feel.Road);
     Data->SetBoolField(TEXT("invertForce"),InvertForce);
     for (int32 I=0; I<Count; ++I)
         Data->SetNumberField(FString::Printf(TEXT("button%d"),I),Buttons[I]);
@@ -129,6 +131,10 @@ bool FWheelProfile::Load(const FString& Path, bool SeparatePedals)
         Data->TryGetBoolField(TEXT("invertForce"),Invert)) {
         P.ForcePercent=Strength;
         P.InvertForce=Invert;
+        FWheelFeel FeelValues;
+        if (Data->TryGetNumberField(TEXT("weightPercent"),FeelValues.Weight) &&
+            Data->TryGetNumberField(TEXT("roadPercent"),FeelValues.Road) && FeelValues.Valid())
+            P.Feel=FeelValues;
     }
     if (!P.Valid(SeparatePedals)) return false;
     *this=P;

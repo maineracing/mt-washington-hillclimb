@@ -29,6 +29,7 @@ struct FWheelProfile
     float Left = 0;
     int32 SteeringDead = 2, PedalDead = 3, LockPercent = 100, BrakePercent = 100;
     int32 ForcePercent = 0;
+    FWheelFeel Feel;
     bool InvertForce = false;
     float MotorForce(float Torque) const;
     enum { Up, Down, Reverse, Camera, Restart, Rejoin, Count };
@@ -74,5 +75,6 @@ private:
     bool Capture();
     bool Commit(bool Enable);
     void Process(ACarPawn& Car, bool Human, bool Available, const FWheelSample& Reading);
+    bool TestShoulder(ACarPawn& Car, float Seconds, FJsonObject& Report);
     friend class ACarPawn;
 };

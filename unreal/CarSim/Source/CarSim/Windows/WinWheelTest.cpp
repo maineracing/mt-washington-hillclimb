@@ -2,6 +2,7 @@
 #include "WinWheelDevices.h"
 #include "../CarLab.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonSerializer.h"
@@ -11,11 +12,11 @@ namespace
     bool CheckTorque()
     {
         constexpr float Dt=1.f/60.f;
-        FFrontAxle Road{24,1,0,0,0};
-        auto Steady=[&](float Turn, int32 Strength=25) {
+        FWheelForceInput Road{24,1};
+        auto Steady=[&](float Turn, int32 Strength=25, FWheelFeel Feel={}) {
             FWheelForce Model;
             float Torque=0;
-            for (int I=0; I<60; ++I) Torque=Model.Update(Road,Turn,1.f/60.f,Strength);
+            for (int I=0; I<60; ++I) Torque=Model.Update(Road,Turn,1.f/60.f,Strength,Feel);
             return Torque;
         };
         const float Left=Steady(-.6f);
@@ -31,6 +32,8 @@ namespace
             Previous=SmallTurn;
         }
         if (Steady(-.1f,65)<2.f*Steady(-.1f,50)) return false;
+        if (Steady(-.1f,100,{200,60})<1.4f*Steady(-.1f,100) || Steady(0,100,{200,60})!=0)
+            return false;
         const float Strong=Steady(-.6f,100);
         Road.Slip=16;
         if (Steady(-.6f)>=Left*.4f || Steady(-.6f,100)>=Strong*.4f) return false;
@@ -44,13 +47,49 @@ namespace
         Road.Load=0;
         if (Model.Update(Road,-1,Dt,25)!=0) return false;
         Road.Load=1;
-        Road.Loose=1;
-        if (Model.Update(Road,0,Dt,25)==0) return false;
-        Road.Loose=0;
-        Road.Travel=.3f;
-        if (Model.Update(Road,0,Dt,25)<=0 || Model.Update(Road,.9f,.2f,25)!=0) return false;
+        if (Model.Update(Road,.9f,.2f,25)!=0) return false;
         Road.Speed=0;
         return Model.Update(Road,1,Dt,25)==0;
+    }
+
+    bool CheckRoadFeel()
+    {
+        for (const float Dt : {1.f/30,1.f/60,1.f/120}) {
+            FWheelForceInput Flat{15,1};
+            for (auto& Tire : Flat.Tires) Tire={true,0,.4f};
+            for (int32 I=0; I<4; ++I) {
+                FWheelForce Model, Muted;
+                if (Model.Update(Flat,0,Dt,100)!=0) return false;
+                Muted.Update(Flat,0,Dt,100,{100,0});
+                auto Shoulder=Flat;
+                Shoulder.Tires[I].Roughness=1;
+                const float Side=I%2 ? 1.f : -1.f;
+                float First=0, Return=0, Vibration=0;
+                for (int32 Frame=0; Frame*Dt<1.f; ++Frame) {
+                    const float Torque=Model.Update(Shoulder,0,Dt,100);
+                    if (Frame*Dt<.05f) First=FMath::Max(First,Side*Torque);
+                    if (Frame*Dt>.25f) Vibration=FMath::Max(Vibration,FMath::Abs(Torque));
+                    if (Muted.Update(Shoulder,0,Dt,100,{100,0})!=0) return false;
+                }
+                for (int32 Frame=0; Frame*Dt<.3f; ++Frame) {
+                    const float Torque=Model.Update(Flat,0,Dt,100);
+                    if (Frame*Dt<.05f) Return=FMath::Max(Return,-Side*Torque);
+                    if (Frame*Dt>.2f && Torque!=0) return false;
+                }
+                if (First<.08f || Return<.08f || Vibration<.04f) return false;
+            }
+            FWheelForce Paired;
+            Paired.Update(Flat,0,Dt,100);
+            Flat.Tires[0].Travel=Flat.Tires[1].Travel=.8f;
+            if (FMath::Abs(Paired.Update(Flat,0,Dt,100))<.04f) return false;
+            for (auto& Tire : Flat.Tires) Tire.Roughness=1;
+            for (int32 I=0; I<100; ++I) {
+                const float Force=Paired.Update(Flat,1,Dt,35,{200,100});
+                if (!FMath::IsFinite(Force) || FMath::Abs(Force)>.35001f) return false;
+            }
+            if (Paired.Update(Flat,1,Dt,0)!=0) return false;
+        }
+        return true;
     }
 
     bool CheckOldProfile(const FString& Path)
@@ -59,6 +98,13 @@ namespace
         TSharedPtr<FJsonObject> Data;
         if (!FFileHelper::LoadFileToString(Json,*Path) ||
             !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json),Data) || !Data) return false;
+        Data->RemoveField(TEXT("weightPercent"));
+        Data->RemoveField(TEXT("roadPercent"));
+        FWheelProfile Previous;
+        Json.Reset();
+        if (!FJsonSerializer::Serialize(Data.ToSharedRef(),TJsonWriterFactory<>::Create(&Json)) ||
+            !FFileHelper::SaveStringToFile(Json,*Path) || !Previous.Load(Path,false) ||
+            Previous.ForcePercent!=65 || Previous.Feel.Weight!=100 || Previous.Feel.Road!=60) return false;
         Data->RemoveField(TEXT("forcePercent"));
         Data->RemoveField(TEXT("invertForce"));
         Json.Reset();
@@ -73,6 +119,7 @@ namespace
 // USB device. The reader itself must still be checked with a physical wheel.
 bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
 {
+    if (TestStarted && !Enabled) return TestShoulder(Car,Seconds-10.f,Report);
     auto Fail=[&](const TCHAR* Why) {
         Report.SetStringField(TEXT("error"),Why);
         return true;
@@ -126,19 +173,25 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
         R.Buttons[7]=false;
         Click(Car,TEXT("LockMinus"));
         if (Draft.ForcePercent || !CheckTorque()) return Fail(TEXT("Force model"));
+        if (!CheckRoadFeel()) return Fail(TEXT("Road feel or individual wheel response"));
+        Report.SetBoolField(TEXT("four_tire_road_feedback"),true);
         Devices->List.Add({WheelId,TEXT("Simulated G920"),true,true});
         for (int32 I=0; I<21; ++I) Click(Car,TEXT("ForcePlus"));
         FWheelProfile Maximum;
         if (Draft.ForcePercent!=100 || !Commit(true) || !Maximum.Load(ProfilePath(),false) ||
             Maximum.ForcePercent!=100) return Fail(TEXT("Maximum strength or reload"));
         for (int32 I=0; I<7; ++I) Click(Car,TEXT("ForceMinus"));
+        Click(Car,TEXT("WeightPlus"));
+        Click(Car,TEXT("WeightPlus"));
+        Click(Car,TEXT("RoadPlus"));
         Click(Car,TEXT("Invert"));
         if (!Commit(true)) return Fail(TEXT("Cannot save profile"));
         Close();
         if (!Enabled || Saved.Buttons[0]!=6 || Saved.Buttons[1]!=7 || Saved.LockPercent!=95 ||
             Saved.Gas.Axis!=3 || Saved.Brake.Axis!=2) return Fail(TEXT("Profile reload"));
         FWheelProfile Other=Saved;
-        if (Saved.ForcePercent!=65 || !Saved.InvertForce || Saved.MotorForce(.25f)!=-.25f ||
+        if (Saved.Feel.Weight!=150 || Saved.Feel.Road!=70 || Saved.ForcePercent!=65 ||
+            !Saved.InvertForce || Saved.MotorForce(.25f)!=-.25f ||
             !CheckOldProfile(ProfilePath())) return Fail(TEXT("Feedback settings or legacy profile"));
         Other.InvertForce=false;
         if (Other.MotorForce(.25f)!=.25f) return Fail(TEXT("Normal torque direction"));
@@ -192,16 +245,17 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
     Send();
     const float Speed=FMath::Abs(Car.Movement()->GetForwardSpeed())*.01f;
     // Run real pad telemetry through the model, never the motor.
-    const auto Front=FFrontAxle::Read(Car);
+    const auto Input=FWheelForceInput::Read(Car);
     const float Steering=Saved.Turn(Sample);
-    const float Baseline=TestBaseline.Update(Front,Steering,1.f/60.f,50);
-    const float Torque=Feedback.Update(Front,Steering,1.f/60.f,Saved.ForcePercent);
+    const float Baseline=TestBaseline.Update(Input,Steering,1.f/60.f,50);
+    const float Torque=Feedback.Update(Input,Steering,1.f/60.f,Saved.ForcePercent,Saved.Feel);
     if (!FMath::IsFinite(Torque) || FMath::Abs(Torque)>.65001f || Devices->ForceReady())
         return Fail(TEXT("Feedback limit or physical motor opened during test"));
     if (Seconds>=5.9f && Seconds<6.f) {
         Report.SetNumberField(TEXT("pad_force_at_50"),Baseline);
         Report.SetNumberField(TEXT("pad_restoring_force"),Torque);
         Report.SetNumberField(TEXT("force_percent"),Saved.ForcePercent);
+        Report.SetNumberField(TEXT("weight_percent"),Saved.Feel.Weight);
         if (!(Baseline<-.001f && Torque<1.4f*Baseline)) return Fail(TEXT("Weak pad feedback at 65%"));
         Report.SetNumberField(TEXT("speed_m_s"),Speed);
         Report.SetNumberField(TEXT("yaw_deg"),FMath::Abs(Car.GetActorRotation().Yaw));
@@ -218,5 +272,45 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
     Send();
     if (Driving || Car.Movement()->SteeringInputRate.InputCurveFunction!=EInputFunctionType::SquaredFunction)
         return Fail(TEXT("Input fallback"));
+    Car.DriveHillClimb();
+    if (!Car.HillCourse) return Fail(TEXT("Missing hill course for shoulder test"));
+    const auto& Course=*Car.HillCourse;
+    Car.Hill.Segment=FMath::RoundToInt(320.*(Course.Road.Num()-1)/Course.DistanceM);
+    FTransform Pose=Course.Grid(Car.Hill.Segment);
+    Pose.AddToTranslation(140.*Pose.GetUnitAxis(EAxis::Y));
+    Car.SetActorTransform(Pose,false,nullptr,ETeleportType::TeleportPhysics);
+    Car.SetControls(0,1,0);
+    Feedback={};
+    return false;
+}
+
+// Roll from pavement onto the right shoulder using the mountain's real
+// collision materials. No DirectInput device is acquired during this test.
+bool FWinWheel::TestShoulder(ACarPawn& Car, float Seconds, FJsonObject& Report)
+{
+    if (Seconds<1.f) return false;
+    const auto& Course=*Car.HillCourse;
+    const auto Pose=Course.Grid(FMath::RoundToInt(320.*(Course.Road.Num()-1)/Course.DistanceM));
+    Car.Hill.HoldingGrid=false;
+    Car.SetControls(0,0,0);
+    Car.GetMesh()->SetPhysicsLinearVelocity(470.*Pose.GetUnitAxis(EAxis::X)+125.*Pose.GetUnitAxis(EAxis::Y));
+    const auto Input=FWheelForceInput::Read(Car);
+    const float Torque=Feedback.Update(Input,0,1.f/60.f,100);
+    if (Input.Speed>3 && !Input.Tires[0].Roughness && !Input.Tires[2].Roughness) {
+        const bool Right=Input.Tires[1].Roughness>0 || Input.Tires[3].Roughness>0;
+        const TCHAR* Field=Right ? TEXT("shoulder_peak") : TEXT("pavement_peak");
+        double Peak=0;
+        Report.TryGetNumberField(Field,Peak);
+        Report.SetNumberField(Field,FMath::Max(Peak,FMath::Abs(double(Torque))));
+        if (Input.Tires[1].Roughness>0 && Input.Tires[3].Roughness>0)
+            Report.SetBoolField(TEXT("right_wheels_on_shoulder"),true);
+    }
+    if (Seconds<2.3f) return false;
+    double Shoulder=0, Pavement=0;
+    if (!Report.TryGetNumberField(TEXT("pavement_peak"),Pavement) ||
+        !Report.TryGetNumberField(TEXT("shoulder_peak"),Shoulder) ||
+        !Report.HasField(TEXT("right_wheels_on_shoulder")) ||
+        Shoulder<.1 || Shoulder<=Pavement || Devices->ForceReady())
+        Report.SetStringField(TEXT("error"),TEXT("Shoulder crossing response"));
     return true;
 }
