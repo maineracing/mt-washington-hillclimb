@@ -123,15 +123,18 @@ bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
     }
     const bool CanForce=Editable && Devices->IsG920(WheelId) && Draft.Steering.Axis==0 && Complete;
     Box(40,684,1200,70,Tile);
-    Text(TEXT("G920 FORCE FEEDBACK"),61,696,.82f,Mint);
-    const TCHAR* Hint=ForceFailed ? TEXT("Force unavailable. Check G HUB and save to retry.") :
-        !CanForce ? TEXT("Requires a calibrated G920 on the X axis.") :
-        TEXT("Start at 5% on the pad. Press END to stop feedback.");
+    Text(TEXT("G920 FORCE FEEDBACK    /    0-100%"),61,696,.82f,Mint);
+    FString Hint=TEXT("Start at 5% on the pad. Press END to stop feedback.");
+    if (ForceFailed) Hint=TEXT("Force unavailable. Check G HUB and save to retry.");
+    else if (!CanForce) Hint=TEXT("Requires a calibrated G920 on the X axis.");
+    else if (PeakForce>0) Hint=FString::Printf(TEXT("Peak sent %.0f%% at %d%% strength. END stops feedback."),
+        PeakForce*100.f,Saved.ForcePercent);
+    else if (Draft.ForcePercent>=50) Hint=TEXT("Above 50% adds weight in turns. END stops feedback.");
     Text(Hint,61,721,.80f,ForceFailed ? Gold : Muted);
     Text(TEXT("Strength"),622,710,.85f,Ink);
     Button(TEXT("ForceMinus"),TEXT("-"),724,701,34,false,CanForce);
     Text(Draft.ForcePercent ? FString::Printf(TEXT("%d%%"),Draft.ForcePercent) : FString(TEXT("OFF")),773,710,.85f,Mint);
-    Button(TEXT("ForcePlus"),TEXT("+"),826,701,34,false,CanForce);
+    Button(TEXT("ForcePlus"),TEXT("+"),826,701,34,false,CanForce && Draft.ForcePercent<FWheelForce::MaxPercent);
     Button(TEXT("Invert"),Draft.InvertForce ? TEXT("DIRECTION  /  INVERTED") : TEXT("DIRECTION  /  NORMAL"),
         882,701,230,Draft.InvertForce,CanForce && Draft.ForcePercent>0);
     Button(TEXT("NoForce"),TEXT("OFF"),1130,701,90,false,Editable && Draft.ForcePercent>0);

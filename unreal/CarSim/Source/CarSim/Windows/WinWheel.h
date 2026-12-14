@@ -57,6 +57,8 @@ private:
     TUniquePtr<FWinWheelDevices> Devices;
     FWheelProfile Saved, Draft;
     FWheelForce Feedback;
+    FWheelForce TestBaseline; // Same test-pad inputs at the original 50% limit.
+    float PeakForce = 0;
     bool ForceFailed = false;
     double LastForceTime = 0;
     FWheelSample Sample, Rest, Previous;

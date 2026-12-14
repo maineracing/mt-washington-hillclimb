@@ -18,7 +18,7 @@ struct FFrontAxle
 // Normalized torque in steering coordinates. No hardware access.
 struct FWheelForce
 {
-    static constexpr int32 MaxPercent = 50;
+    static constexpr int32 MaxPercent = 100;
     float Update(const FFrontAxle& Front, float Turn, float Dt, int32 Percent);
 
 private:

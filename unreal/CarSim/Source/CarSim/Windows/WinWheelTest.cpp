@@ -20,14 +20,26 @@ namespace
         };
         const float Left=Steady(-.6f);
         if (Left<=0 || !FMath::IsNearlyEqual(Left,-Steady(.6f)) || Steady(0)!=0 ||
-            Steady(-1,100)>.5f || Steady(-1,0)!=0) return false;
+            Steady(-1,0)!=0 || !FMath::IsNearlyEqual(Steady(-.1f,50),.05f) ||
+            !FMath::IsNearlyEqual(Steady(-1,100),1.f) || Steady(-1,150)>1.f) return false;
+        float Previous=0;
+        for (int32 Strength=5; Strength<=100; Strength+=5) {
+            const float SmallTurn=Steady(-.1f,Strength);
+            if (SmallTurn<=Previous || SmallTurn>=Steady(-.5f,Strength) ||
+                Steady(-.5f,Strength)>=Steady(-1,Strength) || Steady(-1,Strength)>Strength*.01f ||
+                !FMath::IsNearlyEqual(SmallTurn,-Steady(.1f,Strength)) || Steady(0,Strength)!=0) return false;
+            Previous=SmallTurn;
+        }
+        if (Steady(-.1f,65)<2.f*Steady(-.1f,50)) return false;
+        const float Strong=Steady(-.6f,100);
         Road.Slip=16;
-        if (Steady(-.6f)>=Left*.4f) return false;
+        if (Steady(-.6f)>=Left*.4f || Steady(-.6f,100)>=Strong*.4f) return false;
         Road.Slip=0;
         Road.Speed=3;
         if (Steady(-.6f)>=Left) return false;
         Road.Speed=24;
         FWheelForce Model;
+        if (Model.Update(Road,-1,Dt,100)>4.f*Dt || Model.Update(Road,-1,Dt,0)!=0) return false;
         if (Model.Update(Road,-1,Dt,25)>=Left) return false;
         Road.Load=0;
         if (Model.Update(Road,-1,Dt,25)!=0) return false;
@@ -115,18 +127,22 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
         Click(Car,TEXT("LockMinus"));
         if (Draft.ForcePercent || !CheckTorque()) return Fail(TEXT("Force model"));
         Devices->List.Add({WheelId,TEXT("Simulated G920"),true,true});
-        Click(Car,TEXT("ForcePlus"));
+        for (int32 I=0; I<21; ++I) Click(Car,TEXT("ForcePlus"));
+        FWheelProfile Maximum;
+        if (Draft.ForcePercent!=100 || !Commit(true) || !Maximum.Load(ProfilePath(),false) ||
+            Maximum.ForcePercent!=100) return Fail(TEXT("Maximum strength or reload"));
+        for (int32 I=0; I<7; ++I) Click(Car,TEXT("ForceMinus"));
         Click(Car,TEXT("Invert"));
         if (!Commit(true)) return Fail(TEXT("Cannot save profile"));
         Close();
         if (!Enabled || Saved.Buttons[0]!=6 || Saved.Buttons[1]!=7 || Saved.LockPercent!=95 ||
             Saved.Gas.Axis!=3 || Saved.Brake.Axis!=2) return Fail(TEXT("Profile reload"));
         FWheelProfile Other=Saved;
-        if (Saved.ForcePercent!=5 || !Saved.InvertForce || Saved.MotorForce(.25f)!=-.25f ||
+        if (Saved.ForcePercent!=65 || !Saved.InvertForce || Saved.MotorForce(.25f)!=-.25f ||
             !CheckOldProfile(ProfilePath())) return Fail(TEXT("Feedback settings or legacy profile"));
         Other.InvertForce=false;
         if (Other.MotorForce(.25f)!=.25f) return Fail(TEXT("Normal torque direction"));
-        Other.ForcePercent=51;
+        Other.ForcePercent=101;
         if (Other.Valid(false)) return Fail(TEXT("Invalid feedback strength"));
         Other.ForcePercent=0;
         Report.SetBoolField(TEXT("force_model_and_legacy_profile"),true);
@@ -176,12 +192,17 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
     Send();
     const float Speed=FMath::Abs(Car.Movement()->GetForwardSpeed())*.01f;
     // Run real pad telemetry through the model, never the motor.
-    const float Torque=Feedback.Update(FFrontAxle::Read(Car),Saved.Turn(Sample),1.f/60.f,5);
-    if (!FMath::IsFinite(Torque) || FMath::Abs(Torque)>.05001f || Devices->ForceReady())
+    const auto Front=FFrontAxle::Read(Car);
+    const float Steering=Saved.Turn(Sample);
+    const float Baseline=TestBaseline.Update(Front,Steering,1.f/60.f,50);
+    const float Torque=Feedback.Update(Front,Steering,1.f/60.f,Saved.ForcePercent);
+    if (!FMath::IsFinite(Torque) || FMath::Abs(Torque)>.65001f || Devices->ForceReady())
         return Fail(TEXT("Feedback limit or physical motor opened during test"));
-    if (Seconds>4.f && Seconds<6.f && Torque<-.001f)
-        Report.SetNumberField(TEXT("pad_restoring_force"),Torque);
     if (Seconds>=5.9f && Seconds<6.f) {
+        Report.SetNumberField(TEXT("pad_force_at_50"),Baseline);
+        Report.SetNumberField(TEXT("pad_restoring_force"),Torque);
+        Report.SetNumberField(TEXT("force_percent"),Saved.ForcePercent);
+        if (!(Baseline<-.001f && Torque<1.4f*Baseline)) return Fail(TEXT("Weak pad feedback at 65%"));
         Report.SetNumberField(TEXT("speed_m_s"),Speed);
         Report.SetNumberField(TEXT("yaw_deg"),FMath::Abs(Car.GetActorRotation().Yaw));
     }

@@ -37,12 +37,18 @@ float FWheelForce::Update(const FFrontAxle& Front, float Turn, float Dt, int32 P
         return 0;
     }
 
-    // Approximate aligning torque. The front tires lighten past peak grip.
+    // Preserve the original 0-50% response. Above 50%, add weight early
+    // in a turn without adding a step at center or saturating at part lock.
+    const int32 Strength=FMath::Min(Percent,MaxPercent);
+    const float Extra=FMath::Max(0.f,(Strength-50)/50.f);
+    const float Steering=Turn*(1.f+3.f*Extra)/(1.f+3.f*Extra*FMath::Abs(Turn));
+
+    // Apply grip after shaping so the wheel still lightens on understeer.
     const float Rolling=FMath::Clamp((Front.Speed-.4f)/4.f,0.f,1.f);
     const float Weight=.4f+.6f*FMath::Min(Front.Speed/22.f,1.f);
     const float Grip=1.f-.72f*FMath::Clamp((Front.Slip-4.f)/10.f,0.f,1.f);
-    const float Align=-Turn*Weight*Grip*(1.f-.35f*Front.Loose);
-    const float Damping=Ready ? FMath::Clamp((PreviousTurn-Turn)*.045f/Dt,-.16f,.16f) : 0.f;
+    const float Align=-Steering*Weight*Grip*(1.f-.35f*Front.Loose);
+    const float Damping=Ready ? FMath::Clamp((PreviousTurn-Turn)*(.045f*(1.f+Extra))/Dt,-.16f,.16f) : 0.f;
     const float Bump=Ready ? FMath::Clamp((Front.Travel-PreviousTravel)*.018f/Dt,-.10f,.10f) : 0.f;
     PreviousTurn=Turn;
     PreviousTravel=Front.Travel;
@@ -54,5 +60,5 @@ float FWheelForce::Update(const FFrontAxle& Front, float Turn, float Dt, int32 P
     // Limit the rise rate and drop any residual push across center.
     if (Target*Output<0) Output=0;
     Output=FMath::FInterpConstantTo(Output,FMath::Clamp(Target,-1.f,1.f),Dt,4.f);
-    return Output*(FMath::Min(Percent,MaxPercent)*.01f);
+    return Output*(Strength*.01f);
 }

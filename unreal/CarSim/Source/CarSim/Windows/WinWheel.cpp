@@ -50,6 +50,7 @@ void FWinWheel::Select(const FString& Wheel, const FString& Pedals)
 {
     Devices->Release();
     Feedback={};
+    PeakForce=0;
     ForceFailed=false;
     LastForceTime=0;
     WheelId=Wheel;
@@ -131,6 +132,7 @@ void FWinWheel::Tick(ACarPawn& Car, bool Human)
         const auto* Player=Cast<APlayerController>(Car.GetController());
         if (Player && Player->WasInputKeyJustPressed(EKeys::End)) {
             Devices->Release();
+            PeakForce=0;
             Saved.ForcePercent=Draft.ForcePercent=0;
             if (!Saved.Save(ProfilePath()))
                 Message=TEXT("Feedback stopped. Save at 0% to keep it off after restart.");
@@ -155,6 +157,8 @@ void FWinWheel::Tick(ACarPawn& Car, bool Human)
     if (!Devices->SetForce(Saved.MotorForce(Torque))) {
         Devices->Release();
         ForceFailed=true;
+    } else {
+        PeakForce=FMath::Max(PeakForce,FMath::Abs(Torque));
     }
 }
 

@@ -50,7 +50,11 @@ The game saves profiles per device pair in the game's `Saved/Wheel` directory. *
 
 1. Check the wheel is mounted securely. In the garage press **F2**. If the live inputs look right, keep your existing calibration. With the G920 selected, click **+** beside **Strength** once for **5%**. Leave **Direction** on **Normal**, then click **Save & Enable**.
 2. Drive slowly on the **Dynamics Pad**. Keep hold of the rim and try a small turn each way. Check that the wheel gently pulls toward center while rolling. **End** on the keyboard stops game feedback and saves zero strength. If it pulls away from center, press **End**, stop the car, then return to **F2**, set 5%, switch **Direction** to **Inverted** and save before retesting.
-3. Check that the force stops when stationary, back in the garage, or after switching away from the game. Release the accelerator before resuming. Increase strength gradually in 5% steps up to 50%. To disable feedback while keeping steering and pedals, choose **Off** in the feedback row and **Save & Enable**.
+3. Check that the force stops when stationary, back in the garage, or after switching away from the game. Release the accelerator before resuming. Increase strength gradually in 5% steps up to 100%. To disable feedback while keeping steering and pedals, choose **Off** in the feedback row and **Save & Enable**.
+
+If you were already driving at **50%**, your saved setting will feel the same. Try **55%** on the pad, then work up to **60–65%** if needed. Above 50% the game adds more resistance in small and medium turns as well as raising the maximum force. Keep the wheel centered while you start driving.
+
+After a drive, open **F2** in the garage. **Peak sent** shows the highest force the game successfully requested from the driver since the panel was last closed, as a percentage of the full output range. The reading resets when you close the panel or switch devices. Actual torque at the rim depends on the wheel and its driver settings.
 
 Steering weight increases with road speed and front tire load. Front slip and loose surfaces reduce centering. Uneven suspension movement and loose surfaces add small pulses. This is a steering feel model based on vehicle telemetry. Driver-side centering may still be present when game feedback is off.
 
@@ -67,7 +71,7 @@ From PowerShell in the repository root, run the first command after building the
 
 The garage test saves a custom setup, then launches a second process to load it and drive on the test pad. The other tests check the stock car's acceleration, braking and steering, simulated controller input, reverse, skidpad collision and a timed climb to the summit. The runner writes fresh JSON reports under `builds\tests\` and fails if the game exits unsuccessfully or a passing report is missing. To rerun a single test, add `-Tests hill_climb`.
 
-Run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests wheel_input` to check DirectInput enumeration, simulated G920 calibration, legacy profiles, torque limits and centering during a test-pad drive. The test uses temporary settings and simulated controls. It never sends force to hardware. Verify motor direction and strength with the physical G920 using the steps above.
+Run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests wheel_input` to check DirectInput enumeration, simulated G920 calibration, legacy profiles, the 0–100% strength range and centering during a test-pad drive. The test compares 50% and 65% strength using the same steering and front tire data. It uses temporary settings and simulated controls and never sends force to hardware. Verify motor direction and strength with the physical G920 using the steps above.
 
 ## Windows verification
 
