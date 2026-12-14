@@ -3,13 +3,15 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Midnight2026.h"
 #include "CarDriverAids.h"
+#include "CarTires.h"
 #include "CarMovement.generated.h"
 
 namespace Midnight2026
 {
     // Returns a factor relative to the center material and updates the tire normal.
     float SampleTread(UWorld& World, FHitResult& Center, const FVector& Start, const FVector& End,
-        const FVector& Offset, const FCollisionQueryParams& Query, const FCollisionResponseParams& Channels);
+        const FVector& Offset, const FCollisionQueryParams& Query, const FCollisionResponseParams& Channels,
+        ECarTire TireType=ECarTire::Racing);
 }
 
 // A simulation can outlive its game-thread owner during a setup change.
@@ -18,6 +20,7 @@ struct FCarPowerReading
 {
     // The game thread supplies the local uphill heading relative to the car.
     TAtomic<float> HillAlignment{1.f};
+    TAtomic<int32> RallyBrakeLevel{1};
     TAtomic<uint32> Packed{0};
     void Publish(float Spool, float Pedal)
     {
@@ -37,7 +40,17 @@ class CARSIM_API UCarMovement : public UChaosWheeledVehicleMovementComponent
 public:
     // Copied into the physics-thread simulation on creation.
     bool bMidnight2026 = false;
+    bool bRally = false;
+    bool bWinter = false;
+    EDirtBalance DirtBalance=EDirtBalance::Sport;
+    int32 RallyBrakeLevel=1;
+    void SetRallyBrakeLevel(int32 Level)
+    {
+        RallyBrakeLevel=FMath::Clamp(Level,0,2);
+        if (PowerReading) PowerReading->RallyBrakeLevel.Store(RallyBrakeLevel);
+    }
     FCarDriverAids DriverAids;
+    ECarTire TireType=ECarTire::Racing;
     Midnight2026::FHandling Handling;
     TSharedPtr<FCarPowerReading,ESPMode::ThreadSafe> PowerReading;
 protected:

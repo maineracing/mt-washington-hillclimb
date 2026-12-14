@@ -13,6 +13,9 @@ Binaries/
 DerivedDataCache/
 Intermediate/
 Saved/
+# Personal setup files copied from the garage for transfer or backup
+Setup_[1-6].json
+Setups/Garage.json
 Build/
 builds/
 

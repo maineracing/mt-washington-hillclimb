@@ -16,11 +16,13 @@ public:
     int32 ActiveParticles() const { return Particles.Num(); }
 
 private:
+    enum class ETrace : uint8 { Rubber, Soil, Gravel, Snow };
     struct FTire
     {
         TireResponse::FResponse Response;
         FVector Anchor=FVector::ZeroVector;
         float Ink=0, StillTime=0, Puffs=0, Chips=0;
+        ETrace Trace=ETrace::Rubber;
         bool Stamped=false;
     };
     struct FParticle
@@ -40,6 +42,6 @@ private:
     void Deposit(FTire& Tire, const FVector& Point, const FVector& Forward, float Width,
         float Speed, float Ink, float Delta);
     void Spray(FTire& Tire, const FVector& Point, const FVector& Velocity, const FVector& Kick,
-        const FVector& Outward, const TireResponse::FOutput& Output, float Delta);
+        const FVector& Outward, const TireResponse::FOutput& Output, float Delta, bool Water);
     void DrawParticles(float Delta);
 };

@@ -2,6 +2,8 @@
   "schema_version": 1,
   "vehicle_geometry_revision": "midnight-0.5.0",
   "physics_model": "rigid_chassis_direct_wheel_springs_v1",
+  "tire_type": "Racing",
+  "dirt_balance": "Sport",
   "parameters": {
     "mass_kg": 1120,
     "front_weight_fraction": 0.58,
@@ -17,6 +19,7 @@
     "max_steering_deg": 30,
     "engine_torque_nm": 300,
     "front_brake_nm": 1500,
-    "rear_brake_nm": 1000
+    "rear_brake_nm": 1000,
+    "brake_bias_front_pct": 0
   }
 }

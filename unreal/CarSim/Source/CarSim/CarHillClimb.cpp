@@ -182,6 +182,7 @@ void ACarPawn::DriveHillClimb()
 {
     if (Study.Active() || Tour.Active || SpringComparison.Active) return;
     CancelBench();
+    const bool LoadRecord=!HillCourse || CastChecked<UCarMovement>(Movement())->bMidnight2026!=bRaceHill;
     if (!HillCourse) {
         bool Found = false;
         HillLevel = ULevelStreamingDynamic::LoadLevelInstance(this,
@@ -205,8 +206,6 @@ void ACarPawn::DriveHillClimb()
         // A tagged layer restores the facility value on unload and yields to
         // device profiles, user overrides and explicit command-line settings.
         bHillShadows=EnableHillShadows();
-        if (!bTestMode) HillBest.Load(*HillCourse,HillRecordPath(bRaceHill));
-        else HillBest={};
         // The lab's photographic sky sphere and valley floor are visible from
         // the distant course. Let the shared SkyAtmosphere render its own sky.
         TArray<AActor*> Scenery;
@@ -218,7 +217,11 @@ void ACarPawn::DriveHillClimb()
             }
         }
     }
-    bHistoryOpen = bTraceOpen = bSetupOpen = bOnCircuit = bControllerMenuOpen = false;
+    if (LoadRecord) {
+        HillBest={};
+        if (!bTestMode) HillBest.Load(*HillCourse,HillRecordPath(bRaceHill));
+    }
+    bHistoryOpen = bTraceOpen = bSetupOpen = bOnCircuit = bControllerMenuOpen = bDirtPad = false;
     CircuitDriver = ECarCircuitDriver::Human;
     StartTransform = HillCourse->Grid(0, HillGridOffsetCm());
     ResetCar();
@@ -265,6 +268,7 @@ void ACarPawn::StagePractice(int32 Gate)
 
 void ACarPawn::RecoverHillClimb()
 {
+    if (OnRally()) { RecoverRally(); return; }
     if (!HillCourse || Hill.Finished || bControllerMenuOpen || Hill.HoldingRejoin) return;
     if (!Hill.Started) {
         if (Hill.Practicing()) StagePractice(Hill.PracticeGate);

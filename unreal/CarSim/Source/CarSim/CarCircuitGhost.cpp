@@ -71,9 +71,12 @@ void ACarPawn::ResetGhostAttempt(bool AllowGridStart)
 void ACarPawn::UpdateGhostLap(float Delta,float Distance,float Length,const FVector& Centerline)
 {
     auto& G=Ghost;
-    if(G.Course==0)G.Course=CircuitSignature(*LabTrack->Route);
+    if(G.Course==0)G.Course=CircuitSignature(*CircuitRoute());
     if(!G.HasPrevious){
-        const FString Directory=FPaths::ProjectSavedDir()/TEXT("Ghosts")/FString::Printf(TEXT("%08x"),G.Course)/DriverFolder(CircuitDriver);
+        // Keep existing Lab laps in place and compare like cars after a profile switch.
+        FString Directory=FPaths::ProjectSavedDir()/TEXT("Ghosts")/FString::Printf(TEXT("%08x"),G.Course);
+        if(UsesRaceCar())Directory/=TEXT("midnight26");
+        Directory/=DriverFolder(CircuitDriver);
         if(G.Directory!=Directory){
             G.Directory=Directory;G.SaveFailed=false;
             G.Best.LoadBest(Directory,G.Course,uint8(CircuitDriver),Length);

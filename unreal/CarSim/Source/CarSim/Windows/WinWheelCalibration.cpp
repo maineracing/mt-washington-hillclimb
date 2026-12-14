@@ -120,8 +120,11 @@ bool FWheelProfile::Load(const FString& Path, bool SeparatePedals)
         !Data->TryGetNumberField(TEXT("pedalDead"),P.PedalDead) ||
         !Data->TryGetNumberField(TEXT("lockPercent"),P.LockPercent) ||
         !Data->TryGetNumberField(TEXT("brakePercent"),P.BrakePercent)) return false;
-    for (int32 I=0; I<Count; ++I)
-        if (!Data->TryGetNumberField(FString::Printf(TEXT("button%d"),I),P.Buttons[I])) return false;
+    for (int32 I=0; I<Count; ++I) {
+        const FString Key=FString::Printf(TEXT("button%d"),I);
+        if (I==Handbrake && !Data->HasField(Key)) continue;
+        if (!Data->TryGetNumberField(Key,P.Buttons[I])) return false;
+    }
     // Profiles from the calibration build have neither field. Fail closed
     // on incomplete settings without discarding working pedal calibration.
     int32 Strength=0;

@@ -114,17 +114,20 @@ bool FWinWheel::Commit(bool Enable)
 
 void ACarPawn::ToggleWheelPanel()
 {
-    if (!WinWheel || !bSetupOpen || bHistoryOpen || bControllerMenuOpen) return;
+    if (!WinWheel || bControllerMenuOpen) return;
+    if ((!bSetupOpen || bHistoryOpen) && QuickPage==EQuickPage::Closed) OpenControls();
+    if ((!bSetupOpen || bHistoryOpen) && QuickPage==EQuickPage::Closed) return;
     if (WinWheel->Panel) WinWheel->Close();
     else {
         WinWheel->Panel=true;
-        WinWheel->Scan();
+        if (!bTestMode) WinWheel->Scan();
     }
 }
 
 void FWinWheel::Tick(ACarPawn& Car, bool Human)
 {
-    if (Panel && (!Car.bSetupOpen || Car.bHistoryOpen || Car.bControllerMenuOpen)) Close();
+    if (Panel && Car.QuickPage==ACarPawn::EQuickPage::Closed &&
+        (!Car.bSetupOpen || Car.bHistoryOpen || Car.bControllerMenuOpen)) Close();
     if (!Panel && !Enabled && !Driving) return;
     const double Now=FPlatformTime::Seconds();
     if (!Connected && Now>=NextScan) Scan();
@@ -196,6 +199,12 @@ void FWinWheel::Process(ACarPawn& Car, bool Human, bool Available, const FWheelS
     // Never reapply a depressed accelerator when the window regains focus.
     if (Connected && Enabled && Gas<=.01f) Armed=true;
     const bool UseWheel=Connected && Enabled && Human && !Panel;
+    const int32 Lever=Saved.Buttons[FWheelProfile::Handbrake];
+    if (Car.bWheelHandbrakeHeld && (!UseWheel || Lever<0 || !Sample.Buttons[Lever])) {
+        Car.bWheelHandbrakeHeld=false;
+        const auto* PC=Cast<APlayerController>(Car.GetController());
+        if (!PC || !PC->IsInputKeyDown(EKeys::SpaceBar)) Car.HandbrakeOff();
+    }
     if (!UseWheel) {
         if (Driving) {
             Car.Movement()->SteeringInputRate.InputCurveFunction=
@@ -221,11 +230,15 @@ void FWinWheel::Process(ACarPawn& Car, bool Human, bool Available, const FWheelS
         return B>=0 && Sample.Buttons[B] && !Previous.Buttons[B];
     };
     if (Pressed(FWheelProfile::Restart)) Car.ResetCar();
-    else if (Pressed(FWheelProfile::Rejoin) && Car.HillCourse) Car.RecoverHillClimb();
+    else if (Pressed(FWheelProfile::Rejoin) && (Car.HillCourse || Car.OnRally())) Car.RecoverHillClimb();
     else if (Pressed(FWheelProfile::Reverse)) Car.ReverseToggle();
     else if (Pressed(FWheelProfile::Up)) Car.ShiftUp();
     else if (Pressed(FWheelProfile::Down)) Car.ShiftDown();
     if (Pressed(FWheelProfile::Camera)) Car.ToggleCockpit();
+    if (Pressed(FWheelProfile::Handbrake)) {
+        Car.bWheelHandbrakeHeld=true;
+        Car.HandbrakeOn();
+    }
 }
 
 bool FWinWheel::Click(ACarPawn& Car, FName Name)

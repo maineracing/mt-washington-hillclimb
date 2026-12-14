@@ -1,10 +1,14 @@
 #include "CarLab.h"
+#include "CarDirtGround.h"
+#include "ChaosVehicleWheel.h"
 #if PLATFORM_WINDOWS
 #include "Windows/WinWheel.h"
 #endif
 #include "CarHillFilm.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Engine/Canvas.h"
+#include "Components/SplineComponent.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "CanvasItem.h"
 #include "Styling/CoreStyle.h"
 #include "Engine/Engine.h"
@@ -19,6 +23,7 @@ void ACarLabHUD::NotifyHitBoxClick(FName Name){
 #if PLATFORM_WINDOWS
         if (Car->WinWheel && Car->WinWheel->Click(*Car,Name)) return;
 #endif
+        if (Car->QuickPage!=ACarPawn::EQuickPage::Closed) { Car->QuickAction(Name); return; }
         if(Car->Study.Active()){
             if(Name==TEXT("EndStudy"))Car->EndSetupStudy();
             else if(Name==TEXT("ReplayPause"))Car->ToggleReplayPause();
@@ -42,7 +47,7 @@ void ACarLabHUD::DrawMenuBar(ACarPawn* C,float Scale,float Width){
     DrawText(TEXT("LB/RB   A SELECT"),Muted,22*Scale,24*Scale,GEngine->GetMediumFont(),.62f*Scale,false);
     int32 ItemIndex=0;
     auto Item=[&](FName Name,const TCHAR* Label,float X,float W,bool Active,bool Exit=false){
-        if(!Exit){const float Fit=FMath::Min(1.f,(Width-110.f)/1310.f);X*=Fit;W*=Fit;}
+        if(!Exit){const float Fit=FMath::Min(1.f,(Width-110.f)/1424.f);X*=Fit;W*=Fit;}
         const bool Focused=C->bControllerMenuOpen&&C->ControllerMenuSelection==ItemIndex;
         ++ItemIndex;
         DrawRect(Active?FLinearColor(.06,.25,.22,1):FLinearColor(.045,.08,.10,1),X*Scale,6*Scale,W*Scale,32*Scale);
@@ -55,16 +60,15 @@ void ACarLabHUD::DrawMenuBar(ACarPawn* C,float Scale,float Width){
         }
         AddHitBox(FVector2D(X,6)*Scale,FVector2D(W,32)*Scale,Name,true);
     };
-    Item(TEXT("MenuGarage"),TEXT("GARAGE"),200,94,C->bSetupOpen&&!C->bHistoryOpen);
-    Item(TEXT("MenuCircuit"),TEXT("CIRCUIT"),300,100,!C->bSetupOpen&&C->bOnCircuit&&!C->IsAIDriving()&&!C->bBenchRunning);
-    Item(TEXT("MenuAI"),TEXT("AI DRIVER"),406,118,C->CircuitDriver==ECarCircuitDriver::Test&&!C->bBenchRunning);
-    Item(TEXT("MenuLimit"),TEXT("LIMIT AI"),530,100,C->CircuitDriver==ECarCircuitDriver::Limit);
-    Item(TEXT("MenuPad"),TEXT("DYNAMICS PAD"),636,152,!C->bSetupOpen&&!C->bOnCircuit&&!C->HillCourse&&!C->bBenchRunning);
-    Item(TEXT("MenuHistory"),TEXT("HISTORY"),794,104,C->bHistoryOpen);
-    Item(TEXT("MenuTires"),TEXT("TIRES / F6"),904,115,C->bWheelTelemetryOpen&&!C->bHistoryOpen);
-    Item(TEXT("MenuHill"),TEXT("HILL CLIMB / F5"),1025,150,C->HillCourse!=nullptr);
+    Item(TEXT("MenuGarage"),TEXT("GARAGE"),200,118,C->bSetupOpen&&!C->bHistoryOpen);
+    Item(TEXT("MenuTracks"),TEXT("TRACKS    ESC"),324,168,!C->bSetupOpen && !C->IsAIDriving());
+    Item(TEXT("MenuControls"),TEXT("CONTROLS    /"),498,160,false);
+    Item(TEXT("MenuAI"),TEXT("TEST AI"),688,106,C->CircuitDriver==ECarCircuitDriver::Test&&!C->bBenchRunning);
+    Item(TEXT("MenuLimit"),TEXT("LIMIT AI"),800,108,C->CircuitDriver==ECarCircuitDriver::Limit);
+    Item(TEXT("MenuHistory"),TEXT("HISTORY"),914,123,C->bHistoryOpen);
+    Item(TEXT("MenuTires"),TEXT("TIRES    F6"),1043,134,C->bWheelTelemetryOpen&&!C->bHistoryOpen);
     const bool Driving=!C->bSetupOpen && !C->IsAIDriving() && !C->bBenchRunning;
-    Item(TEXT("MenuCockpit"),Driving?(C->DriveView==ECarDriveView::Cockpit?TEXT("CHASE VIEW"):TEXT("COCKPIT VIEW")):TEXT("HILL COCKPIT"),1181,129,false);
+    Item(TEXT("MenuCockpit"),Driving?(C->DriveView==ECarDriveView::Cockpit?TEXT("CHASE VIEW"):TEXT("COCKPIT VIEW")):TEXT("HILL COCKPIT"),1183,203,false);
     Item(TEXT("MenuExit"),TEXT("EXIT"),Width-100,78,false,true);
 }
 
@@ -111,8 +115,8 @@ void ACarLabHUD::DrawWheelTelemetry(ACarPawn* Car,float Scale,float X,float Y,fl
     label(TEXT("Tire telemetry"),14,8,1.35f,Ink);
     const auto& Aids=Car->DriverAids;
     const TCHAR* TC=Car->bSetupOpen || Aids.Traction!=ECarAssist::Auto ? FCarDriverAids::Label(Aids.Traction) :
-        Car->IsRaceHill() ? TEXT("High") : Car->HillCourse ? TEXT("Front") : TEXT("Off");
-    label(FString::Printf(TEXT("TC %s   ABS %s"),TC,FCarDriverAids::Label(Aids.ABS)),166,15,.76f,Muted);
+        Car->UsesRaceCar() ? TEXT("High") : Car->HillCourse ? TEXT("Front") : TEXT("Off");
+    label(FString::Printf(TEXT("%s   TC %s   ABS %s"),CarTires::Name(Car->TireType),TC,FCarDriverAids::Label(Aids.ABS)),166,15,.76f,Muted);
     label(Complete?TEXT("LIVE"):TEXT("WAITING"),Width-(Complete?44:65),15,.78f,Complete?Mint:Muted);
     const float CardW=(Width-34)/2;
     const TCHAR* Names[]={TEXT("FRONT LEFT"),TEXT("FRONT RIGHT"),TEXT("REAR LEFT"),TEXT("REAR RIGHT")};
@@ -124,7 +128,7 @@ void ACarLabHUD::DrawWheelTelemetry(ACarPawn* Car,float Scale,float X,float Y,fl
         DrawCornerHistory(Car,I,X+Left+9,Y+Top+84,CardW-18,38,Scale,MaxLoad);
         if(!S.Valid){label(TEXT("Awaiting physics"),Left+9,Top+31,.78f,Muted);continue;}
         if(!S.InContact)label(TEXT("AIR"),Left+CardW-31,Top+5,.74f,Gold);
-        else if(Car->IsRaceHill() && S.LoadN<1.f)label(TEXT("NO LOAD"),Left+CardW-58,Top+5,.74f,Gold);
+        else if(Car->UsesRaceCar() && S.LoadN<1.f)label(TEXT("NO LOAD"),Left+CardW-58,Top+5,.74f,Gold);
         label(FString::Printf(TEXT("%.0f N"),S.LoadN),Left+9,Top+20,1.40f,Ink);
         if(Complete&&TotalLoad>UE_SMALL_NUMBER)
             label(FString::Printf(TEXT("%.0f%% load"),100*S.LoadN/TotalLoad),Left+CardW-65,Top+28,.82f,Mint);
@@ -136,7 +140,7 @@ void ACarLabHUD::DrawWheelTelemetry(ACarPawn* Car,float Scale,float X,float Y,fl
     label(TEXT("Past 5 s"),14,318,.85f,Ink);
     label(FString::Printf(TEXT("Load  0–%.0f kN"),MaxLoad/1000),92,318,.85f,Mint);
     label(TEXT("Travel  0–100%"),226,318,.85f,Gold);
-    if (Car->IsRaceHill() && Complete && TotalLoad>1.f) {
+    if (Car->UsesRaceCar() && Complete && TotalLoad>1.f) {
         const float FrontLoad=Corners[0].LoadN+Corners[1].LoadN;
         float Brake[2]={}, Drive[2]={};
         bool ABS=false;
@@ -271,8 +275,11 @@ void ACarLabHUD::DrawHUD(){
     if(C->SpringComparison.Active){if(!C->SpringComparison.Capture)DrawSpringComparison(C);return;}
     if(C->Tour.Active){DrawTour(C);return;}
 #if PLATFORM_WINDOWS
+    if (C->QuickPage!=ACarPawn::EQuickPage::Closed && C->WinWheel && !C->bTestMode)
+        C->WinWheel->Tick(*C,false);
     if (C->WinWheel && C->WinWheel->Draw(*this,*C,Canvas->SizeX,Canvas->SizeY)) return;
 #endif
+    if (C->QuickPage!=ACarPawn::EQuickPage::Closed) { DrawQuickMenu(*C); return; }
     const float Scale=FMath::Clamp(Canvas->SizeX/1440.f,.65f,1.5f);
     const float Width=Canvas->SizeX/Scale,Height=Canvas->SizeY/Scale-MenuBarHeight;
     // A small roof marker keeps the reference locatable over the player's
@@ -289,7 +296,10 @@ void ACarLabHUD::DrawHUD(){
             }
         }
     }
-    DrawMenuBar(C,Scale,Width);
+    float MouseX=0,MouseY=0;
+    const bool ShowBar=!C->OnLooseCourse() || C->bControllerMenuOpen || C->GetVelocity().Size2D()<80 ||
+        (PlayerOwner->GetMousePosition(MouseX,MouseY) && MouseY<(MenuBarHeight+52)*Scale);
+    if (ShowBar) DrawMenuBar(C,Scale,Width);
     const FLinearColor Ink(.88,.93,.96,1),Muted(.46,.58,.66,1),Mint(.12,.83,.64,1),Amber(1,.68,.2,1),Panel(.025,.043,.06,.96);
     auto text=[&](const FString& S,float X,float Y,FLinearColor Color,float Size=1.f){DrawText(S,Color,X*Scale,(Y+MenuBarHeight)*Scale,GEngine->GetMediumFont(),Size*Scale,false);};
     auto box=[&](float X,float Y,float W,float H,FLinearColor Color){DrawRect(Color,X*Scale,(Y+MenuBarHeight)*Scale,W*Scale,H*Scale);};
@@ -374,7 +384,7 @@ void ACarLabHUD::DrawHUD(){
         }();
         text(VersionLabel,42,38,Mint,.9f);
         text(TEXT("SETUP GARAGE"),42,67,Ink,1.65f);
-        text(TEXT("HILL CLIMB CAR  /  SETUP"),42,111,Muted,.8f);
+        text(TEXT("CAR SETUP    /    Select a setting for tips"),42,111,Muted,.8f);
         const float RowHeight=FMath::Min(31.f,(Height-307)/ACarPawn::GarageRowCount);
         for(int i=0;i<ACarPawn::GarageRowCount;++i){
             const float Y=151+i*RowHeight+(i>=ACarPawn::TractionRow?23.f:0.f)+(i>=ACarPawn::EngineVolumeRow?23.f:0.f);
@@ -382,29 +392,36 @@ void ACarLabHUD::DrawHUD(){
             if(i==ACarPawn::EngineVolumeRow)text(TEXT("AUDIO"),44,Y-20,Mint,.72f);
             if(i==C->SetupRow)box(36,Y-3,332,RowHeight-2,FLinearColor(.055,.15,.16,1));
             const FString Value=C->SetupValue(i);
+            AddHitBox(FVector2D(38,Y+MenuBarHeight-2)*Scale,FVector2D(150,RowHeight-2)*Scale,FName(*FString::Printf(TEXT("Tip%d"),i)),true);
+            if(i==C->BiasRow && C->FrontBiasPct)
+                AddHitBox(FVector2D(190,Y+MenuBarHeight-1)*Scale,FVector2D(99,RowHeight-3)*Scale,TEXT("BiasAuto"),true);
             text(C->SetupName(i),44,Y+3,Ink,.8f);text(Value,196,Y+3,Value==TEXT("Off") ? Amber : Mint,.8f);
             button(FName(*FString::Printf(TEXT("Dec%d"),i)),TEXT("-"),292,Y-1,32,RowHeight-3);
             button(FName(*FString::Printf(TEXT("Inc%d"),i)),TEXT("+"),331,Y-1,32,RowHeight-3);
         }
         text(TEXT("D-pad adjusts    A circuit    Y hill climb"),42,Height-103,Muted,.72f);
-        text(C->SetupRow==ACarPawn::TractionRow ? TEXT("Auto selects traction control by driving mode.") :
-             C->SetupRow==ACarPawn::ABSRow ? TEXT("Higher ABS intervenes earlier under braking.") :
-             TEXT("CG Z is measured from the chassis root."),42,Height-78,Muted,.7f);
+        text(C->SetupTip(C->SetupRow),42,Height-78,Muted,.69f);
         button(TEXT("History"),TEXT("HISTORY / H"),42,Height-51,150,25,false,.65f);
         button(TEXT("HistoryPin"),TEXT("PIN LAST AS A / F"),202,Height-51,160,25,true,.65f);
         const float X=Width-342;
         auto RY=[&](float Y){return 22+(Y-22)*FMath::Min(1.f,(Height-44)/856.f);};
         box(X,22,320,Height-44,Panel);
         text(TEXT("SETUP LIBRARY"),X+20,RY(41),Mint,.95f);
-        button(TEXT("Slot"),FString::Printf(TEXT("SETUP %d    /    NEXT SLOT: N"),C->SetupSlot+1),X+20,RY(76),290,40);
+        button(TEXT("MenuHelp"),TEXT("SETUP HELP"),X+180,RY(34),130,28,false,.72f);
+        button(TEXT("MenuSetups"),TEXT("BROWSE SETUPS  /  INS"),X+20,RY(76),186,40,true,.76f);
+        button(TEXT("Slot"),FString::Printf(TEXT("SLOT %d / N"),C->SetupSlot+1),X+212,RY(76),98,40,false,.76f);
         button(TEXT("Save"),TEXT("SAVE  /  K"),X+20,RY(126),140,40);
         button(TEXT("Load"),TEXT("LOAD  /  L"),X+170,RY(126),140,40);
-        button(TEXT("Baseline"),TEXT("RESTORE BASELINE  /  O"),X+20,RY(176),290,40);
+        button(TEXT("Baseline"),TEXT("BASELINE / O"),X+20,RY(176),140,40);
+        button(TEXT("MenuPresets"),TEXT("PRESETS"),X+170,RY(176),140,40,true);
         text(TEXT("TEST THE CAR"),X+20,RY(246),Mint,.95f);
-        button(TEXT("Human"),TEXT("DRIVE CIRCUIT  /  ENTER"),X+20,RY(280),290,46,true);
+        button(TEXT("Human"),TEXT("CIRCUIT / ENTER"),X+20,RY(280),140,46,true,.78f);
+        button(TEXT("MenuRallyStart"),TEXT("MINI RALLY / F1"),X+170,RY(280),140,46,true,.78f);
         button(TEXT("AI"),TEXT("TEST AI  /  I"),X+20,RY(337),140,46,true);
         button(TEXT("Limit"),TEXT("LIMIT AI  /  2"),X+170,RY(337),140,46,true);
-        button(TEXT("Pad"),TEXT("BRAKING / SKIDPAD / BUMPS  /  P"),X+20,RY(394),290,40);
+        button(TEXT("Pad"),TEXT("LAB / P"),X+20,RY(394),75,40,false,.74f);
+        button(TEXT("MenuDirt"),TEXT("DIRT / 3"),X+101,RY(394),94,40,true,.74f);
+        button(TEXT("MenuWinter"),TEXT("WINTER / 4"),X+201,RY(394),109,40,true,.74f);
         text(TEXT("DESIGN & PRESENTATION"),X+20,RY(463),Mint,.95f);
         button(TEXT("Export"),TEXT("EXPORT DESIGN / E"),X+20,RY(496),140,32,false,.65f);
         button(TEXT("SpringCompare"),TEXT("EAST BEND / F7"),X+170,RY(496),140,32,true,.65f);
@@ -420,6 +437,16 @@ void ACarLabHUD::DrawHUD(){
 #if PLATFORM_WINDOWS
             button(TEXT("WinWheelOpen"),TEXT("WHEEL & PEDALS  /  F2"),Width-588,34,206,36,true,.78f);
 #endif
+            if (Width>=1350) {
+                const float TireX=Width-656;
+                text(TEXT("TIRES"),TireX,44,Mint,.82f);
+                for (int32 I=0; I<int32(ECarTire::Count); ++I) {
+                    const ECarTire Type=ECarTire(I);
+                    button(FName(*FString::Printf(TEXT("FitTire%d"),I)),CarTires::Name(Type),
+                        TireX+93*I,82,88,34,C->TireType==Type,.85f);
+                }
+                text(CarTires::Description(C->TireType),TireX,131,Ink,.73f);
+            }
             text(FString::Printf(TEXT("FL / FR   %.0f / %.0f N"),Loads[0],Loads[1]),420,67,Ink,.85f);
             text(FString::Printf(TEXT("RL / RR   %.0f / %.0f N"),Loads[2],Loads[3]),420,91,Ink,.85f);
             text(FString::Printf(TEXT("Approx. frequency F/R   %.2f / %.2f Hz"),C->EstimatedAxleFrequencyHz(true),C->EstimatedAxleFrequencyHz(false)),420,115,Ink,.8f);
@@ -457,7 +484,7 @@ void ACarLabHUD::DrawHUD(){
         const float StageH=StackStage?100.f:72.f, StageY=Height-109.f-StageH;
         box(402,StageY,StageW,StageH,Panel);
         box(402,StageY,4,StageH,Mint);
-        button(TEXT("HillProfile"),C->bRaceHill ? TEXT("MT WASHINGTON  /  670 HP") : TEXT("MT WASHINGTON  /  LAB"),
+        button(TEXT("HillProfile"),C->bRaceHill ? TEXT("CAR  /  670 HP") : TEXT("CAR  /  LAB"),
             418,StageY+4,158,26,C->bRaceHill,.68f);
         const float GearX=StackStage ? 402.f+StageW-174.f : 418.f;
         const float GearY=StageY+(StackStage ? 10.f : 33.f);
@@ -479,10 +506,175 @@ void ACarLabHUD::DrawHUD(){
         if (C->bWheelTelemetryOpen) DrawWheelTelemetry(C,Scale,22,MenuBarHeight+22,388);
         return;
     }
+    if (C->OnLooseCourse()) {
+        const auto* Movement=C->Movement();
+        const float Speed=C->GetVelocity().Size2D()*.036f;
+        const FLinearColor Slate(.008f,.015f,.022f,.78f),Fire(1.f,.27f,.055f);
+        const float X=28,Top=Height-155,Dash=Width-284,Upper=ShowBar?18.f:18.f-MenuBarHeight;
+        box(X,Top,274,128,Slate);
+        box(X,Top,4,128,Fire);
+        if(C->bDirtPad) {
+            box(X,Upper,322,74,Slate);
+            box(X,Upper,4,74,Fire);
+            text(C->OnSnow()?TEXT("DIRT PAD / WINTER"):TEXT("DIRT PAD / SUMMER"),X+16,Upper+10,Ink,.96f);
+            const auto& W=Movement->GetWheelState(0);
+            const bool Soil=W.PhysMaterial.IsValid() && W.PhysMaterial->GetFName()==TEXT("PM_OffRoad");
+            bool Wet=false,Grounded=false;
+            for(int I=0;I<Movement->Wheels.Num();++I) {
+                const auto& Tire=Movement->GetWheelState(I);
+                Wet|=Tire.bInContact && DirtGround::Wetness(Tire.ContactPoint)>.015f;
+                Grounded|=Tire.bInContact;
+            }
+            text(!Grounded?TEXT("AIR"):C->OnSnow()?(Wet?TEXT("ICE"):TEXT("SNOW")):Wet?TEXT("WATER"):Soil?TEXT("SOIL"):TEXT("GRAVEL"),
+                X+214,Upper+12,Wet?FLinearColor(.3f,.8f,1.f):Soil?Amber:Mint,.93f);
+            text(FString::Printf(TEXT("%s   /   %s tires   /   %s"),C->UsesRaceCar()?TEXT("670 HP"):TEXT("Lab"),
+                CarTires::Name(C->TireType),CarTires::BalanceName(C->DirtBalance)),X+16,Upper+43,Muted,.91f);
+            text(TEXT("TIRE SLIP ANGLE"),X+16,Top+12,Muted,.85f);
+            for(int I=0;I<2;++I) {
+                const float Slip=Speed<3 ? 0 : .5f*(C->ReadCorner(2*I).SlipDeg+C->ReadCorner(2*I+1).SlipDeg);
+                const float Y=Top+45+I*38;
+                const FLinearColor Color=I?Amber:Mint;
+                text(I?TEXT("REAR"):TEXT("FRONT"),X+16,Y,Ink,.82f);
+                box(X+76,Y+4,116,9,Panel);
+                box(X+76,Y+4,116*FMath::Min(1.f,Slip/20.f),9,Color);
+                text(FString::Printf(TEXT("%.1f deg"),Slip),X+201,Y,Color,.82f);
+            }
+            // Fixed orientation keeps both identical layouts easy to compare.
+            const float CX=Width-144,CY=Upper+99;
+            const FLinearColor Blue(.23f,.69f,1.f);
+            box(CX-116,Upper,232,201,Slate);
+            text(C->OnSnow()?TEXT("SNOW   /   2 IN"):TEXT("GRAVEL"),CX-95,Upper+9,Blue,.82f);
+            text(C->OnSnow()?TEXT("ICE"):TEXT("SOIL"),CX+60,Upper+9,C->OnSnow()?Ink:Amber,.82f);
+            auto MapLine=[&](float AX,float AY,float BX,float BY,FLinearColor Color,float Weight=1.4f) {
+                DrawLine((CX+AX)*Scale,(CY+AY+MenuBarHeight)*Scale,(CX+BX)*Scale,(CY+BY+MenuBarHeight)*Scale,Color,Weight*Scale);
+            };
+            for(int Side:{-1,1}) {
+                const FLinearColor Color=Side>0 && !C->OnSnow()?Amber:Blue;
+                box(CX-96,CY+(Side>0?0:-66),192,66,FLinearColor(Color.R,Color.G,Color.B,.115f));
+                MapLine(-80,Side*57,80,Side*57,Color);
+                for(int J=-8;J<=8;++J)box(CX+J*8-1,CY+Side*9-1,2,2,Color);
+                for(float Center:{-14.f,22.f}) for(int I=0;I<24;++I) {
+                    const float A=I*PI/12,B=(I+1)*PI/12;
+                    MapLine(Center+18*FMath::Cos(A),Side*33+16*FMath::Sin(A),
+                        Center+18*FMath::Cos(B),Side*33+16*FMath::Sin(B),Color);
+                }
+            }
+            const float JX=.4*DirtGround::LipX,JY=.35*DirtGround::JumpY;
+            MapLine(JX-10,JY,JX,JY,Fire,2.6f);
+            for(int Side:{-1,1})MapLine(JX-4,JY+Side*3,JX,JY,Fire,2.6f);
+            for(const auto& Pool:DirtGround::Pools) {
+                box(CX+.4*Pool.X-4,CY+.35*Pool.Y-2.5,8,5,C->OnSnow()?Ink:FLinearColor(.12f,.83f,1.f));
+            }
+            for(int I=0;I<24;++I) {
+                const float A=I*PI/12,B=(I+1)*PI/12;
+                MapLine(66+15*FMath::Cos(A),32+13*FMath::Sin(A),66+15*FMath::Cos(B),32+13*FMath::Sin(B),FLinearColor(1,.85,.12),2.6f);
+            }
+            const FVector Local=C->GetActorLocation()-C->DirtSite->GetActorLocation();
+            const FVector Forward=C->GetActorForwardVector();
+            const float U=Local.X*.004,V=Local.Y*.0035;
+            box(CX+U-3,CY+V-3,6,6,Ink);
+            MapLine(U,V,U+Forward.X*11,V+Forward.Y*11,Ink,2.5f);
+            const FString AirTime=C->FlightTime>.1f ? FString::Printf(TEXT("Air time     %.2f s"),C->FlightTime) :
+                C->LastFlight>0 ? FString::Printf(TEXT("Best air     %.2f s"),C->LastFlight) : FString(TEXT("R   Reset       Ins   Setups"));
+            text(AirTime,CX-92,Upper+174,Muted,.86f);
+            box(CX-116,Upper+202,232,31,Slate);
+            button(TEXT("MenuJump"),TEXT("JUMP  /  5"),CX-116,Upper+202,104,31,true,.78f);
+            text(TEXT("BANK  15 deg"),CX+10,Upper+209,FLinearColor(1,.85,.12),.79f);
+        } else {
+        const auto* Route=C->CircuitRoute();
+        const float Length=Route->GetSplineLength();
+        auto MapPoint=[&](float Fraction){
+            const FVector P=Route->GetLocationAtDistanceAlongSpline(Length*Fraction,ESplineCoordinateSpace::Local);
+            return FVector2D(X+51+P.X*.005f,Top+14+P.Y*.005f);
+        };
+        FVector2D A=MapPoint(0);
+        for(int I=1;I<=128;++I){
+            const float U=I/128.f;
+            const FVector2D B=MapPoint(U);
+            DrawLine(A.X*Scale,(A.Y+MenuBarHeight)*Scale,B.X*Scale,(B.Y+MenuBarHeight)*Scale,
+                U>.34f && U<=.60f ? Amber : Muted,2.5f*Scale);
+            A=B;
+        }
+        const FVector2D Here=MapPoint(C->TrackProgress);
+        box(A.X-1,A.Y-5,2,10,Ink);
+        box(Here.X-4,Here.Y-4,8,8,Mint);
+        int Dirt=0,Gravel=0;
+        for(int I=0;I<Movement->Wheels.Num();++I){
+            const auto& W=Movement->GetWheelState(I);
+            if(!W.bInContact || !W.PhysMaterial.IsValid())continue;
+            if(W.PhysMaterial->GetFName()==TEXT("PM_OffRoad"))++Dirt;
+            if(W.PhysMaterial->GetFName()==TEXT("PM_LooseGravel"))++Gravel;
+        }
+        text(Dirt ? (Gravel?TEXT("MIXED"):TEXT("DIRT")) : (Gravel?TEXT("GRAVEL"):TEXT("AIR")),
+            X+190,Top+30,Dirt?Amber:Ink,.93f);
+        text(FString::Printf(TEXT("%.0f m"),Length*C->TrackProgress*.01),X+190,Top+60,Mint,.83f);
+        text(TEXT("F3  REJOIN"),X+190,Top+93,Muted,.71f);
+        box(X,Upper,274,64,Slate);
+        box(X,Upper,4,64,Fire);
+        text(TEXT("MINI RALLY"),X+17,Upper+10,Ink,1.13f);
+        text(FString::Printf(TEXT("%s   /   LAP %02d"),C->IsAIDriving()?TEXT("AI"):CarTires::Name(C->TireType),C->CompletedLaps+1),X+18,Upper+38,Muted,.79f);
+        text(FString::Printf(TEXT("%d:%05.2f"),int(C->CurrentLapTime)/60,FMath::Fmod(C->CurrentLapTime,60.f)),X+153,Upper+17,Ink,1.32f);
+        box(X,Upper+61,274*C->TrackProgress,3,Amber);
+        if(C->CompletedLaps) {
+            box(X,Upper+65,274,28,Slate);
+            text(FString::Printf(TEXT("LAST  %.2f s      BEST  %.2f s"),C->LastLapTime,C->BestLapTime),X+17,Upper+71,Ink,.82f);
+        }
+        const auto& G=C->Ghost;
+        button(TEXT("LapGhost"),G.Enabled?TEXT("GHOST ON   /   F4"):TEXT("GHOST OFF   /   F4"),Width-184,Upper,156,30,G.Enabled,.74f);
+        if (G.Enabled) {
+            box(Width-284,Upper+33,256,36,Slate);
+            text(G.HasDelta ? FString::Printf(TEXT("%+.2f s    BEST   %.2f s"),G.Delta,G.Best.Duration()) :
+                G.Armed ? TEXT("Recording clean lap") : G.InvalidReason.IsEmpty()?TEXT("Cross the timing line"):G.InvalidReason,
+                Width-273,Upper+42,G.HasDelta && G.Delta<0 ? Mint : Ink,.83f);
+        }
+        // Stay with the first bend, even if a tighter bend follows it.
+        auto Heading=[&](float M){
+            return Route->GetDirectionAtDistanceAlongSpline(FMath::Fmod(Length*C->TrackProgress+M*100,Length),
+                ESplineCoordinateSpace::Local).Rotation().Yaw;
+        };
+        float Turn=0,At=0;
+        for(int M=14; M<=84; M+=5){
+            const float Angle=FMath::FindDeltaAngleDegrees(Heading(M-14),Heading(M+14));
+            if (Turn*Angle<0 || (Turn!=0 && FMath::Abs(Angle)<15)) break;
+            if (FMath::Abs(Angle)>19 && FMath::Abs(Angle)>FMath::Abs(Turn)+2) { Turn=Angle; At=M; }
+        }
+        if (FMath::Abs(Turn)>19 && Movement->GetForwardSpeed()>100) {
+            const float Center=Width*.5f;
+            box(Center-93,Upper,186,48,Slate);
+            const float Sign=Turn>0?1.f:-1.f;
+            const auto Color=FMath::Abs(Turn)>42 ? Fire : Amber;
+            for (float Side : {-1.f,1.f})
+                DrawLine((Center-66-6*Sign)*Scale,(Upper+24+Side*11+MenuBarHeight)*Scale,
+                    (Center-66+6*Sign)*Scale,(Upper+24+MenuBarHeight)*Scale,Color,5*Scale);
+            text(FString::Printf(TEXT("%s    %.0f m"),Turn>0?TEXT("RIGHT"):TEXT("LEFT"),At+1),Center-42,Upper+13,Ink,1.03f);
+        }
+        }
+        const int32 Gear=Movement->GetCurrentGear();
+        const float Rev=FMath::Clamp(Movement->GetEngineRotationSpeed()/Movement->EngineSetup.MaxRPM,0.f,1.f);
+        box(Dash,Top+23,256,105,Slate);
+        box(Dash+12,Top+36,56,57,Rev>.93f ? Fire : FLinearColor(.09f,.14f,.18f));
+        text(Gear<0?TEXT("R"):Gear==0?TEXT("N"):FString::FromInt(Gear),Dash+28,Top+38,Ink,2.4f);
+        text(FString::Printf(TEXT("%03.0f"),Speed),Dash+81,Top+30,Ink,3.1f);
+        text(TEXT("KM/H"),Dash+195,Top+61,Muted,.87f);
+        for (int I=0;I<20;++I)
+            box(Dash+12+11.7f*I,Top+106,10,8,I<Rev*20 ? (I>=17 ? Fire : Ink) : FLinearColor(.12f,.16f,.18f));
+        if(Movement->GetHandbrakeInput()){
+            box(Dash,Top-14,256,34,Fire);
+            const bool Locked=Speed>8 && Movement->Wheels.Num()==4 &&
+                FMath::Abs(Movement->Wheels[2]->GetWheelAngularVelocity())<.5f &&
+                FMath::Abs(Movement->Wheels[3]->GetWheelAngularVelocity())<.5f;
+            text(Locked?TEXT("REAR LOCK"):TEXT("HANDBRAKE"),Dash+76,Top-7,Ink,1.f);
+        } else if(Speed<3 && !C->IsAIDriving()) {
+            box(Dash,Top-14,256,34,Slate);
+            text(TEXT("SPACE  /  A     HANDBRAKE"),Dash+19,Top-6,Amber,.88f);
+        }
+        if (C->bWheelTelemetryOpen) DrawWheelTelemetry(C,Scale,X,MenuBarHeight+Upper+100,388);
+        return;
+    }
     box(22,22,322,102,Panel);box(22,22,4,102,Mint);
     text(TEXT("VEHICLE LAB  /  TEST FACILITY"),40,37,Mint,.9);
     text(C->IsSkidpadExperimentActive()?(C->SkidpadDirection()>0?TEXT("SKIDPAD / RIGHT TURN"):TEXT("SKIDPAD / LEFT TURN")):C->IsBumpExperimentActive()?(C->IsSmoothBumpExperiment()?TEXT("SMOOTH ROAD EXPERIMENT"):TEXT("SHARP BUMP EXPERIMENT")):C->bBenchRunning?TEXT("STANDARD EXPERIMENT"):C->CircuitDriver==ECarCircuitDriver::Limit?TEXT("LIMIT AI"):C->IsAIDriving()?TEXT("AI TEST DRIVER"):TEXT("HUMAN DRIVER"),40,67,Ink,1.25);
-    text(C->bOnCircuit?TEXT("CLOSED CIRCUIT  /  1.0 km"):TEXT("DYNAMICS PAD"),40,101,Muted,.8);
+    text(C->bOnCircuit ? (C->UsesRaceCar() ? TEXT("CIRCUIT  /  1.0 km  /  670 HP") : TEXT("CIRCUIT  /  1.0 km  /  LAB")) : TEXT("DYNAMICS PAD"),40,101,Muted,.8);
     const float Speed=FMath::Abs(C->Movement()->GetForwardSpeed())*.036f;
     box(22,139,322,151,Panel);text(FString::Printf(TEXT("%03.0f"),Speed),40,149,Ink,3.f);
     text(TEXT("km/h"),203,180,Muted,1.f);

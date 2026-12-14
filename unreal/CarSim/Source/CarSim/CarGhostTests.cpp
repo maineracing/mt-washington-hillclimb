@@ -63,7 +63,11 @@ void ACarLabGameMode::TickGhostTest(ACarPawn* C)
             && !WrongCourse.LoadBest(G.Directory,G.Course+1,uint8(C->CircuitDriver),Length);
         IFileManager::Get().Delete(*Bad);
         if(!Good){Finish(false,TEXT("Reference validation failed"));return;}
-        C->EngineTorqueNm=170;C->DriveTrack();C->SelectCircuitDriver(ECarCircuitDriver::Limit);
+        // The 670 hp car ignores Lab engine torque. Use a slower tire setup
+        // within the same profile to exercise a positive time delta.
+        if(C->UsesRaceCar())C->TireGrip=.6f;
+        else C->EngineTorqueNm=170;
+        C->DriveTrack();C->SelectCircuitDriver(ECarCircuitDriver::Limit);
         WorkflowStage=3;return;
     }
     if(WorkflowStage==3){

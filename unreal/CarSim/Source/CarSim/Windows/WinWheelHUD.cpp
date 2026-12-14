@@ -6,7 +6,8 @@
 bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
 {
     if (!Panel) return false;
-    if (!Car.bSetupOpen || Car.bHistoryOpen || Car.bControllerMenuOpen) return false;
+    if (Car.QuickPage==ACarPawn::EQuickPage::Closed &&
+        (!Car.bSetupOpen || Car.bHistoryOpen || Car.bControllerMenuOpen)) return false;
     const float S=FMath::Min(Width/1280.f,Height/882.f);
     const float X=(Width-1280*S)*.5f, Y=(Height-882*S)*.5f;
     const FLinearColor Ink(.90f,.96f,.98f), Muted(.48f,.62f,.69f), Mint(.20f,.93f,.70f);
@@ -112,9 +113,10 @@ bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
     Adjust(TEXT("Lock"),TEXT("Steering range"),Draft.LockPercent,0,1);
     Adjust(TEXT("Pressure"),TEXT("Full brake"),Draft.BrakePercent,1,1);
     Text(TEXT("WHEEL BUTTONS    /    SELECT A BINDING, THEN PRESS"),658,478,.8f,Mint);
-    const TCHAR* Labels[]={TEXT("Shift up"),TEXT("Shift down"),TEXT("Reverse"),TEXT("Camera"),TEXT("Restart"),TEXT("Rejoin")};
+    const TCHAR* Labels[]={TEXT("Shift up"),TEXT("Shift down"),TEXT("Reverse"),TEXT("Camera"),TEXT("Restart"),TEXT("Rejoin"),TEXT("Handbrake")};
+    static_assert(UE_ARRAY_COUNT(Labels)==FWheelProfile::Count);
     for (int32 I=0; I<FWheelProfile::Count; ++I) {
-        const float L=658+I%2*286, T=510+I/2*48;
+        const float L=658+I%2*286, T=506+I/2*44;
         Text(Labels[I],L,T+8,.83f,Ink);
         const FString Label=Listening==I ? TEXT("PRESS...") : Draft.Buttons[I]<0 ? FString(TEXT("BIND")) :
             FString::Printf(TEXT("BUTTON %d"),Draft.Buttons[I]+1);

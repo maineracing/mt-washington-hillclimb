@@ -100,11 +100,12 @@ namespace
             !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json),Data) || !Data) return false;
         Data->RemoveField(TEXT("weightPercent"));
         Data->RemoveField(TEXT("roadPercent"));
+        Data->RemoveField(TEXT("button6"));
         FWheelProfile Previous;
         Json.Reset();
         if (!FJsonSerializer::Serialize(Data.ToSharedRef(),TJsonWriterFactory<>::Create(&Json)) ||
             !FFileHelper::SaveStringToFile(Json,*Path) || !Previous.Load(Path,false) ||
-            Previous.ForcePercent!=65 || Previous.Feel.Weight!=100 || Previous.Feel.Road!=60) return false;
+            Previous.Buttons[FWheelProfile::Handbrake]!=-1 || Previous.ForcePercent!=65 || Previous.Feel.Weight!=100 || Previous.Feel.Road!=60) return false;
         Data->RemoveField(TEXT("forcePercent"));
         Data->RemoveField(TEXT("invertForce"));
         Json.Reset();
@@ -171,6 +172,10 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
         R.Buttons[7]=true;
         Send(false);
         R.Buttons[7]=false;
+        Click(Car,TEXT("Bind6"));
+        R.Buttons[8]=true;
+        Send(false);
+        R.Buttons[8]=false;
         Click(Car,TEXT("LockMinus"));
         if (Draft.ForcePercent || !CheckTorque()) return Fail(TEXT("Force model"));
         if (!CheckRoadFeel()) return Fail(TEXT("Road feel or individual wheel response"));
@@ -211,6 +216,17 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
         R.Wheel[3]=.99f;
         Send();
         if (Car.Steering!=0 || Car.Throttle!=0 || !Driving) return Fail(TEXT("Deadzone"));
+        R.Buttons[8]=true;
+        Send();
+        Send();
+        if (!Car.Movement()->GetHandbrakeInput()) return Fail(TEXT("Handbrake hold"));
+        Send(true,false);
+        if (Car.Movement()->GetHandbrakeInput()) return Fail(TEXT("Handbrake disconnect"));
+        Send();
+        if (Car.Movement()->GetHandbrakeInput()) return Fail(TEXT("Handbrake reconnect"));
+        R.Buttons[8]=false;
+        Send();
+        Report.SetBoolField(TEXT("handbrake_binding_and_disconnect"),true);
         R.Wheel[0]=0;
         R.Wheel[2]=.18f;
         Send();

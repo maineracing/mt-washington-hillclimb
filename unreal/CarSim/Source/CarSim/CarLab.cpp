@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarCone.h"
 #if PLATFORM_WINDOWS
 #include "Windows/WinWheel.h"
 #endif
@@ -10,6 +11,7 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SplineComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Components/InputComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -44,7 +46,7 @@ static void WheelDefaults(UChaosVehicleWheel* W,bool Front) {
     W->bAffectedByEngine=true; W->bAffectedByBrake=true;
     W->bAffectedBySteering=Front; W->MaxSteerAngle=Front?30:0;
     W->bAffectedByHandbrake=!Front;
-    W->MaxBrakeTorque=Front?1500:1000; W->MaxHandBrakeTorque=2500;
+    W->MaxBrakeTorque=Front?1500:1000; W->MaxHandBrakeTorque=Front?0.f:4200.f;
     // UE 5.8 converts this wheel property by 100 before multiplying by
     // compression in cm. A 50,000 N/m physical wheel rate therefore uses 500
     // here; see UChaosVehicleWheel::FillSuspensionSetup in the installed engine.
@@ -89,7 +91,7 @@ void UCarAnimInstance::NativeInitializeAnimation(){
     }
 }
 
-static void ConfigurePowertrain(UChaosWheeledVehicleMovementComponent* M, bool Race, bool Hill, float LabTorque)
+static void ConfigurePowertrain(UChaosWheeledVehicleMovementComponent* M, bool Race, bool Road, float LabTorque)
 {
     auto& Engine = M->EngineSetup;
     auto& Box = M->TransmissionSetup;
@@ -99,9 +101,9 @@ static void ConfigurePowertrain(UChaosWheeledVehicleMovementComponent* M, bool R
     Engine.MaxRPM = Race ? Midnight2026::Redline : 6500.f;
     Engine.EngineIdleRPM = Race ? 1500 : 900;
     Engine.EngineBrakeEffect = Race ? .022f : .05f;
-    Box.FinalRatio = Hill ? Midnight2026::FinalDrive : 3.9f;
+    Box.FinalRatio = Road ? Midnight2026::FinalDrive : 3.9f;
     Box.ChangeUpRPM = Race ? 8050 : 5800;
-    Box.ChangeDownRPM = Race ? 5150 : Hill ? 3000 : 1800;
+    Box.ChangeDownRPM = Race ? 5150 : Road ? 3000 : 1800;
     Box.GearChangeTime = Race ? .06f : .15f;
     if (Race) {
         // Chaos resamples at 475 rpm. These are Nm; the engine normalizes
@@ -227,18 +229,25 @@ void ACarPawn::BeginPlay(){
     bRaceHill = !FParse::Param(FCommandLine::Get(),TEXT("CarHillLab"));
     FString Test; bTestMode=FParse::Value(FCommandLine::Get(),TEXT("CarTest="),Test);
 #if PLATFORM_WINDOWS
-    if (!bTestMode || Test==TEXT("wheel_input") || Test==TEXT("preview"))
+    if (!bTestMode || Test==TEXT("wheel_input") || Test==TEXT("preview") || Test==TEXT("menu"))
         WinWheel = MakeShared<FWinWheel>(bTestMode);
 #endif
+    FString SetupFile;
+    const bool ExplicitSetup=FParse::Value(FCommandLine::Get(),TEXT("CarSetupFile="),SetupFile);
+    if(!bTestMode && !ExplicitSetup && !FParse::Param(FCommandLine::Get(),TEXT("CarHillLab")) &&
+       !FParse::Param(FCommandLine::Get(),TEXT("CarNoStartupSetup")))
+        LoadStartupSetup();
     FParse::Value(FCommandLine::Get(),TEXT("CarMass="),VehicleMassKg);
     FParse::Value(FCommandLine::Get(),TEXT("CarFrontWeight="),FrontWeightFraction);
-    FString SetupFile;
-    if(FParse::Value(FCommandLine::Get(),TEXT("CarSetupFile="),SetupFile)&&!LoadSetupFile(SetupFile)){
+    if(ExplicitSetup && !LoadSetupFile(SetupFile)){
         UE_LOG(LogTemp,Error,TEXT("Rejected startup setup file: %s"),*SetupFile);
         FPlatformMisc::RequestExitWithStatus(false,2);return;
     }
     AudioPreferencesPath=FPaths::ProjectSavedDir()/(bTestMode ? TEXT("Tests/audio_settings.json") : TEXT("Garage/audio.json"));
     LoadAudioPreferences();
+    int32 BrakeLevel=1;
+    if (!bTestMode && GConfig->GetInt(TEXT("VehicleLab.Rally"),TEXT("Handbrake"),BrakeLevel,GGameUserSettingsIni))
+        CastChecked<UCarMovement>(Movement())->SetRallyBrakeLevel(BrakeLevel);
     if (!bTestMode)
         GConfig->GetBool(TEXT("VehicleLab.HillClimb"),TEXT("Sequential"),bHillSequential,GGameUserSettingsIni);
     GConfig->GetBool(TEXT("VehicleLab.Circuit"),TEXT("ShowBestLapGhost"),Ghost.Enabled,GGameUserSettingsIni);
@@ -249,6 +258,7 @@ void ACarPawn::BeginPlay(){
         DrivingAudio->RegisterComponent();
         DrivingAudio->StartVehicleAudio(*Movement());
     }
+    UCarCone::PrepareFacility(GetWorld());
     if (FApp::CanEverRender() && !FCarHillFilm::Enabled()) {
         TireEffects=NewObject<UCarTireEffects>(this,TEXT("TireEffects"));
         TireEffects->RegisterComponent();
@@ -266,11 +276,11 @@ void ACarPawn::BeginPlay(){
     bTourRequested = FParse::Param(FCommandLine::Get(),TEXT("CarTour"));
 }
 void ACarPawn::PossessedBy(AController* NewController){Super::PossessedBy(NewController);if(bSetupOpen)OpenGarage();}
-static void ConfigureLateralSlip(UChaosVehicleWheel* Wheel, float PeakForceN, bool Hill)
+static void ConfigureLateralSlip(UChaosVehicleWheel* Wheel, float PeakForceN, bool Road)
 {
     auto* Curve = Wheel->LateralSlipGraph.GetRichCurve();
     Curve->Reset();
-    if (!Hill) return;
+    if (!Road) return;
 
     // The curve describes force demand. Chaos still limits the combined drive,
     // brake and lateral forces using the instantaneous load and road friction.
@@ -295,6 +305,8 @@ static void WaitForVehiclePhysics(UWorld* World)
 }
 
 void ACarPawn::ApplySetup(){
+    if(RallyRoute)RallyRoute->GetOwner()->SetActorHiddenInGame(!OnRally());
+    if(DirtSite)DirtSite->SetActorHiddenInGame(!bDirtPad);
     ResetGhostAttempt(false);
     VehicleMassKg=FMath::Clamp(VehicleMassKg,500.f,2500.f);
     FrontWeightFraction=FMath::Clamp(FrontWeightFraction,.3f,.7f);
@@ -303,27 +315,41 @@ void ACarPawn::ApplySetup(){
     WaitForVehiclePhysics(GetWorld());
     M->DestroyPhysicsState();M->Mass=VehicleMassKg;M->bEnableCenterOfMassOverride=true;
     // Chaos uses FrontRearSplit as the rear axle's share of AWD torque.
-    const bool Race = IsRaceHill();
+    const bool Race = UsesRaceCar();
+    // Both race venues share the road setup. Hill Lab also uses road tires
+    // and controls, while Circuit Lab retains the original pad calibration.
+    const bool Road = Race || HillCourse;
     auto* Vehicle=CastChecked<UCarMovement>(M);
     Vehicle->bMidnight2026 = Race;
+    const auto* Defaults = GetDefault<UChaosWheeledVehicleMovementComponent>();
+    Vehicle->bRally = OnLooseCourse();
+    Vehicle->bWinter = OnSnow();
+    Vehicle->DirtBalance = DirtBalance;
+    M->HandbrakeInputRate=Defaults->HandbrakeInputRate;
+    if (OnLooseCourse()) {
+        M->HandbrakeInputRate.RiseRate=12.f;
+        M->HandbrakeInputRate.FallRate=16.f;
+    }
     Vehicle->DriverAids = DriverAids;
+    Vehicle->TireType = TireType;
     Vehicle->Handling=bTestMode ? Midnight2026::FHandling::ForTest() : Midnight2026::FHandling{};
-    ConfigurePowertrain(M,Race,HillCourse != nullptr,EngineTorqueNm);
+    ConfigurePowertrain(M,Race,Road,EngineTorqueNm);
     if (Race && Vehicle->Handling.RoadShifts)
         M->TransmissionSetup.ChangeDownRPM=Vehicle->Handling.FirstDownRPM;
     M->DifferentialSetup.FrontRearSplit = Race ? .55f : HillCourse ? .65f : .5f;
-    const auto* Defaults = GetDefault<UChaosWheeledVehicleMovementComponent>();
-    M->SteeringInputRate.RiseRate = HillCourse ? 7.f : Defaults->SteeringInputRate.RiseRate;
-    M->SteeringInputRate.FallRate = HillCourse ? 10.f : Defaults->SteeringInputRate.FallRate;
-    M->BrakeInputRate.RiseRate = HillCourse ? 11.f : Defaults->BrakeInputRate.RiseRate;
+    if (OnLooseCourse() && DirtBalance!=EDirtBalance::Stable)
+        M->DifferentialSetup.FrontRearSplit = DirtBalance==EDirtBalance::Loose ? .72f : .65f;
+    M->SteeringInputRate.RiseRate = Road ? 7.f : Defaults->SteeringInputRate.RiseRate;
+    M->SteeringInputRate.FallRate = Road ? 10.f : Defaults->SteeringInputRate.FallRate;
+    M->BrakeInputRate.RiseRate = Road ? 11.f : Defaults->BrakeInputRate.RiseRate;
     // Chaos squares the engine request after the pedal ramp. Open the middle
-    // of the hill pedal so the driver can meter rear slip on corner exit.
+    // of the road pedal so the driver can meter rear slip on corner exit.
     auto& Pedal = M->ThrottleInputRate;
-    Pedal.RiseRate = HillCourse ? 7.f : Defaults->ThrottleInputRate.RiseRate;
-    Pedal.InputCurveFunction = HillCourse ? EInputFunctionType::CustomCurve : EInputFunctionType::LinearFunction;
+    Pedal.RiseRate = Road ? 7.f : Defaults->ThrottleInputRate.RiseRate;
+    Pedal.InputCurveFunction = Road ? EInputFunctionType::CustomCurve : EInputFunctionType::LinearFunction;
     auto* PedalCurve = Pedal.UserCurve.GetRichCurve();
     PedalCurve->Reset();
-    if (HillCourse) {
+    if (Road) {
         PedalCurve->AddKey(0.f, 0.f);
         PedalCurve->AddKey(.25f, .27f);
         if (Race && Vehicle->Handling.Response)
@@ -341,23 +367,31 @@ void ACarPawn::ApplySetup(){
     const bool Compliant=Race && Vehicle->Handling.Compliant;
     if (Compliant) R->SpringRate*=Vehicle->Handling.RearRateScale;
     F->MaxBrakeTorque=FrontBrakeTorqueNm;
-    R->MaxBrakeTorque=RearBrakeTorqueNm * (HillCourse ? .80f : 1.f);
+    R->MaxBrakeTorque=RearBrakeTorqueNm * (Road ? .80f : 1.f);
+    if (FrontBiasPct>0) {
+        // Split the same service brake capacity before ABS. The separate
+        // rear handbrake circuit never participates in this adjustment.
+        const float Total=F->MaxBrakeTorque+R->MaxBrakeTorque;
+        F->MaxBrakeTorque=Total*FrontBiasPct*.01f;
+        R->MaxBrakeTorque=Total-F->MaxBrakeTorque;
+        Vehicle->Handling.Proportion=0;
+    }
     F->SuspensionMaxRaise=R->SuspensionMaxRaise=SuspensionMaxRaiseCm;
     F->SuspensionMaxDrop=R->SuspensionMaxDrop=SuspensionMaxDropCm+
         (Compliant ? Vehicle->Handling.TenderCm : 0.f);
     F->FrictionForceMultiplier = TireGrip * (Race ? 1.68f : HillCourse ? 1.46f : 1.f);
     // Preserve surface friction and leave extra rear lateral reserve on lift.
     R->FrictionForceMultiplier = TireGrip * (Race ? 1.84f : HillCourse ? 1.615f : 1.f);
-    ConfigureLateralSlip(F, TireGrip * 10200.f, HillCourse != nullptr);
-    ConfigureLateralSlip(R, TireGrip * (Race ? 8600.f : 6100.f), HillCourse != nullptr);
+    ConfigureLateralSlip(F, TireGrip * 10200.f, Road);
+    ConfigureLateralSlip(R, TireGrip * (Race ? 8600.f : 6100.f), Road);
     F->bABSEnabled = R->bABSEnabled = DriverAids.ABS != ECarAssist::Off;
     const bool AutoTC = DriverAids.Traction == ECarAssist::Auto;
-    F->bTractionControlEnabled = AutoTC ? HillCourse != nullptr : DriverAids.Traction != ECarAssist::Off;
+    F->bTractionControlEnabled = AutoTC ? Road : DriverAids.Traction != ECarAssist::Off;
     R->bTractionControlEnabled = AutoTC ? Race : DriverAids.Traction != ECarAssist::Off;
     F->MaxSteerAngle=MaxSteeringDeg;
     M->CreatePhysicsState();
     // Sweep the moving chassis through solid obstacles at stage speeds.
-    GetMesh()->SetUseCCD(HillCourse != nullptr);
+    GetMesh()->SetUseCCD(Road);
     M->SetUseAutomaticGears(UseAuto);
     AxleScrub = FVector2f::ZeroVector;
     if (TireEffects) TireEffects->ResetEffects();
@@ -415,13 +449,16 @@ void ACarPawn::SteeringInput(float Value)
     if (bTestMode || IsAIDriving() || bSetupOpen || bBenchRunning) return;
     const float SpeedKmh = FMath::Abs(Movement()->GetForwardSpeed()) * .036f;
     const float Fast = FMath::Clamp((SpeedKmh - 30.f) / 55.f, 0.f, 1.f);
-    // Chaos squares the stick input. Give partial lock a little more response on the hill.
-    if (HillCourse) Value += .26f * Value * (1.f - FMath::Abs(Value));
+    // Chaos squares the stick input. Give partial lock more response on road tires.
+    const bool Road = HillCourse || UsesRaceCar();
+    if (Road) Value += .26f * Value * (1.f - FMath::Abs(Value));
     // Keep parking and hairpin lock. Ease large inputs on the faster sections.
-    const float FastTrim = HillCourse ? .16f : .18f;
+    const float FastTrim = Road ? .16f : .18f;
     SetControls(Throttle, Brake, Value * (1.f - FastTrim * Fast * FMath::Abs(Value)));
 }
 void ACarPawn::ResetCar(){
+    FlightTime=LastFlight=0;
+    bWasGrounded=false;
     if (HillCourse) HillCourse->RestoreEdgePosts();
     ResetAtStartTransform();
 }
@@ -435,6 +472,7 @@ void ACarPawn::ResetAtStartTransform(){
     LimitDriver={};TargetSpeedKmh=0;
     CancelBench();
     WaitForVehiclePhysics(GetWorld());
+    UCarCone::ResetCourse(GetWorld());
     SetControls(0,0,0);Movement()->ResetVehicleState();
     // ResetVehicleState rebuilds the Chaos transmission with its default mode.
     if (HillCourse) Movement()->SetUseAutomaticGears(!bHillSequential);
@@ -459,7 +497,7 @@ void ACarPawn::ReverseToggle()
     ApplyDrivingPedals();
 }
 void ACarPawn::HandbrakeOn(){if(!IsAIDriving()&&!bBenchRunning)Movement()->SetHandbrakeInput(true);}
-void ACarPawn::HandbrakeOff(){if(!IsAIDriving()&&!bBenchRunning)Movement()->SetHandbrakeInput(bSetupOpen||bControllerHandbrakeHeld);}
+void ACarPawn::HandbrakeOff(){if(!IsAIDriving()&&!bBenchRunning)Movement()->SetHandbrakeInput(bSetupOpen||bControllerHandbrakeHeld||bWheelHandbrakeHeld);}
 void ACarPawn::CameraToggle()
 {
     if (bSetupOpen) return;
@@ -479,7 +517,7 @@ void ACarPawn::ApplyCameraView()
     const bool Cockpit = !bSetupOpen && DriveView == ECarDriveView::Cockpit;
     const bool Attached = Hood || Cockpit;
     const bool Overhead = !bSetupOpen && DriveView == ECarDriveView::Overhead;
-    const bool MountainChase = HillCourse && DriveView == ECarDriveView::Chase;
+    const bool MountainChase = (HillCourse || OnLooseCourse()) && DriveView == ECarDriveView::Chase;
     const bool Chase = !bSetupOpen && DriveView == ECarDriveView::Chase;
     CameraBoom->bDoCollisionTest = MountainChase;
     CameraBoom->bEnableCameraLag = !bSetupOpen && !Attached;
@@ -495,6 +533,24 @@ void ACarPawn::ApplyCameraView()
     CameraBoom->SetRelativeRotation(bSetupOpen ? FRotator(-18,145,0) : FRotator(Cockpit ? CockpitPitch : Hood ? -4 : Overhead ? -80 : MountainChase ? -13 : -14,0,0));
     Camera->SetRelativeRotation(FRotator::ZeroRotator);
     Camera->FieldOfView = Cockpit ? CockpitFov : Hood ? 84.f : MountainChase ? 84.f : 70.f;
+    auto& Grade=Camera->PostProcessSettings;
+    Grade.bOverride_ColorContrast=Grade.bOverride_ColorSaturation=OnLooseCourse();
+    Grade.bOverride_ColorGain=Grade.bOverride_VignetteIntensity=OnLooseCourse();
+    Grade.bOverride_MotionBlurAmount=OnLooseCourse();
+    if (OnLooseCourse()) {
+        Grade.ColorContrast=FVector4(1.f,1.f,1.f,1.085f);
+        Grade.ColorSaturation=FVector4(1.f,1.f,1.f,.91f);
+        Grade.ColorGain=FVector4(1.055f,1.01f,.955f,1.f);
+        Grade.VignetteIntensity=.32f;
+        Grade.MotionBlurAmount=.18f;
+        if (Chase) {
+            CameraBoom->TargetArmLength=710.f;
+            CameraBoom->SetRelativeLocation(FVector(0,0,124));
+            CameraBoom->SetRelativeRotation(FRotator(-10,0,0));
+            CameraBoom->CameraRotationLagSpeed=10.f;
+            Camera->FieldOfView=78.f;
+        }
+    }
 }
 void ACarPawn::SetupPlayerInputComponent(UInputComponent* I){
     Super::SetupPlayerInputComponent(I);
@@ -503,6 +559,13 @@ void ACarPawn::SetupPlayerInputComponent(UInputComponent* I){
 #endif
     I->BindAxis("Throttle",this,&ACarPawn::ThrottleInput);I->BindAxis("Brake",this,&ACarPawn::BrakeInput);I->BindAxis("Steer",this,&ACarPawn::SteeringInput);
     I->BindKey(EKeys::F5,IE_Pressed,this,&ACarPawn::DriveHillClimb);
+    I->BindKey(EKeys::F1,IE_Pressed,this,&ACarPawn::DriveRally);
+    I->BindKey(EKeys::Three,IE_Pressed,this,&ACarPawn::DriveDirtPad);
+    I->BindKey(EKeys::Four,IE_Pressed,this,&ACarPawn::DriveWinterPad);
+    I->BindKey(EKeys::Five,IE_Pressed,this,&ACarPawn::JumpStart);
+    I->BindKey(EKeys::Insert,IE_Pressed,this,&ACarPawn::OpenSetups);
+    I->BindKey(EKeys::Escape,IE_Pressed,this,&ACarPawn::OpenTracks);
+    I->BindKey(EKeys::Slash,IE_Pressed,this,&ACarPawn::OpenControls);
     I->BindKey(EKeys::F3,IE_Pressed,this,&ACarPawn::RecoverHillClimb);
     I->BindAction("LapGhost",IE_Pressed,this,&ACarPawn::HillPracticeOrGhost);
     I->BindAxis("GearStick",this,&ACarPawn::GearStickInput);
@@ -568,6 +631,30 @@ void ACarPawn::Tick(float D){
     if (bTourRequested && GetController() && GetWorld()->GetTimeSeconds() > 1.f) { bTourRequested = false; StartTour(); }
     if (Tour.Active) UpdateTour(D);
     UpdateTrackDriver(D);
+    if (bDirtPad && DirtSite) {
+        auto* Vehicle=Movement();
+        bool Grounded=false;
+        for(int I=0;I<Vehicle->Wheels.Num();++I) Grounded|=Vehicle->GetWheelState(I).bInContact;
+        if(Grounded) {
+            // A short rebound must not replace the main jump on the HUD.
+            if(FlightTime>.1f)LastFlight=FMath::Max(LastFlight,FlightTime);
+            FlightTime=0;
+            bWasGrounded=true;
+        } else if(bWasGrounded)FlightTime+=D;
+        const FVector P=GetActorLocation()-DirtSite->GetActorLocation();
+        if (FMath::Abs(P.X)>24800 || FMath::Abs(P.Y)>19800 || P.Z < -200) ResetCar();
+    }
+    if (OnLooseCourse() && DriveView==ECarDriveView::Chase) {
+        // Bias the view toward travel during a slide so the driver can see
+        // the exit. Keep the horizon stable and ignore reverse and low speed.
+        const FVector V=GetActorTransform().InverseTransformVectorNoScale(GetVelocity());
+        const float Blend=FMath::SmoothStep(300.f,1050.f,float(V.X));
+        const float Yaw=Blend*FMath::Clamp(float(V.Rotation().Yaw)*.58f,-17.f,17.f);
+        const float Pitch=-10.f+Blend*FMath::Clamp(float(GetVelocity().Rotation().Pitch)*.55f,-4.f,4.f);
+        CameraBoom->SetRelativeRotation(FMath::RInterpTo(CameraBoom->GetRelativeRotation(),FRotator(Pitch,Yaw,0),D,7.f));
+        const float Pace=FMath::SmoothStep(500.f,3300.f,float(V.X));
+        Camera->FieldOfView=FMath::FInterpTo(Camera->FieldOfView,78.f+10.f*Pace,D,3.5f);
+    }
     const bool WasFinished=Hill.Finished;
     UpdateHillClimb(D);
     const bool CrossedFinish=Hill.Finished && !WasFinished;
@@ -575,7 +662,7 @@ void ACarPawn::Tick(float D){
     if(Study.Active())UpdateSetupStudy(D);
     if(!ReplayBody)PoseDriver(RoadWheelAngle());
     UpdateWheelHistory();
-    const bool Braking=!bSetupOpen && Brake>.025f;
+    const bool Braking=!bSetupOpen && (Brake>.025f || (OnLooseCourse() && M->GetHandbrakeInput()));
     if(Braking!=bBrakeLightsOn && BrakeLampSlot!=INDEX_NONE && RunningLampSlot!=INDEX_NONE){
         bBrakeLightsOn=Braking;
         Exterior->SetMaterial(BrakeLampSlot,Braking?Exterior->GetMaterial(RunningLampSlot):Exterior->GetStaticMesh()->GetMaterial(BrakeLampSlot));
@@ -602,8 +689,8 @@ void ACarPawn::Tick(float D){
         for(int i=0;i<4;++i)Telemetry.Appendf(TEXT(",%.3f"),M->GetSuspensionOffset(i));
         FCarCornerReading WheelSamples[4];
         for (int I=0; I<4; ++I) WheelSamples[I]=ReadCorner(I);
-        const float FrontSlip=IsRaceHill() ? FMath::Max(WheelSamples[0].SlipDeg,WheelSamples[1].SlipDeg) : LimitDriver.FrontSlipDeg;
-        const float RearSlip=IsRaceHill() ? FMath::Max(WheelSamples[2].SlipDeg,WheelSamples[3].SlipDeg) : LimitDriver.RearSlipDeg;
+        const float FrontSlip=UsesRaceCar() ? FMath::Max(WheelSamples[0].SlipDeg,WheelSamples[1].SlipDeg) : LimitDriver.FrontSlipDeg;
+        const float RearSlip=UsesRaceCar() ? FMath::Max(WheelSamples[2].SlipDeg,WheelSamples[3].SlipDeg) : LimitDriver.RearSlipDeg;
         Telemetry.Appendf(TEXT(",%d,%d,%d,%.2f,%.3f,%d,%.3f,%.3f,%.3f,%d"),SetupRevision,IsAIDriving()?1:0,CompletedLaps,TargetSpeedKmh,CrossTrackErrorM,CircuitDriver==ECarCircuitDriver::Limit,FrontSlip,RearSlip,LimitDriver.PaceScale,LimitDriver.IsBackingOff());
         for(int32 Wheel=0; Wheel<4; ++Wheel)
             Telemetry.Appendf(TEXT(",%.3f"),WheelSamples[Wheel].LoadN);
@@ -618,13 +705,13 @@ void ACarPawn::Tick(float D){
             HillOffsetM=FVector::CrossProduct(Along,Here-HillCourse->At(Hill.DistanceM)).Z*.01;
         }
         const auto& Handling=CastChecked<UCarMovement>(M)->Handling;
-        const float Q=IsRaceHill() ? Midnight2026::DynamicPressure(P.Z,M->GetForwardSpeed()*.01f) : 0.f;
+        const float Q=UsesRaceCar() ? Midnight2026::DynamicPressure(P.Z,M->GetForwardSpeed()*.01f) : 0.f;
         Telemetry.Appendf(TEXT(",%s,%.4f,%.3f,%d,%d,%d,%d,%d,%.1f,%.4f,%.4f,%.4f,%.1f,%.1f,%.3f,%d,%d,%d,%d,%.5f,%.8f"),
-            IsRaceHill() ? TEXT("midnight26") : HillCourse ? TEXT("hill_lab") : TEXT("facility"),
+            UsesRaceCar() ? TEXT("midnight26") : HillCourse ? TEXT("hill_lab") : TEXT("facility"),
             Hill.Started ? Hill.Time : -1.,Hill.DistanceM,Hill.PracticeGate,Hill.Recoveries,
             int32(Hill.OffRoad),int32(Hill.Finished),M->GetCurrentGear(),M->GetEngineRotationSpeed(),
             Velocity.X,Velocity.Y,Velocity.Z,Q*Handling.LiftArea,
-            IsRaceHill() ? Q*Handling.DragArea : 0.f,HillOffsetM,
+            UsesRaceCar() ? Q*Handling.DragArea : 0.f,HillOffsetM,
             int32(WheelSamples[0].InContact),int32(WheelSamples[1].InContact),
             int32(WheelSamples[2].InContact),int32(WheelSamples[3].InContact),GetMesh()->GetPhysicsLinearVelocity().Z*.01,VerticalCurvature);
         for (int I=0; I<4; ++I) Telemetry.Appendf(TEXT(",%.2f"),M->GetWheelState(I).BrakeTorque);
@@ -638,7 +725,7 @@ void ACarPawn::Tick(float D){
             Output ? Output->EngineTorque : 0.f,Output ? Output->TargetGear : 0);
         if(CrossedFinish || Telemetry.Len()>64000)FlushTelemetry();
     }
-    if(bShowForces&&!HillCourse&&!bTestMode&&!Tour.Active&&!SpringComparison.Active){
+    if(bShowForces&&!HillCourse&&!OnLooseCourse()&&!bTestMode&&!Tour.Active&&!SpringComparison.Active){
         DrawDebugSphere(GetWorld(),GetMesh()->GetCenterOfMass(),8,12,FColor(255,185,60),false,-1,0,1);
         for(int i=0;i<M->Wheels.Num();++i){const auto& S=M->GetWheelState(i);if(S.bInContact)DrawDebugDirectionalArrow(GetWorld(),S.ContactPoint,S.ContactPoint+FVector(0,0,S.SpringForce/5000),8,FColor(50,220,175),false,-1,0,1.5);}
     }
@@ -654,7 +741,7 @@ void ACarPawn::WriteSetupEvent(){
     if(TelemetryPath.IsEmpty())return;
     auto Event=MakeShared<FJsonObject>();Event->SetNumberField(TEXT("simulation_time_s"),GetWorld()?GetWorld()->GetTimeSeconds():0);
     Event->SetNumberField(TEXT("setup_revision"),SetupRevision);Event->SetObjectField(TEXT("setup"),SetupJson());
-    if (IsRaceHill()) {
+    if (UsesRaceCar()) {
         Event->SetStringField(TEXT("hill_profile"),TEXT("midnight26"));
         Event->SetNumberField(TEXT("peak_torque_nm"),Movement()->EngineSetup.MaxTorque);
         Event->SetNumberField(TEXT("redline_rpm"),Movement()->EngineSetup.MaxRPM);
@@ -703,6 +790,7 @@ void ACarPawn::WriteSetupEvent(){
 }
 void ACarPawn::FlushTelemetry(){if(!TelemetryPath.IsEmpty()&&!Telemetry.IsEmpty()){FFileHelper::SaveStringToFile(Telemetry,*TelemetryPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);Telemetry.Reset();}}
 void ACarPawn::EndPlay(const EEndPlayReason::Type R){
+    EndRenameSetup();
 #if PLATFORM_WINDOWS
     WinWheel.Reset();
 #endif

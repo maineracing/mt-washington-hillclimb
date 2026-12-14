@@ -48,6 +48,12 @@ void ACarLabGameMode::Tick(float D){
     if(TestName==TEXT("hill_climb")){TickHillClimbTest(C);return;}
     if(TestName==TEXT("hill_brake") || TestName==TEXT("hill_brake_half")){TickHillBrakeTest(C);return;}
     if(TestName==TEXT("driver_aids")){TickDriverAidsTest(C);return;}
+    if(TestName==TEXT("tire_types")){TickTireTypesTest(C);return;}
+    if(TestName==TEXT("circuit_handling")){TickCircuitHandlingTest(C);return;}
+    if(TestName==TEXT("rally")){TickRallyTest(C,D);return;}
+    if(TestName==TEXT("seasons")){TickSeasonTest(C);return;}
+    if(TestName==TEXT("dirt_pad") || TestName==TEXT("pad_features")){TickDirtPadTest(C);return;}
+    if(TestName==TEXT("rally_brake") || TestName==TEXT("rally_balance") || TestName==TEXT("rear_lock")){TickRallyBrakeTest(C);return;}
     if(TestName==TEXT("hill_response")){TickHillResponseTest(C);return;}
     if(TestName.StartsWith(TEXT("hill_turnaround_"))){TickHillTurnaroundTest(C);return;}
     if(TestName.StartsWith(TEXT("power_turn_"))){TickPowerTurnTest(C);return;}
@@ -568,6 +574,46 @@ void ACarLabGameMode::WriteLabTest(const FString& Name,TSharedRef<FJsonObject> D
     UE_LOG(LogTemp,Display,TEXT("CAR_TEST_RESULT %s"),*Text);
     FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);
 }
+void ACarLabGameMode::TickCircuitHandlingTest(ACarPawn* C)
+{
+    auto* M=C->Movement();
+    if (!WorkflowReference) {
+        WorkflowReference=MakeShared<FJsonObject>();
+        C->DriveTrack();
+        // Match a calibrated steering wheel. No AI line following or correction.
+        M->SteeringInputRate.InputCurveFunction=EInputFunctionType::LinearFunction;
+        WorkflowReference->SetNumberField(TEXT("peak_torque_nm"),M->EngineSetup.MaxTorque);
+    }
+    const float Speed=M->GetForwardSpeed()*.01f;
+    if (!WorkflowStage && Elapsed<20.f) {
+        const float Error=26.f-Speed;
+        C->SetControls(Elapsed>.75f ? .2f+.6f*Error : 0.f,-.25f*Error,0);
+        if (C->GetActorLocation().X<44500.f) return;
+        WorkflowReference->SetNumberField(TEXT("entry_speed_kmh"),Speed*3.6f);
+        StartYaw=C->GetActorRotation().Yaw;
+        WorkflowStage=1;
+        Elapsed=0.f;
+    }
+    // Brake into the first right, get back on power and unwind the wheel.
+    // A spinning car keeps rotating long after the driver has straightened up.
+    const float Lock=.21f*FMath::SmoothStep(0.f,.7f,Elapsed)*(1.f-FMath::SmoothStep(1.6f,2.4f,Elapsed));
+    C->SetControls(Elapsed>=1.f && Elapsed<2.4f ? 1.f : 0.f,Elapsed<.5f ? .65f : 0.f,Lock);
+    const float RearSlip=FMath::Max(C->ReadCorner(2).SlipDeg,C->ReadCorner(3).SlipDeg);
+    AIPeakSlipDeg=FMath::Max(AIPeakSlipDeg,RearSlip);
+    AITestMaxError=FMath::Max(AITestMaxError,C->CrossTrackErrorM);
+    TurnYaw=FMath::FindDeltaAngleDegrees(StartYaw,float(C->GetActorRotation().Yaw));
+    if (Elapsed<3.1f) return;
+    const float YawRate=FMath::Abs(C->GetMesh()->GetPhysicsAngularVelocityInDegrees().Z);
+    WorkflowReference->SetNumberField(TEXT("peak_rear_slip_deg"),AIPeakSlipDeg);
+    WorkflowReference->SetNumberField(TEXT("max_lateral_error_m"),AITestMaxError);
+    WorkflowReference->SetNumberField(TEXT("heading_change_deg"),TurnYaw);
+    WorkflowReference->SetNumberField(TEXT("exit_yaw_rate_deg_s"),YawRate);
+    WorkflowReference->SetNumberField(TEXT("exit_speed_kmh"),Speed*3.6f);
+    bWroteReport=true;
+    WriteLabTest(TestName,WorkflowReference.ToSharedRef(),C->bOnCircuit && WorkflowStage==1 &&
+        TurnYaw>20.f && TurnYaw<60.f && AITestMaxError<6.f && AIPeakSlipDeg<8.f && YawRate<5.f && Speed>14.f);
+}
+
 void ACarLabGameMode::FinishAITest(ACarPawn* C){
     bWroteReport=true;C->SelectCircuitDriver(ECarCircuitDriver::Human);C->SetControls(0,1,0);
     auto O=MakeShared<FJsonObject>();O->SetNumberField(TEXT("completed_laps"),C->CompletedLaps);
@@ -593,13 +639,23 @@ void ACarLabGameMode::FinishGarageTest(ACarPawn* C){
     const FString Dir=FPaths::ProjectSavedDir()/TEXT("Tests");IFileManager::Get().MakeDirectory(*Dir,true);
     FString Path=Dir/TEXT("garage_roundtrip.json");
     C->DriverAids={ECarAssist::Low,ECarAssist::Off};
+    C->TireType=ECarTire::Street;
+    C->DirtBalance=EDirtBalance::Loose;
+    C->FrontBiasPct=57;
+    C->bRaceHill=false;
     C->VehicleMassKg=1280;C->FrontWeightFraction=.62f;C->FrontSpringRate=65000;C->RearDampingRatio=.6f;
     bool Saved=C->SaveSetupFile(Path);
+    C->FrontBiasPct=0;
+    C->DirtBalance=EDirtBalance::Stable;
+    C->bRaceHill=true;
     C->DriverAids={};
+    C->TireType=ECarTire::Dirt;
     C->VehicleMassKg=900;C->FrontWeightFraction=.4f;C->FrontSpringRate=20000;C->RearDampingRatio=.2f;
     bool Loaded=C->LoadSetupFile(Path);
     bool Match=Loaded&&FMath::IsNearlyEqual(C->VehicleMassKg,1280.f)&&FMath::IsNearlyEqual(C->FrontWeightFraction,.62f)&&FMath::IsNearlyEqual(C->FrontSpringRate,65000.f)&&FMath::IsNearlyEqual(C->RearDampingRatio,.6f);
     Match&=C->DriverAids.Traction==ECarAssist::Low && C->DriverAids.ABS==ECarAssist::Off;
+    Match&=C->TireType==ECarTire::Street && C->FrontBiasPct==57;
+    Match&=C->DirtBalance==EDirtBalance::Loose && !C->bRaceHill;
     auto Invalid=C->SetupJson();Invalid->GetObjectField(TEXT("parameters"))->SetNumberField(TEXT("mass_kg"),99999);
     FString Text;auto Writer=TJsonWriterFactory<>::Create(&Text);FJsonSerializer::Serialize(Invalid,Writer);
     FString BadPath=Dir/TEXT("garage_invalid.json");FFileHelper::SaveStringToFile(Text,*BadPath);
@@ -609,14 +665,56 @@ void ACarLabGameMode::FinishGarageTest(ACarPawn* C){
     Setup->GetObjectField(TEXT("parameters"))->SetNumberField(TEXT("mass_kg"),900);
     Rejected&=!C->LoadSetupJson(Setup) && C->VehicleMassKg==1280 && C->DriverAids.ABS==ECarAssist::Off;
     Setup=C->SetupJson();
+    Setup->SetStringField(TEXT("tire_type"),TEXT("Unknown"));
+    Setup->GetObjectField(TEXT("parameters"))->SetNumberField(TEXT("mass_kg"),900);
+    Rejected&=!C->LoadSetupJson(Setup) && C->TireType==ECarTire::Street && C->VehicleMassKg==1280;
+    Setup=C->SetupJson();
+    Setup->SetStringField(TEXT("dirt_balance"),TEXT("Unknown"));
+    Setup->SetStringField(TEXT("car"),TEXT("670 HP"));
+    Rejected&=!C->LoadSetupJson(Setup) && C->DirtBalance==EDirtBalance::Loose && !C->bRaceHill;
+    Setup->RemoveField(TEXT("dirt_balance"));
+    Setup->RemoveField(TEXT("car"));
+    Setup->RemoveField(TEXT("tire_type"));
     Setup->RemoveField(TEXT("driver_aids"));
-    const bool Legacy=C->LoadSetupJson(Setup) && C->DriverAids.Traction==ECarAssist::Auto && C->DriverAids.ABS==ECarAssist::High;
+    Setup->GetObjectField(TEXT("parameters"))->SetNumberField(TEXT("brake_bias_front_pct"),101);
+    Rejected&=!C->LoadSetupJson(Setup) && C->FrontBiasPct==57;
+    Setup->GetObjectField(TEXT("parameters"))->RemoveField(TEXT("brake_bias_front_pct"));
+    const bool Legacy=C->LoadSetupJson(Setup) && C->DirtBalance==EDirtBalance::Sport && !C->bRaceHill && C->DriverAids.Traction==ECarAssist::Auto && C->DriverAids.ABS==ECarAssist::High && C->TireType==ECarTire::Racing;
+    const bool AutoBias=C->FrontBiasPct==0;
     C->ExportDesignRequest();
+    C->SetupSlot=1;
+    C->ApplyPreset(3);
+    C->VehicleMassKg=1200;
+    C->SaveSetup();
+    const bool FactoryName=C->SlotSummary[1]==TEXT("Snow & Ice / Stable");
+    C->VehicleMassKg=1300;
+    C->RenameSetup(TEXT("  Winter / Practice  "));
+    const bool Renamed=C->SlotSummary[1]==TEXT("Winter / Practice") && C->VehicleMassKg==1300;
+    C->ToggleStartupSetup();
+    C->RestoreBaseline();
+    C->SetupSlot=0;
+    C->StartupSlot=INDEX_NONE;
+    C->LoadStartupSetup();
+    const bool Startup=C->SetupSlot==1 && C->StartupSlot==1 && C->VehicleMassKg==1200 &&
+        C->SetupTitle==TEXT("Winter / Practice") && C->FrontBiasPct==58 && C->TireType==ECarTire::Dirt;
+    C->ToggleStartupSetup();
+    C->VehicleMassKg=1300;
+    C->LoadStartupSetup();
+    const bool Cleared=C->StartupSlot==INDEX_NONE && C->VehicleMassKg==1300;
+    const FString ProfilePath=Dir/TEXT("Setups/Garage.json");
+    const bool InvalidProfileWritten=FFileHelper::SaveStringToFile(TEXT("{\"schema_version\":1,\"startup_slot\":2.5}"),*ProfilePath);
+    C->LoadStartupSetup();
+    const bool InvalidProfileIgnored=InvalidProfileWritten && C->StartupSlot==INDEX_NONE && C->VehicleMassKg==1300;
     auto O=MakeShared<FJsonObject>();O->SetBoolField(TEXT("saved"),Saved);O->SetBoolField(TEXT("roundtrip_matched"),Match);
+    O->SetBoolField(TEXT("preset_name_saved"),FactoryName);
+    O->SetBoolField(TEXT("rename_preserves_tuning"),Renamed);
+    O->SetBoolField(TEXT("startup_loads_named_slot"),Startup);
+    O->SetBoolField(TEXT("startup_can_be_cleared"),Cleared);
+    O->SetBoolField(TEXT("invalid_startup_ignored"),InvalidProfileIgnored);
     O->SetBoolField(TEXT("invalid_file_rejected_without_changes"),Rejected);
     O->SetBoolField(TEXT("legacy_setup_loads_default_aids"),Legacy);
     O->SetStringField(TEXT("setup_test_file"),FPaths::ConvertRelativePathToFull(Path));
-    WriteLabTest(TestName,O,Saved&&Match&&Rejected&&Legacy);
+    WriteLabTest(TestName,O,Saved&&Match&&Rejected&&Legacy&&AutoBias&&FactoryName&&Renamed&&Startup&&Cleared&&InvalidProfileIgnored);
 }
 
 void ACarLabGameMode::FinishHistoryTest(ACarPawn* C){

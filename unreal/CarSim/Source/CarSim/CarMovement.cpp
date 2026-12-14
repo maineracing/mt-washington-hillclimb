@@ -1,15 +1,18 @@
 #include "CarMovement.h"
+#include "CarDirtGround.h"
 #include "Midnight2026.h"
 #include "HillDifferential.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Engine/World.h"
 
 float Midnight2026::SampleTread(UWorld& World, FHitResult& Center, const FVector& Start, const FVector& End,
-    const FVector& Offset, const FCollisionQueryParams& Query, const FCollisionResponseParams& Channels)
+    const FVector& Offset, const FCollisionQueryParams& Query, const FCollisionResponseParams& Channels,
+    ECarTire TireType)
 {
     const float Mu=Center.PhysMaterial.IsValid() ? Center.PhysMaterial->Friction : 0.f;
     if (Mu<=0.f) return 1.f;
-    float Scale=1.f;
+    const float CenterGrip=CarTires::Contact(TireType,Center.PhysMaterial->GetFName()).Grip;
+    float Scale=CenterGrip;
     FVector Normal=Center.Normal;
     for (float Side : {-1.f,1.f}) {
         FHitResult Edge;
@@ -17,7 +20,8 @@ float Midnight2026::SampleTread(UWorld& World, FHitResult& Center, const FVector
             ECC_WorldDynamic,Query,Channels) || !Edge.PhysMaterial.IsValid()) continue;
         // Reject vertical steps and faces that are not part of this patch.
         if (FMath::Abs(Edge.Distance-Center.Distance)>3.f || FVector::DotProduct(Edge.Normal,Center.Normal)<.98) continue;
-        Scale+=(Edge.PhysMaterial->Friction-Mu)/(3.f*Mu);
+        const float EdgeGrip=CarTires::Contact(TireType,Edge.PhysMaterial->GetFName()).Grip;
+        Scale+=(Edge.PhysMaterial->Friction*EdgeGrip-Mu*CenterGrip)/(3.f*Mu);
         Normal+=(Edge.Normal-Center.Normal)/3.;
     }
     Center.Normal=Normal.GetSafeNormal();
@@ -29,15 +33,22 @@ float Midnight2026::SampleTread(UWorld& World, FHitResult& Center, const FVector
 class FCarWheelSimulation final : public UChaosWheeledVehicleSimulation
 {
 public:
-    FCarWheelSimulation(bool Race, const Midnight2026::FHandling& Setup, FCarDriverAids Aids,
+    FCarWheelSimulation(bool Race, bool Rally, bool Winter, EDirtBalance Balance, const Midnight2026::FHandling& Setup, FCarDriverAids Aids, ECarTire Tires,
         const TSharedPtr<FCarPowerReading,ESPMode::ThreadSafe>& Reading)
-        : bRace(Race), Handling(Setup), TractionCut(Aids.TorqueCut(Race)), ABS(Aids.ABS), PowerReading(Reading) {}
+        : bRace(Race), bRally(Rally), bWinter(Winter), DirtBalance(Balance), Handling(Setup), TractionCut(Aids.TorqueCut(Race)), ABS(Aids.ABS), TireType(Tires), PowerReading(Reading) {}
 
 private:
     const bool bRace;
+    const bool bRally;
+    const bool bWinter;
+    const EDirtBalance DirtBalance;
+    float RearDisconnect=0.f;
+    float LockedTread[2]={};
+    bool Recovering[2]={};
     const Midnight2026::FHandling Handling;
     const float TractionCut;
     const ECarAssist ABS;
+    const ECarTire TireType;
     float ABSHold[4]={};
     bool ServiceBrake=false;
     bool Handbrake=false;
@@ -57,7 +68,12 @@ private:
         Pedal = Inputs.ThrottleInput;
         StepSeconds=Dt;
         ServiceBrake=Inputs.BrakeInput>0.f && !Inputs.ParkingEnabled;
-        Handbrake=Inputs.HandbrakeInput>0.f;
+        Handbrake=Inputs.HandbrakeInput>0.f && !Inputs.ParkingEnabled;
+        if (Handbrake || RearDisconnect>0.f) {
+            // Open the rear drive as the lever comes up. Feed torque back in
+            // progressively so the driven wheels can match road speed on release.
+            RearDisconnect=Handbrake ? 1.f : FMath::Max(0.f,RearDisconnect-5.f*Dt);
+        }
         if (bRace) CouplingAlpha=1.f-FMath::Exp(-Dt/Handling.CouplingSeconds);
     }
 
@@ -79,6 +95,7 @@ private:
     }
 
     float SurfaceScale[4]={1.f,1.f,1.f,1.f};
+    float TireResponse[4]={1.f,1.f,1.f,1.f};
 
     // Integrate three strips across the tread. The middle ray alone sets
     // suspension travel and contact, so a curb cannot bridge a missing hit.
@@ -86,23 +103,67 @@ private:
         FCollisionResponseContainer& Response, TArray<FWheelTraceParams>& Params) override
     {
         UChaosWheeledVehicleSimulation::PerformSuspensionTraces(Traces,Query,Response,Params);
-        if (!bRace || !Handling.Footprint || Traces.Num()!=4) return;
+        if (Traces.Num()!=4) return;
         FCollisionResponseParams Channels;
         Channels.CollisionResponse=Response;
         auto SideQuery=Query;
         for (int32 I=0; I<4; ++I) {
-            SurfaceScale[I]=1.f;
             auto& Hit=WheelState.TraceResult[I];
-            if (!Hit.bBlockingHit || !Hit.PhysMaterial.IsValid() || Params[I].SweepShape!=ESweepShape::Raycast) continue;
+            const auto Contact=CarTires::Contact(TireType,Hit.PhysMaterial.IsValid() ? Hit.PhysMaterial->GetFName() : NAME_None);
+            SurfaceScale[I]=Contact.Grip;
+            TireResponse[I]=Contact.Response;
+            if (!Hit.bBlockingHit || !Hit.PhysMaterial.IsValid()) continue;
             auto& Wheel=PVehicle->Wheels[I];
             const float Mu=Hit.PhysMaterial->Friction;
             if (Mu<=0.f) continue;
             // Use the same current material in torque limiting and tire simulation.
             Wheel.SetSurfaceFriction(Mu);
+            if (!bRace || !Handling.Footprint || Params[I].SweepShape!=ESweepShape::Raycast) continue;
             const FVector Offset=VehicleState.VehicleWorldTransform.TransformVectorNoScale(
                 FRotator(0,Wheel.SteeringAngle,0).RotateVector(FVector(0,Wheel.Setup().WheelWidth/3.f,0)));
             SideQuery.bTraceComplex=Params[I].SweepType==ESweepType::ComplexSweep;
-            SurfaceScale[I]=Midnight2026::SampleTread(*World,Hit,Traces[I].Start,Traces[I].End,Offset,SideQuery,Channels);
+            SurfaceScale[I]=Midnight2026::SampleTread(*World,Hit,Traces[I].Start,Traces[I].End,Offset,SideQuery,Channels,TireType);
+        }
+        if (bRally) {
+            // Loose surfaces need front bite under combined steering and drive.
+            // Keep the rear peak available but build up to it at more slip.
+            const auto& Wheels=PVehicle->Wheels;
+            const float RearAngle=FMath::RadiansToDegrees(.5f*(FMath::Abs(Wheels[2].GetSlipAngle())+FMath::Abs(Wheels[3].GetSlipAngle())));
+            // Fade extra rotation out with increasing rear slip. A lever pull
+            // already breaks rear traction, so keep its own pressure curve.
+            const float Steer=FMath::SmoothStep(0.f,6.f,FMath::Abs(float(Wheels[0].SteeringAngle)));
+            const float Bias=DirtBalance==EDirtBalance::Stable ? 0.f :
+                (DirtBalance==EDirtBalance::Loose ? 1.f : .6f)*(1.f-RearDisconnect)*Steer;
+            const float PowerBias=Bias*FMath::SmoothStep(.15f,.52f,Pedal);
+            const float Recovery=FMath::SmoothStep(3.f+PowerBias,9.f+3.f*PowerBias,RearAngle);
+            // The Lab car uses linear tires. Let the unloaded front axle
+            // relax as the driver unwinds lock while the rear is still out.
+            const float Unwind=!bRace && DirtBalance!=EDirtBalance::Stable ?
+                (1.f-Steer)*FMath::SmoothStep(2.f,7.f,RearAngle) : 0.f;
+            for (int32 I=0; I<4; ++I) {
+                const auto& Ground=WheelState.TraceResult[I];
+                if (Ground.bBlockingHit) {
+                    const float Wet=DirtGround::Wetness(Ground.ImpactPoint);
+                    // Both the torque limiter and the contact solver see the
+                    // reduced grip. A single wet wheel must not slide the axle.
+                    if (bWinter) {
+                        // Packed snow gives way to exposed ice at the same shorelines.
+                        SurfaceScale[I]*=FMath::Lerp(.66f,.16f,Wet);
+                        TireResponse[I]*=FMath::Lerp(.78f,.28f,Wet);
+                    } else {
+                        SurfaceScale[I]*=1.f-Wet*(.25f+.18f*FMath::SmoothStep(400.f,2200.f,FMath::Abs(float(VehicleState.ForwardSpeed))));
+                        TireResponse[I]*=1.f-.23f*Wet;
+                    }
+                }
+                if (I<2) {
+                    SurfaceScale[I]*=FMath::Lerp(bRace ? 1.09f : 1.045f,1.f,Recovery)+Bias*(.22f-.10f*Recovery);
+                    SurfaceScale[I]*=1.f-.13f*Unwind;
+                    TireResponse[I]*=1.08f+.20f*Bias*(1.f-Recovery);
+                } else {
+                    TireResponse[I]*=FMath::Lerp((bRace ? .58f : .85f)-.11f*PowerBias,1.04f,Recovery);
+                    SurfaceScale[I]*=1.f+(bRace ? .04f : .17f)*Recovery+.17f*Bias-.05f*PowerBias*(1.f-Recovery);
+                }
+            }
         }
     }
 
@@ -322,6 +383,12 @@ private:
     void ProcessSteering(const FControlInputs& Inputs) override
     {
         UChaosWheeledVehicleSimulation::ProcessSteering(Inputs);
+        if (RearDisconnect>0.f && PVehicle->Wheels.Num()==4) {
+            for (int32 I=2; I<4; ++I) {
+                auto& Wheel=PVehicle->Wheels[I];
+                Wheel.SetDriveTorque(Wheel.GetDriveTorque()*(1.f-RearDisconnect));
+            }
+        }
         if (bRace) {
             BalanceBrakes(Inputs);
             // Limit applied torque before Chaos computes excess spin. Leave room
@@ -446,7 +513,9 @@ private:
                     LimitDrive(W,.97f*W.GetEffectiveRadius()*FMath::Sqrt(FMath::Max(0.f,Grip*Grip-Side*Side)));
                 }
             }
-            W.ABSEnabled=ABS!=ECarAssist::Off;
+            // The hydraulic lever bypasses the rear service-brake modulator.
+            // Chaos checks this flag again inside the contact solver.
+            W.ABSEnabled=ABS!=ECarAssist::Off && !(Handbrake && W.HandbrakeEnabled);
             if (!W.ABSEnabled || !ServiceBrake || (Handbrake && W.HandbrakeEnabled) ||
                 W.bEngineBraking || !W.InContact() || FMath::Abs(W.GetRoadSpeed())<150.f ||
                 W.GetBrakeTorque()<=FMath::Abs(W.GetDriveTorque())) {
@@ -497,6 +566,72 @@ private:
         }
     }
 
+    struct FRearContact
+    {
+        float Omega=0.f;
+        float Brake=0.f;
+        float Drive=0.f;
+        bool EngineBrake=false;
+        bool Active=false;
+    };
+
+    FRearContact PrepareRearContact(int32 I,float Dt)
+    {
+        auto& W=PVehicle->Wheels[I];
+        bool& CatchingUp=Recovering[I-2];
+        if(!W.HandbrakeEnabled || (!Handbrake && !CatchingUp) || Dt<=0.f)return {};
+        const float Radius=W.GetEffectiveRadius();
+        const float Road=WheelState.LocalWheelVelocity[I].X;
+        const float Gap=FMath::Abs(Road)-FMath::Sign(Road)*W.GetWheelGroundSpeed();
+        // Let the service modulator take over when the pedal is applied.
+        // At walking speed the native solver also handles stopping and reversing.
+        if(!Handbrake && (ServiceBrake || (W.InContact() && (FMath::Abs(Road)<80.f || Gap<5.f)))) {
+            CatchingUp=false;
+            return {};
+        }
+        const float Level=bRally ? PowerReading->RallyBrakeLevel.Load()-1 : 0;
+        FRearContact Contact{W.GetAngularVelocity(),W.GetBrakeTorque(),W.GetDriveTorque(),W.bEngineBraking,true};
+        const float Limit=FMath::Max(0.f,W.GetWheelLoadForce()*W.GetSurfaceFriction()*W.FrictionMultiplier*Radius);
+        if(Handbrake) {
+            CatchingUp=true;
+            Contact.Brake*=1.f+.25f*Level;
+            const float Pressure=(bRace ? 1.92f : 2.12f)+.64f*Level;
+            if(W.InContact())W.SetBrakeTorque(FMath::Min(Contact.Brake,Pressure*Limit));
+        } else if(W.InContact()) {
+            // With the rear still turning slower than the driveline, engine
+            // drag cannot hold it at zero on a low-friction surface.
+            if(Contact.EngineBrake)Contact.Brake=0.f;
+            // Road drag spins a released wheel back up. Send that longitudinal
+            // demand through the same friction circle as the lateral force.
+            // Drive assists the spin-up before it can propel the chassis.
+            const float Needed=Gap*W.Inertia/(Radius*Dt)+Contact.Brake-FMath::Sign(Road)*Contact.Drive;
+            if(Needed<=0.f){CatchingUp=false;return {};}
+            W.SetDriveTorque(0.f);
+            W.SetBrakeTorque(FMath::Min(Needed,.97f*Limit));
+        }
+        return Contact;
+    }
+
+    void FinishRearContact(int32 I,float Dt,const FRearContact& Contact)
+    {
+        if(!Contact.Active)return;
+        auto& W=PVehicle->Wheels[I];
+        // Integrate actual tire and hub torques together. A brake can stop
+        // the wheel, but cannot drive it through zero in the opposite direction.
+        const float Radius=W.GetEffectiveRadius();
+        const float RoadTorque=-W.GetForceFromFriction().X*Radius;
+        const float Free=Contact.Omega+(RoadTorque+Contact.Drive)*Dt/W.Inertia;
+        float Omega=FMath::Sign(Free)*FMath::Max(0.f,FMath::Abs(Free)-Contact.Brake*Dt/W.Inertia);
+        if(!Handbrake && W.InContact()) {
+            const float Target=W.GetRoadSpeed()/Radius;
+            if((Target-Contact.Omega)*(Target-Omega)<0.f)Omega=Target;
+        }
+        W.SetAngularPosition(FMath::Fmod(W.GetAngularPosition()+(Omega-W.GetAngularVelocity())*Dt,2.f*PI));
+        W.SetAngularVelocity(Omega);
+        W.SetDriveTorque(Contact.Drive);
+        W.SetBrakeTorque(Contact.Brake,Contact.EngineBrake);
+    }
+
     void ApplyWheelFrictionForces(float DeltaTime) override
     {
         if (PVehicle->Wheels.Num()!=4) {
@@ -514,14 +649,35 @@ private:
             RearSlide=FMath::Lerp(RearSlide,Target,1.f-FMath::Exp(-DeltaTime/Time));
             if (Target==0.f && RearSlide<.001f) RearSlide=0.f;
         }
-        if (bRace) {
-            // Match the torque limiter and the contact solver. Restore each
-            // multiplier afterwards so no scaling accumulates between steps.
-            float Base[4], Curve[4];
-            for (int32 I=0; I<4; ++I) {
-                auto& W=PVehicle->Wheels[I];
-                Base[I]=W.FrictionMultiplier;
-                Curve[I]=W.LateralSlipGraphMultiplier;
+        // Match the torque limiter and the contact solver. Restore each
+        // multiplier afterwards so no scaling accumulates between steps.
+        float Base[4], Curve[4], Stiffness[4];
+        FRearContact Rear[2];
+        for (int32 I=0; I<4; ++I) {
+            auto& W=PVehicle->Wheels[I];
+            Base[I]=W.FrictionMultiplier;
+            Curve[I]=W.LateralSlipGraphMultiplier;
+            Stiffness[I]=W.CorneringStiffness;
+            W.LateralSlipGraphMultiplier*=TireResponse[I];
+            W.CorneringStiffness*=TireResponse[I];
+            if (bRally && I>=2) {
+                // A sliding rear tread loses steering authority. Let measured
+                // wheel slowdown drive the transition, with no forced yaw.
+                const float Road=W.GetRoadSpeed();
+                const float Slip=W.InContact() && FMath::Abs(Road)>250.f ? -W.GetSlipMagnitude()/Road : 0.f;
+                const float Target=(Handbrake || Recovering[I-2]) ? FMath::SmoothStep(.12f,.88f,Slip) : 0.f;
+                float& Lock=LockedTread[I-2];
+                Lock=FMath::Lerp(Lock,Target,1.f-FMath::Exp(-DeltaTime/(Target>Lock ? .045f : .075f)));
+                // Initially the locked tread skates straight ahead. As the
+                // rear slides farther across its path, more of the shared
+                // friction budget opposes sideways motion.
+                const float Angle=FMath::Abs(FMath::RadiansToDegrees(W.GetSlipAngle()));
+                const float GraphLoss=FMath::Lerp(.47f,.07f,FMath::SmoothStep(4.f,13.f,Angle));
+                const float LinearLoss=FMath::Lerp(.29f,.06f,FMath::SmoothStep(3.f,8.f,Angle));
+                W.LateralSlipGraphMultiplier*=1.f-GraphLoss*Lock;
+                W.CorneringStiffness*=1.f-LinearLoss*Lock;
+            }
+            if (bRace) {
                 W.LateralSlipGraphMultiplier*=Handling.LateralResponse(W.GetWheelLoadForce()*.01f,I<2,SlowResponse);
                 W.FrictionMultiplier*=SurfaceScale[I]*Handling.Grip(W.GetWheelLoadForce()*.01f,I<2,CornerResponse);
                 if (I>=2) {
@@ -529,37 +685,33 @@ private:
                     W.FrictionMultiplier*=1.f-(.12f+.41f*Spin)*RearSlide;
                     W.LateralSlipGraphMultiplier*=1.f-.93f*RearSlide;
                 }
+            } else {
+                W.FrictionMultiplier*=SurfaceScale[I];
+                if (I>=2) {
+                    const float Cornering=1.f-.88f*RearSlide;
+                    W.FrictionMultiplier*=1.f-.27f*RearSlide;
+                    W.LateralSlipGraphMultiplier*=Cornering;
+                    // Soften the pad's linear slope further as the tread spins.
+                    W.CorneringStiffness*=Cornering*Cornering;
+                }
             }
-            SolveTires(DeltaTime);
-            for (int32 I=0; I<4; ++I) {
-                PVehicle->Wheels[I].FrictionMultiplier=Base[I];
-                PVehicle->Wheels[I].LateralSlipGraphMultiplier=Curve[I];
-            }
-            return;
+            if(I>=2)Rear[I-2]=PrepareRearContact(I,DeltaTime);
         }
-        if (PowerAtLock<=0.f && RearSlide==0.f) {
-            SolveTires(DeltaTime);
-            return;
-        }
-        auto& Left=PVehicle->Wheels[2];
-        auto& Right=PVehicle->Wheels[3];
-        const float Grip=1.f-.27f*RearSlide, Cornering=1.f-.88f*RearSlide;
-        TGuardValue<float> LeftGrip(Left.FrictionMultiplier,Left.FrictionMultiplier*Grip);
-        TGuardValue<float> RightGrip(Right.FrictionMultiplier,Right.FrictionMultiplier*Grip);
-        TGuardValue<float> LeftCurve(Left.LateralSlipGraphMultiplier,Left.LateralSlipGraphMultiplier*Cornering);
-        TGuardValue<float> RightCurve(Right.LateralSlipGraphMultiplier,Right.LateralSlipGraphMultiplier*Cornering);
-        // The pad's linear tire model keeps increasing demand beyond the peak
-        // slip angle, so soften its slope further as the tread spins.
-        const float LinearScale=Cornering*Cornering;
-        TGuardValue<float> LeftStiffness(Left.CorneringStiffness,Left.CorneringStiffness*LinearScale);
-        TGuardValue<float> RightStiffness(Right.CorneringStiffness,Right.CorneringStiffness*LinearScale);
         SolveTires(DeltaTime);
+        for (int32 I=0; I<4; ++I) {
+            auto& W=PVehicle->Wheels[I];
+            if(I>=2)FinishRearContact(I,DeltaTime,Rear[I-2]);
+            W.FrictionMultiplier=Base[I];
+            W.LateralSlipGraphMultiplier=Curve[I];
+            W.CorneringStiffness=Stiffness[I];
+        }
     }
 };
 
 TUniquePtr<Chaos::FSimpleWheeledVehicle> UCarMovement::CreatePhysicsVehicle()
 {
     PowerReading=MakeShared<FCarPowerReading,ESPMode::ThreadSafe>();
-    VehicleSimulationPT=MakeUnique<FCarWheelSimulation>(bMidnight2026,Handling,DriverAids,PowerReading);
+    PowerReading->RallyBrakeLevel.Store(RallyBrakeLevel);
+    VehicleSimulationPT=MakeUnique<FCarWheelSimulation>(bMidnight2026,bRally,bWinter,DirtBalance,Handling,DriverAids,TireType,PowerReading);
     return UChaosVehicleMovementComponent::CreatePhysicsVehicle();
 }

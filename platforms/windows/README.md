@@ -44,10 +44,10 @@ To build the standalone Win64 Shipping game, run `platforms\windows\VehicleLab.c
 The Windows game uses DirectInput for the wheel and pedals. G920 force feedback starts off for new profiles and profiles saved before force feedback was available.
 
 1. Connect the pedals to the G920, plug in power and USB, and check that Windows sees the wheel in `joy.cpl`. Check the wheel and pedals in Logitech G HUB. Use separate throttle and brake axes.
-2. Start `CarSim.exe` in the extracted folder. In the garage, press **F2** or click **Wheel & Pedals**. If the launcher took you to the hill, click **Garage** first.
+2. Start `CarSim.exe` in the extracted folder. Press **F2** in the garage or on track to open **Wheel & Pedals**. During a drive, the game pauses until you return to **Controls** and choose **Resume**.
 3. Check that the steering device shows the G920. Click the device name to cycle controllers. Leave **Pedals** on **Connected to wheel** for the stock set. For a separate USB pedal unit, select it here. Click **Rescan devices** after changing connections.
 4. Press and release all pedals once. Click **Calibrate**. Hold each requested position and click **Capture** with the mouse. Record center with feet off the pedals, full left, full right, then center again and press one pedal at a time. Capture the firmest comfortable brake press. Capture the clutch or choose **Skip**.
-5. Check that steering centers at zero, reaches both ends, and the throttle and brake independently read 0% released and 100% pressed. Click **Bind** beside **Shift up** and pull the right paddle. Bind **Shift down** to the left paddle. Bind other wheel buttons as desired. Click **x** to clear a binding.
+5. Check that steering centers at zero, reaches both ends, and the throttle and brake independently read 0% released and 100% pressed. Click **Bind** beside **Shift up** and pull the right paddle. Bind **Shift down** to the left paddle. Bind **Handbrake** to a spare wheel button. Hold it to apply the lever and release to restore rear drive in Mini Rally. Click **x** to clear a binding.
 6. Click **Save & Enable**, release the accelerator, and choose **Dynamics Pad**. Test gentle turns, braking, both paddles and reverse before going to the mountain. **Q** selects reverse at rest. The brake remains a brake. In manual mode the optional clutch progressively cuts throttle. There is no simulated clutch engagement or H-pattern gearbox in this build.
 
 **Center deadzone** and **Pedal deadzone** suppress idle movement. **Steering range** sets how much of the calibrated wheel travel reaches full steering. For example, 60% of a 900-degree calibration gives 540 degrees of usable travel. The physical wheel stops remain unchanged. Reduce **Full brake** to reach maximum braking with less pedal travel.
@@ -83,7 +83,31 @@ From PowerShell in the repository root, run the first command after building the
 .\platforms\windows\Test-Drive.ps1 -Packaged
 ```
 
-The garage test saves a custom setup, then launches a second process to load it and drive on the test pad. The other tests check the stock car's acceleration, braking and steering, simulated controller input, reverse, skidpad collision and a timed climb to the summit. The runner writes fresh JSON reports under `builds\tests\` and fails if the game exits unsuccessfully or a passing report is missing. To rerun a single test, add `-Tests hill_climb`.
+The garage test saves a custom setup, then launches a second process to load it and drive on the test pad. The other tests check the stock car's acceleration, braking and steering, simulated controller input, reverse, skidpad collision, circuit handling and a timed climb to the summit. The runner writes fresh JSON reports under `builds\tests\` and fails if the game exits unsuccessfully or a passing report is missing.
+
+Use `-Tests circuit_handling` to check the first right-hand bend with simulated wheel input. The driver brakes into the turn, accelerates and straightens the wheel. The test checks rear slip, distance from the centerline and how quickly the car stops rotating.
+
+Use `-Tests menu` on a PC with graphics support to render the menus offscreen. This optional test clicks through the track picker, Dirt Pad, setup slots, pause and resume, handbrake settings and the wheel panel.
+
+Use `-Tests tire_effects` for an offscreen drive with real tire contacts. It checks rubber and smoke on pavement, the gravel shoulder, dirt and snow tracks during a slide, and a clean patch of ice. The game saves stills in the test run's `Saved/Screenshots` folder.
+
+Use `-Tests dirt_pad` to compare Stable, Sport and Loose at a 54 km/h entry speed on soil and gravel with Dirt tires. The test measures the direction of travel and inward displacement after a 1.8 s powered turn. It also checks wheel contact, peak rear slip, recovery after steering release and the switch back to the paved Dynamics Pad.
+
+Use `-Tests rally` to drive a full Mini Rally lap and check gravel and soil contact at all four wheels, line tracking, rejoining and switching back to the paved circuit.
+
+Use `-Tests rear_lock` to verify both rear wheels stop and recover on soil, gravel, snow, the circuit and the paved pad. The test samples all four wheel speeds and brake torques during a sustained pull with light throttle. On release, each rear wheel must pass through partial slip before reaching 95% of road speed. The test also checks a coasting release on snow.
+
+Use `-Tests pad_features` to drive through a gate cone, check its reset position, measure chassis roll on the bank and compare identical braking inputs on dry soil and in a puddle.
+
+Use `-Tests seasons` to validate the six presets, check pedal brake torque at both axles and drive the jump under engine power in summer and winter. The test checks time with all wheels airborne, upright landings, snow depth and braking on soil, snow and ice. The garage test checks brake bias in saved and legacy setups, preset names, renaming with unsaved changes and setting or clearing a startup slot. The rendered menu test covers the rename dialog and setup help.
+
+The game and editor share the current Windows user's `%LOCALAPPDATA%\CarSim\Saved\Setups` library. Use **Insert → Open Folder** to see the JSON files. Launch with `-CarNoStartupSetup` to skip the saved startup slot once. An explicit `-CarSetupFile` takes precedence. Driving tests use isolated libraries under `Saved/Tests/Setups`.
+
+Use `-Tests rally_brake` to compare the same gravel turn on Dirt tires while coasting and with a 0.30 s pull at each handbrake setting. The report compares rear slip and heading change and checks that rotation settles after release. The simulated wheel test covers handbrake binding, disconnect and loading older profiles.
+
+Use `-Tests rally_balance` to repeat a 50 km/h turn with lift-off, throttle and a longer 0.65 s handbrake pull on gravel and soil. The test measures peak rear tire slip, heading change, exit speed and residual yaw rate on all three tire types.
+
+Use `-Tests tire_types` to compare braking distances from 10 to 2 m/s on the circuit and Mini Rally opening straights. The test expects Racing to stop shortest on pavement, Dirt on gravel and Street to fall between them on both surfaces. The garage test also checks that an older setup loads Racing tires and that an unknown tire type leaves the current setup intact.
 
 Run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests wheel_input` to check DirectInput enumeration, simulated G920 calibration, legacy profiles, the strength range, steering weight and road feedback. The test checks each tire at 30, 60 and 120 Hz, drives the pad, then crosses the right shoulder of the hill course using the actual tire contacts. It uses temporary settings and simulated controls and never sends force to hardware. Verify motor direction and strength with the physical G920 using the steps above.
 
@@ -91,7 +115,15 @@ Run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests wheel_input` to check D
 
 Tested on December 13, 2026 with Unreal Engine 5.8.4, Visual Studio 2022 Build Tools 17.14.45, MSVC 14.44.35230, Windows SDK 10.0.26100.0 and a GeForce RTX 2060 SUPER.
 
-The updated standalone Windows game passed all eight automated checks, including the G920 simulation and the climb to the summit. The steering, pedal calibration and force feedback were also tested on a physical Logitech G920.
+The seasonal Dirt Pad Windows package passed all 17 default checks and the rendered menu and tire effects tests. Both soil and snow retained tire prints after the slide. The bare ice test produced no tracks or spray.
+
+The 670 hp car recorded 1.23 s with all four wheels airborne in each season and settled upright on all four tires. Measured pedal brake torque matched the selected 61% front bias. A braking pulse from 14.5 m/s left the car traveling at 11.6 m/s on soil, 12.5 m/s on snow and 13.9 m/s on ice.
+
+Both rear wheels stopped while the front wheels kept rolling on all five handbrake tests with light throttle. After release, the 670 hp car reached 95% rolling speed at the rear tires in 0.21 s on gravel, 0.25 s on soil and 0.31 s on snow. A separate coasting release on snow took 0.35 s.
+
+A glancing impact moved a gate cone 7.6 m. The car settled at 15.1° of roll on the bank. Under the same braking input it exited at 12.5 m/s through the puddle and 11.6 m/s on dry soil.
+
+An earlier Windows build passed eight automated checks and was tested for steering, pedal calibration and force feedback on a physical Logitech G920. The latest rally changes have been tested with simulated inputs only.
 
 The original v0.24.0 Shipping build passed its seven automated checks. The simulated driver covered 11,908 m from the Toll House to the summit with zero failures across 29,775 road collision probes. Separate checks confirmed the garage, chase and cockpit views rendered and the audio mixer produced engine sound at idle and under acceleration. The sound check used a temporary profile with background audio enabled.
 

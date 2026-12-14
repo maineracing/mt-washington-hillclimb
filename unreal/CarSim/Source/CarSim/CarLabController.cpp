@@ -139,12 +139,12 @@ void ACarPawn::ControllerTop(){
 void ACarPawn::ControllerUp(){
     if(bControllerMenuOpen)ControllerMenuStep(-1);
     else if(bSetupOpen)SetupUp();
-    else if(HillCourse)RecoverHillClimb();
+    else if(HillCourse || OnRally())RecoverHillClimb();
 }
 
 void ACarPawn::ControllerMenuStep(int32 Direction){
     if(!bControllerMenuOpen){
-        ControllerMenuSelection=HillCourse?7:bHistoryOpen?5:bSetupOpen?0:CircuitDriver==ECarCircuitDriver::Limit?3:IsAIDriving()?2:bOnCircuit?1:4;
+        ControllerMenuSelection=bHistoryOpen?5:bSetupOpen?0:CircuitDriver==ECarCircuitDriver::Limit?4:IsAIDriving()?3:1;
         bControllerMenuOpen=true;
     }
     ControllerMenuSelection=(ControllerMenuSelection+Direction+ControllerMenuCount)%ControllerMenuCount;
@@ -152,7 +152,7 @@ void ACarPawn::ControllerMenuStep(int32 Direction){
 
 void ACarPawn::ControllerAccept(){
     if(bControllerMenuOpen){
-        static const FName Items[]={TEXT("MenuGarage"),TEXT("MenuCircuit"),TEXT("MenuAI"),TEXT("MenuLimit"),TEXT("MenuPad"),TEXT("MenuHistory"),TEXT("MenuTires"),TEXT("MenuHill"),TEXT("MenuCockpit"),TEXT("MenuExit")};
+        static const FName Items[]={TEXT("MenuGarage"),TEXT("MenuTracks"),TEXT("MenuControls"),TEXT("MenuAI"),TEXT("MenuLimit"),TEXT("MenuHistory"),TEXT("MenuTires"),TEXT("MenuCockpit"),TEXT("MenuExit")};
         static_assert(UE_ARRAY_COUNT(Items)==ControllerMenuCount);
         MenuAction(Items[FMath::Clamp(ControllerMenuSelection,0,ControllerMenuCount-1)]);
     }else if(bHistoryOpen)ToggleBenchTrace();

@@ -1,0 +1,468 @@
+#include "CarLab.h"
+#include "CarPresets.h"
+#include "Components/InputComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "CarMovement.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Engine/World.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WinWheel.h"
+#endif
+
+namespace
+{
+    struct FVenue
+    {
+        const TCHAR* Name;
+        const TCHAR* Surface;
+        const TCHAR* Description;
+        const TCHAR* Action;
+    };
+    constexpr FVenue Venues[]={
+        {TEXT("Circuit"),TEXT("1.0 KM   /   PAVEMENT"),TEXT("Timed laps and high-speed corners"),TEXT("MenuCircuit")},
+        {TEXT("Mini Rally"),TEXT("931 M   /   GRAVEL + SOIL"),TEXT("Forest loop, ruts and tight bends"),TEXT("MenuRally")},
+        {TEXT("Mount Washington"),TEXT("11.9 KM   /   MIXED"),TEXT("Climb from the toll house to the summit"),TEXT("MenuHill")},
+        {TEXT("Dynamics Pad"),TEXT("OPEN TEST AREA   /   LAB"),TEXT("Braking, skidpad and suspension tests"),TEXT("MenuPad")},
+        {TEXT("Dirt Pad   /   Summer"),TEXT("480 x 380 M   /   SOIL + GRAVEL"),TEXT("Jump, banked turn and puddles"),TEXT("MenuDirt")},
+        {TEXT("Dirt Pad   /   Winter"),TEXT("480 x 380 M   /   SNOW + ICE"),TEXT("Same jump and bank, 2 in of snow"),TEXT("MenuWinter")}
+    };
+    constexpr int32 VenueCount=UE_ARRAY_COUNT(Venues);
+    const FName Pages[]={TEXT("QuickTracks"),TEXT("QuickControls"),TEXT("QuickSetups"),TEXT("QuickPresets"),TEXT("QuickHelp")};
+    struct FSetupTopic
+    {
+        const TCHAR* Label;
+        const TCHAR* Title;
+        struct { const TCHAR* Step; const TCHAR* Detail; } Steps[3];
+    };
+    constexpr FSetupTopic Topics[]={
+        {TEXT("Start here"),TEXT("Find a starting setup"),{
+            {TEXT("Choose a preset for your surface"),TEXT("Try Gravel Rally on dirt or Snow & Ice on the winter pad.")},
+            {TEXT("Drive one familiar corner"),TEXT("Repeat the same line at the same speed. Notice when grip fades.")},
+            {TEXT("Change one setting at a time"),TEXT("Save the original in one slot and the new version in another.")}
+        }},
+        {TEXT("Runs wide"),TEXT("The front tires slide wide"),{
+            {TEXT("On the way in"),TEXT("Brake a little earlier. Ease off the pedal as you turn in.")},
+            {TEXT("In the middle of a dirt turn"),TEXT("Fit Dirt tires. Move Dirt balance from Stable to Sport, then test.")},
+            {TEXT("When you accelerate"),TEXT("Roll on the throttle as you unwind the steering. Try more TC if tires spin.")}
+        }},
+        {TEXT("Rear slides"),TEXT("The rear steps out too far"),{
+            {TEXT("On dirt or snow"),TEXT("Set Dirt balance to Stable. Try the Snow & Ice preset on the winter pad.")},
+            {TEXT("When braking"),TEXT("Move brake bias one point forward. Release the handbrake sooner.")},
+            {TEXT("Under power"),TEXT("Raise traction control one level and repeat the same corner.")}
+        }},
+        {TEXT("Braking"),TEXT("Balance the foot brake"),{
+            {TEXT("Start with Auto or a preset"),TEXT("The percentage is the front share. Click the bias value to restore Auto.")},
+            {TEXT("If one end locks first"),TEXT("Shift one point away from that end. Test again in a straight line.")},
+            {TEXT("Handbrake feel"),TEXT("The lever acts on the rear only. Adjust its strength under Controls.")}
+        }},
+        {TEXT("Bumps & jumps"),TEXT("Keep the tires on the ground"),{
+            {TEXT("Hard hit on landing"),TEXT("Try Rallycross or add bump travel if the suspension bottoms out.")},
+            {TEXT("Tires lose contact over a crest"),TEXT("Add droop travel so the wheels can reach down into dips.")},
+            {TEXT("Bouncing after a bump"),TEXT("Raise damping one step at the end that keeps bouncing. Retest.")}
+        }},
+        {TEXT("Saving setups"),TEXT("Keep a setup you like"),{
+            {TEXT("Select a slot in Setups"),TEXT("Save with K or X. To replace an occupied slot, confirm with Save again.")},
+            {TEXT("Give it a name"),TEXT("Choose Rename and type a name. Load with L or A to drive it again.")},
+            {TEXT("Use at startup"),TEXT("Choose a saved slot for launch. Clear Startup restores the usual start.")}
+        }}
+    };
+    constexpr int32 TopicCount=UE_ARRAY_COUNT(Topics);
+}
+
+void ACarPawn::OpenTracks()
+{
+    if (Tour.Active || Study.Active() || SpringComparison.Active) return;
+#if PLATFORM_WINDOWS
+    if (WinWheel && WinWheel->Panel) { WinWheel->Close(); return; }
+#endif
+    if (QuickPage!=EQuickPage::Closed) { QuickPage=EQuickPage::Tracks; return; }
+    auto* PC=Cast<APlayerController>(GetController());
+    if (!PC || GetWorld()->IsPaused() || !PC->SetPause(true)) return;
+    bControllerMenuOpen=false;
+    TrackChoice=bDirtPad ? (OnSnow()?5:4) : HillCourse ? 2 : OnRally() ? 1 : bOnCircuit || bSetupOpen ? 0 : 3;
+    QuickPage=EQuickPage::Tracks;
+    if (!QuickInput) {
+        QuickInput=NewObject<UInputComponent>(this);
+        QuickInput->RegisterComponent();
+        QuickInput->bBlockInput=true;
+        QuickInput->Priority=100;
+        for (const FKey& Key : {EKeys::Escape,EKeys::Tab,EKeys::Slash,EKeys::F2,EKeys::Up,EKeys::Down,
+            EKeys::Left,EKeys::Right,EKeys::Enter,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Down,
+            EKeys::Gamepad_DPad_Left,EKeys::Gamepad_DPad_Right,EKeys::Gamepad_FaceButton_Bottom,
+            EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder,
+            EKeys::Gamepad_Special_Right,EKeys::Insert,EKeys::K,EKeys::L,EKeys::N,EKeys::S,
+            EKeys::Gamepad_FaceButton_Left,EKeys::Gamepad_FaceButton_Top})
+            QuickInput->BindKey(Key,IE_Pressed,this,&ACarPawn::QuickKey).bExecuteWhenPaused=true;
+    }
+    PC->PushInputComponent(QuickInput);
+    EnableMenuInput();
+#if PLATFORM_WINDOWS
+    // Stop motor output as soon as gameplay pauses, including between HUD draws.
+    if (WinWheel && !bTestMode) WinWheel->Tick(*this,false);
+#endif
+}
+
+void ACarPawn::OpenControls()
+{
+    if (QuickPage==EQuickPage::Closed) OpenTracks();
+    if (QuickPage!=EQuickPage::Closed) QuickPage=EQuickPage::Controls;
+}
+
+void ACarPawn::OpenPresets()
+{
+    if(QuickPage==EQuickPage::Closed)OpenTracks();
+    if(QuickPage!=EQuickPage::Closed)QuickPage=EQuickPage::Presets;
+}
+
+void ACarPawn::OpenSetups()
+{
+    if (QuickPage==EQuickPage::Closed) OpenTracks();
+    if (QuickPage==EQuickPage::Closed) return;
+    QuickPage=EQuickPage::Setups;
+    SlotMessage.Reset();
+    RefreshSlots();
+}
+
+void ACarPawn::CloseQuickMenu()
+{
+    EndRenameSetup();
+    if (QuickPage==EQuickPage::Closed) return;
+    bConfirmSave=false;
+    QuickPage=EQuickPage::Closed;
+    if (auto* PC=Cast<APlayerController>(GetController())) {
+        PC->PopInputComponent(QuickInput);
+        PC->SetPause(false);
+        // Key-up events during the pause belonged to the menu.
+        bControllerHandbrakeHeld=false;
+        if (IsHumanDriving()) {
+            Movement()->SetHandbrakeInput(PC->IsInputKeyDown(EKeys::SpaceBar));
+            AcceleratorPedal=BrakePedal=0;
+            SetControls(0,0,0);
+        }
+    }
+}
+
+void ACarPawn::QuickKey(FKey Key)
+{
+    if(RenamePanel){
+        if(Key==EKeys::Escape || Key==EKeys::Gamepad_FaceButton_Right)EndRenameSetup();
+        return;
+    }
+    const bool Down=Key==EKeys::Down || Key==EKeys::Gamepad_DPad_Down;
+    const bool Up=Key==EKeys::Up || Key==EKeys::Gamepad_DPad_Up;
+    const bool Left=Key==EKeys::Left || Key==EKeys::Gamepad_DPad_Left;
+    const bool Right=Key==EKeys::Right || Key==EKeys::Gamepad_DPad_Right;
+    if (Key==EKeys::Escape || Key==EKeys::Gamepad_FaceButton_Right || Key==EKeys::Gamepad_Special_Right)
+        QuickAction(TEXT("QuickBack"));
+    else if (Key==EKeys::F2) QuickAction(TEXT("QuickWheel"));
+    else if (Key==EKeys::Insert) QuickAction(TEXT("QuickSetups"));
+    else if (Key==EKeys::Slash) QuickAction(TEXT("QuickControls"));
+    else if (Key==EKeys::Tab || Key==EKeys::Gamepad_LeftShoulder || Key==EKeys::Gamepad_RightShoulder) {
+        const int Current=int32(QuickPage)-1;
+        constexpr int Count=UE_ARRAY_COUNT(Pages);
+        QuickAction(Pages[(Current+(Key==EKeys::Gamepad_LeftShoulder?Count-1:1))%Count]);
+    }
+    else if(QuickPage==EQuickPage::Help) {
+        if(Up || Down || Left || Right)HelpTopic=(HelpTopic+TopicCount+(Up || Left ? -1 : 1))%TopicCount;
+        else if(Key==EKeys::Enter || Key==EKeys::Gamepad_FaceButton_Bottom)
+            QuickAction(HelpTopic==TopicCount-1 ? TEXT("QuickSetups") : TEXT("QuickPresets"));
+    }
+    else if(QuickPage==EQuickPage::Presets) {
+        if(Key==EKeys::Enter || Key==EKeys::Gamepad_FaceButton_Bottom)QuickAction(TEXT("QuickApply"));
+        else if(Up || Down || Left || Right)
+            PresetChoice=(PresetChoice+CarPresets::Count+(Up?-2:Down?2:Left?-1:1))%CarPresets::Count;
+    }
+    else if (QuickPage==EQuickPage::Setups) {
+        if (Key==EKeys::K || Key==EKeys::Gamepad_FaceButton_Left) QuickAction(TEXT("QuickSave"));
+        else if (Key==EKeys::N) QuickAction(TEXT("QuickRename"));
+        else if (Key==EKeys::S || Key==EKeys::Gamepad_FaceButton_Top) QuickAction(TEXT("QuickStartup"));
+        else if (Key==EKeys::L || Key==EKeys::Enter || Key==EKeys::Gamepad_FaceButton_Bottom) QuickAction(TEXT("QuickLoad"));
+        else if(Up || Down || Left || Right)
+            QuickAction(FName(*FString::Printf(TEXT("QuickSlot%d"),(SetupSlot+SlotCount+(Up?-2:Down?2:Left?-1:1))%SlotCount)));
+    }
+    else if (Key==EKeys::Enter || Key==EKeys::Gamepad_FaceButton_Bottom) {
+#if PLATFORM_WINDOWS
+        QuickAction(QuickPage==EQuickPage::Tracks ? TEXT("QuickDrive") : TEXT("QuickWheel"));
+#else
+        QuickAction(QuickPage==EQuickPage::Tracks ? TEXT("QuickDrive") : TEXT("QuickBack"));
+#endif
+    }
+    else if (QuickPage==EQuickPage::Controls) {
+        const bool Less=Key==EKeys::Left || Key==EKeys::Gamepad_DPad_Left;
+        if (Less || Key==EKeys::Right || Key==EKeys::Gamepad_DPad_Right) {
+            const int Level=CastChecked<UCarMovement>(Movement())->RallyBrakeLevel;
+            QuickAction(FName(*FString::Printf(TEXT("QuickLever%d"),(Level+(Less ? 2 : 1))%3)));
+        }
+    }
+    else if (QuickPage==EQuickPage::Tracks && (Up || Down || Left || Right)) {
+        TrackChoice=(TrackChoice+VenueCount+(Up?-2:Down?2:Left?-1:1))%VenueCount;
+    }
+}
+
+void ACarPawn::QuickAction(FName Action)
+{
+    if (QuickPage==EQuickPage::Closed || RenamePanel) return;
+#if PLATFORM_WINDOWS
+    if (WinWheel && WinWheel->Panel) {
+        if (Action==TEXT("QuickBack") || Action==TEXT("QuickWheel")) WinWheel->Close();
+        return;
+    }
+    if (Action==TEXT("QuickWheel")) { OpenControls(); ToggleWheelPanel(); return; }
+#endif
+    if (Action!=TEXT("QuickSave")) bConfirmSave=false;
+    if (Action==TEXT("QuickBack")) { CloseQuickMenu(); return; }
+    if (Action==TEXT("QuickSetups")) { OpenSetups(); return; }
+    if (Action==TEXT("QuickPresets")) { OpenPresets(); return; }
+    if (Action==TEXT("QuickHelp")) { QuickPage=EQuickPage::Help; return; }
+    if (Action==TEXT("QuickTracks")) { OpenTracks(); return; }
+    if (Action==TEXT("QuickControls")) { OpenControls(); return; }
+    if (Action==TEXT("QuickGarage")) { CloseQuickMenu(); MenuAction(TEXT("MenuGarage")); return; }
+    if (QuickPage==EQuickPage::Help) {
+        for(int I=0;I<TopicCount;++I)
+            if(Action==FName(*FString::Printf(TEXT("QuickTopic%d"),I))) { HelpTopic=I; return; }
+        return;
+    }
+    if(QuickPage==EQuickPage::Presets) {
+        for(int I=0;I<CarPresets::Count;++I)
+            if(Action==FName(*FString::Printf(TEXT("QuickPreset%d"),I))) {PresetChoice=I;return;}
+        if(Action==TEXT("QuickApply") && !bHistoryOpen && !bBenchRunning) {
+            CloseQuickMenu();
+            ApplyPreset(PresetChoice);
+        }
+        return;
+    }
+    if (QuickPage==EQuickPage::Setups) {
+        for(int I=0;I<SlotCount;++I)
+            if(Action==FName(*FString::Printf(TEXT("QuickSlot%d"),I))) { SetupSlot=I; SlotMessage.Reset(); return; }
+        if(bHistoryOpen || bBenchRunning) return;
+        if(Action==TEXT("QuickSave")) SaveSetup();
+        if(Action==TEXT("QuickLoad")) LoadSetup();
+        if(Action==TEXT("QuickRename")) BeginRenameSetup();
+        if(Action==TEXT("QuickStartup")) ToggleStartupSetup();
+        if(Action==TEXT("QuickFolder")) ShowSetupFolder();
+        return;
+    }
+    if (QuickPage==EQuickPage::Controls) {
+        for (int I=0;I<3;++I) {
+            if (Action!=FName(*FString::Printf(TEXT("QuickLever%d"),I))) continue;
+            CastChecked<UCarMovement>(Movement())->SetRallyBrakeLevel(I);
+            if (!bTestMode) {
+                GConfig->SetInt(TEXT("VehicleLab.Rally"),TEXT("Handbrake"),I,GGameUserSettingsIni);
+                GConfig->Flush(false,GGameUserSettingsIni);
+            }
+            return;
+        }
+        return;
+    }
+    for(int32 I=0; I<VenueCount; ++I)
+        if(Action==FName(*FString::Printf(TEXT("QuickVenue%d"),I))) { TrackChoice=I; return; }
+    if (Action==TEXT("QuickDrive")) {
+        CloseQuickMenu();
+        if (TrackChoice==2 && HillCourse) return;
+        MenuAction(Venues[TrackChoice].Action);
+    }
+}
+
+void ACarLabHUD::DrawQuickMenu(ACarPawn& Car)
+{
+    const bool Tracks=Car.QuickPage==ACarPawn::EQuickPage::Tracks;
+    const float S=FMath::Min(Canvas->SizeX/1100.f,Canvas->SizeY/706.f);
+    const float X=(Canvas->SizeX-1000*S)*.5f,Y=(Canvas->SizeY-640*S)*.5f;
+    const FLinearColor Ink(.925f,.962f,.96f),Muted(.53f,.65f,.70f),Mint(.19f,.90f,.69f);
+    const FLinearColor Base(.013f,.027f,.039f),Tile(.038f,.067f,.088f),Selected(.038f,.17f,.165f);
+    const FLinearColor Gold(1.f,.61f,.22f);
+    auto Rect=[&](float L,float T,float W,float H,FLinearColor Color){
+        DrawRect(Color,X+L*S,Y+T*S,W*S,H*S);
+    };
+    auto Text=[&](const FString& Label,float L,float T,float Size,FLinearColor Color){
+        DrawText(Label,Color,X+L*S,Y+T*S,GEngine->GetMediumFont(),Size*S);
+    };
+    auto Hit=[&](FName Name,float L,float T,float W,float H){
+        AddHitBox(FVector2D(X+L*S,Y+T*S),FVector2D(W*S,H*S),Name,true);
+    };
+    auto Button=[&](FName Name,const FString& Label,float L,float T,float W,bool Primary){
+        Rect(L,T,W,49,Primary ? Mint : Tile);
+        Text(Label,L+20,T+14,1.f,Primary ? Base : Ink);
+        Hit(Name,L,T,W,49);
+    };
+    DrawRect(FLinearColor(.002f,.006f,.01f,.77f),0,0,Canvas->SizeX,Canvas->SizeY);
+    Rect(0,0,1000,640,Base);
+    Rect(0,0,1000,3,Mint);
+    Text(Car.bSetupOpen ? TEXT("VEHICLE LAB    /    GARAGE") : TEXT("VEHICLE LAB    /    PAUSED"),35,26,.86f,Muted);
+    const bool Setups=Car.QuickPage==ACarPawn::EQuickPage::Setups;
+    const bool Presets=Car.QuickPage==ACarPawn::EQuickPage::Presets;
+    const bool Help=Car.QuickPage==ACarPawn::EQuickPage::Help;
+    const TCHAR* Titles[]={TEXT("Tracks"),TEXT("Controls"),TEXT("Setups"),TEXT("Presets"),TEXT("Help")};
+    static_assert(UE_ARRAY_COUNT(Titles)==UE_ARRAY_COUNT(Pages));
+    for (int I=0; I<UE_ARRAY_COUNT(Pages); ++I) {
+        const float L=35+I*156;
+        const bool Active=int32(Car.QuickPage)==I+1;
+        Text(Titles[I],L,61,1.56f,Active ? Ink : Muted);
+        const float W=I==4 ? 88.f : 146.f;
+        if (Active) Rect(L,110,W-12,4,Mint);
+        Hit(Pages[I],L,54,W,62);
+    }
+    Button(TEXT("QuickBack"),Car.bSetupOpen ? TEXT("BACK    ESC / B") : TEXT("RESUME    ESC / B"),763,42,202,false);
+    Rect(35,116,930,1,Tile);
+    if (Tracks) {
+        for (int I=0; I<VenueCount; ++I) {
+            const auto& V=Venues[I];
+            const bool Chosen=Car.TrackChoice==I;
+            const float L=35+(I%2)*473,T=134+(I/2)*115;
+            const float W=457;
+            Rect(L,T,W,104,Chosen ? Selected : Tile);
+            if (Chosen) Rect(L,T,5,104,Mint);
+            Text(V.Surface,L+21,T+11,.84f,I==1 || I==4 ? Gold : Mint);
+            Text(V.Name,L+21,T+35,1.45f,Ink);
+            Text(V.Description,L+21,T+74,.9f,Muted);
+            // Small schematic icons, independent of which course is loaded.
+            auto Line=[&](float A,float B,float C,float D,FLinearColor Color){
+                DrawLine(X+(L+335+A)*S,Y+(T+4+B)*S,X+(L+335+C)*S,Y+(T+4+D)*S,Color,3.f*S);
+            };
+            auto Route=[&](std::initializer_list<FVector2D> Points){
+                auto A=*Points.begin();
+                for(const auto& B:Points) {
+                    if (A!=B) Line(A.X,A.Y,B.X,B.Y,Chosen ? Mint : Muted);
+                    A=B;
+                }
+                Rect(L+331+Points.begin()->X,T+Points.begin()->Y,8,8,Gold);
+            };
+            if (I==0) Route({{22,73},{8,59},{8,38},{20,25},{77,25},{92,39},{92,57},{77,73},{22,73}});
+            if (I==1) Route({{21,21},{55,21},{93,39},{84,57},{57,41},{44,52},{58,73},{43,84},{8,66},{21,48},{6,34},{21,21}});
+            if (I==2) Route({{12,85},{37,65},{23,59},{29,52},{76,50},{81,41},{45,34},{53,24},{84,11}});
+            if (I==3) {
+                for (int K=0;K<24;++K) {
+                    const float A=K*PI/12,B=(K+1)*PI/12;
+                    Line(45+28*FMath::Cos(A),41+28*FMath::Sin(A),45+28*FMath::Cos(B),41+28*FMath::Sin(B),Chosen?Mint:Muted);
+                }
+                Line(6,80,92,80,Gold);
+            }
+            if (I>=4) {
+                for (int J:{0,1}) for (int K=0;K<24;++K) {
+                    const float A=K*PI/12,B=(K+1)*PI/12,C=27+J*46;
+                    Line(C+23*FMath::Cos(A),48+23*FMath::Sin(A),C+23*FMath::Cos(B),48+23*FMath::Sin(B),J?(I==5?FLinearColor(.34f,.74f,1.f):Gold):Mint);
+                }
+            }
+            Hit(FName(*FString::Printf(TEXT("QuickVenue%d"),I)),L,T,W,104);
+        }
+        Text(FString::Printf(TEXT("Fitted tires    %s"),CarTires::Name(Car.TireType)),35,487,1.02f,Ink);
+        Text(Car.TrackChoice==5 ? TEXT("Try the Snow & Ice preset. Press 5 on the pad for the jump.") :
+            (Car.TrackChoice==1 || Car.TrackChoice==4) && Car.TireType!=ECarTire::Dirt ? TEXT("Dirt tires recommended. Change tires in the garage.") :
+            TEXT("Your garage setup carries over to the selected track."),35,517,.88f,Muted);
+        Button(TEXT("QuickDrive"),TEXT("DRIVE    ENTER / A"),709,489,256,true);
+    } else if(Presets) {
+        Text(TEXT("Choose a starting setup for the current car. Your saved slots stay unchanged."),35,134,.98f,Ink);
+        for(int I=0;I<CarPresets::Count;++I) {
+            const float L=35+(I%2)*473,T=171+(I/2)*103;
+            const auto& P=CarPresets::List[I];
+            const bool Chosen=Car.PresetChoice==I;
+            Rect(L,T,457,93,Chosen?Selected:Tile);
+            if(Chosen)Rect(L,T,5,93,Mint);
+            Text(P.Name,L+19,T+9,1.18f,Ink);
+            Text(P.Description,L+19,T+39,.84f,Muted);
+            Text(FString::Printf(TEXT("%s tires    /    %.0f%% front brake    /    %.0f cm bump"),CarTires::Name(P.Tires),P.FrontBias,P.Bump),
+                L+19,T+65,.82f,Chosen?Mint:Gold);
+            Hit(FName(*FString::Printf(TEXT("QuickPreset%d"),I)),L,T,457,93);
+        }
+        if(Car.bHistoryOpen || Car.bBenchRunning)Text(TEXT("Return to the garage to apply a preset."),35,503,1.f,Gold);
+        else {
+            Text(Car.bSetupOpen?TEXT("Applying replaces your unsaved adjustments."):TEXT("Applying replaces unsaved settings and restarts this run."),35,503,.93f,Gold);
+            Button(TEXT("QuickApply"),TEXT("APPLY    ENTER / A"),709,489,256,true);
+        }
+    } else if(Help) {
+        for(int I=0;I<TopicCount;++I) {
+            const float T=135+I*69;
+            const bool Active=I==Car.HelpTopic;
+            Rect(35,T,217,60,Active?Selected:Tile);
+            if(Active)Rect(35,T,5,60,Mint);
+            Text(Topics[I].Label,55,T+18,1.02f,Active?Mint:Ink);
+            Hit(FName(*FString::Printf(TEXT("QuickTopic%d"),I)),35,T,217,60);
+        }
+        const auto& Topic=Topics[Car.HelpTopic];
+        Rect(270,135,695,405,Tile);
+        Text(Topic.Title,296,157,1.42f,Ink);
+        for(int I=0;I<UE_ARRAY_COUNT(Topic.Steps);++I) {
+            Text(Topic.Steps[I].Step,296,218+I*83,1.08f,Mint);
+            Text(Topic.Steps[I].Detail,296,248+I*83,.88f,Ink);
+        }
+        const bool Saving=Car.HelpTopic==TopicCount-1;
+        Button(Saving?TEXT("QuickSetups"):TEXT("QuickPresets"),Saving?TEXT("SETUPS   ENTER / A"):TEXT("PRESETS   ENTER / A"),296,469,255,true);
+    } else if(Setups) {
+        Text(FString::Printf(TEXT("Current    /    %s    /    %s tires    /    %s dirt balance    /    %.0f kg"),
+            Car.bRaceHill?TEXT("670 HP"):TEXT("Lab"),CarTires::Name(Car.TireType),CarTires::BalanceName(Car.DirtBalance),Car.VehicleMassKg),
+            35,134,1.f,Ink);
+        for(int I=0;I<Car.SlotCount;++I) {
+            const float L=35+(I%2)*473,T=171+(I/2)*103;
+            const bool Chosen=Car.SetupSlot==I;
+            Rect(L,T,457,93,Chosen?Selected:Tile);
+            if(Chosen)Rect(L,T,5,93,Mint);
+            const bool Startup=I==Car.StartupSlot;
+            Text(FString::Printf(TEXT("%02d"),I+1),L+18,T+(Startup?15:27),1.62f,Chosen?Mint:Muted);
+            if(Startup)Text(TEXT("START"),L+13,T+57,.86f,Gold);
+            const bool Empty=Car.SlotSummary[I].IsEmpty();
+            float TW=0,TH=0;
+            GetTextSize(Car.SlotSummary[I],TW,TH,GEngine->GetMediumFont(),1.f);
+            Text(Empty?TEXT("Empty slot"):Car.SlotSummary[I],L+76,T+18,FMath::Min(1.1f,363.f/FMath::Max(1.f,TW)),Empty?Muted:Ink);
+            Text(Empty?TEXT("Save current setup here"):Car.SlotDetails[I],L+76,T+55,.91f,Muted);
+            Hit(FName(*FString::Printf(TEXT("QuickSlot%d"),I)),L,T,457,93);
+        }
+        if(Car.bHistoryOpen || Car.bBenchRunning) Text(TEXT("Return to the garage to save or load a setup."),35,503,1.f,Gold);
+        else {
+            const FString Message=Car.SlotMessage.IsEmpty() ? (Car.bSetupOpen?TEXT("Select a slot to save or load."):TEXT("Loading restarts the current run.")) : Car.SlotMessage;
+            float TW=0,TH=0;
+            GetTextSize(Message,TW,TH,GEngine->GetMediumFont(),1.f);
+            Text(Message,35,504,FMath::Min(1.f,480.f/FMath::Max(1.f,TW)),Car.bConfirmSave?Gold:Mint);
+            Button(TEXT("QuickSave"),Car.bConfirmSave?TEXT("REPLACE   K / X"):TEXT("SAVE   K / X"),531,489,210,Car.bConfirmSave);
+            Button(TEXT("QuickLoad"),TEXT("LOAD   L / A"),755,489,210,!Car.bConfirmSave);
+        }
+    } else {
+        const TCHAR* Rows[][3]={
+            {TEXT("Accelerate / brake"),TEXT("W  /  S"),TEXT("RT  /  LT")},
+            {TEXT("Steer"),TEXT("A  /  D"),TEXT("Left stick")},
+            {TEXT("Handbrake    hold"),TEXT("Space"),TEXT("A")},
+            {TEXT("Shift up / down"),TEXT("]  /  ["),TEXT("Right stick back / forward")},
+            {TEXT("Auto / manual on hill climb"),TEXT("Backslash"),TEXT("D-pad down")},
+            {TEXT("Reverse"),TEXT("Q"),TEXT("B")},
+            {TEXT("Camera / cockpit"),TEXT("C  /  1"),TEXT("Y  /  Right stick click")},
+            {TEXT("Rejoin / restart"),TEXT("F3  /  R"),TEXT("D-pad up  /  X")},
+            {TEXT("Garage"),TEXT("Tab"),TEXT("Menu")}
+        };
+        Text(TEXT("DRIVING"),51,137,.81f,Mint);
+        Text(TEXT("KEYBOARD"),394,137,.81f,Mint);
+        Text(TEXT("GAMEPAD"),630,137,.81f,Mint);
+        for (int32 I=0;I<UE_ARRAY_COUNT(Rows);++I) {
+            const float T=160+28*I;
+            if (I%2==0) Rect(35,T,930,28,Tile);
+            Text(Rows[I][0],51,T+4,.92f,I==2 ? Gold : Ink);
+            Text(Rows[I][1],394,T+4,.92f,Ink);
+            Text(Rows[I][2],630,T+4,.92f,Ink);
+        }
+        Text(TEXT("Rally and Dirt Pad handbrake"),35,425,1.04f,Ink);
+        Text(TEXT("Left / right to adjust"),35,449,.78f,Muted);
+        const TCHAR* Levels[]={TEXT("Gentle"),TEXT("Normal"),TEXT("Firm")};
+        const int Level=CastChecked<UCarMovement>(Car.Movement())->RallyBrakeLevel;
+        for (int I=0;I<3;++I) {
+            Button(FName(*FString::Printf(TEXT("QuickLever%d"),I)),Levels[I],394+I*193,423,185,I==Level);
+        }
+#if PLATFORM_WINDOWS
+        Text(TEXT("Wheel calibration and button bindings"),35,486,1.02f,Ink);
+        Text(TEXT("Bind a spare button for the handbrake. Save & Enable keeps the profile."),35,516,.85f,Muted);
+        Button(TEXT("QuickWheel"),TEXT("WHEEL & PEDALS    F2"),709,489,256,true);
+#else
+        Text(TEXT("For a tighter turn, pull the handbrake briefly and unwind the steering as you release."),35,500,1.f,Ink);
+#endif
+    }
+    Rect(35,563,930,1,Tile);
+    if(Setups && !Car.bHistoryOpen && !Car.bBenchRunning) {
+        Button(TEXT("QuickRename"),TEXT("RENAME   N"),35,578,170,false);
+        Button(TEXT("QuickStartup"),Car.SetupSlot==Car.StartupSlot?TEXT("CLEAR STARTUP   S / Y"):TEXT("USE AT STARTUP   S / Y"),217,578,270,false);
+        Button(TEXT("QuickFolder"),TEXT("OPEN FOLDER"),499,578,205,false);
+    } else Text(Help ? TEXT("Arrows / D-pad    Select topic         Tab / LB / RB    Switch page") :
+        Presets ? TEXT("Arrows / D-pad    Select preset         Tab / LB / RB    Switch page") :
+        Setups ? TEXT("Arrows / D-pad    Select slot         Tab / LB / RB    Switch page") :
+        Tracks ? TEXT("Arrows / D-pad    Select track         Tab / LB / RB    Switch page") :
+        TEXT("Tab / LB / RB    Switch page         Esc / B    Back"),35,588,.92f,Muted);
+    Button(TEXT("QuickGarage"),TEXT("GARAGE"),819,578,146,false);
+}

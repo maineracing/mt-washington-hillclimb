@@ -1,4 +1,5 @@
 #include "CarTireEffects.h"
+#include "CarDirtGround.h"
 #include "CarLab.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/DecalComponent.h"
@@ -11,11 +12,11 @@
 
 namespace
 {
-    constexpr int32 MaxMarks=384, MaxParticles=224;
+    constexpr int32 MaxMarks=1024, MaxParticles=512;
 
     bool LooseSurface(const ACarPawn& Car, const FWheelStatus& Wheel)
     {
-        if (Car.HillCourse) {
+        if (Car.HillCourse || Car.OnLooseCourse()) {
             static const FName Gravel(TEXT("PM_LooseGravel")), Soil(TEXT("PM_OffRoad"));
             const auto* Surface=Wheel.PhysMaterial.Get();
             return Surface && (Surface->GetFName()==Gravel || Surface->GetFName()==Soil);
@@ -76,11 +77,12 @@ void UCarTireEffects::Deposit(FTire& Tire, const FVector& Point, const FVector& 
 
     // Short chords in tight arcs. A stationary burnout gets one footprint,
     // never a stack of decals at the same position.
+    const bool Ground=Tire.Trace!=ETrace::Rubber;
     const bool Stationary=Distance<12.f;
     if (Stationary) {
         Tire.StillTime+=Delta;
         if (Tire.Stamped || Tire.StillTime<.14f || Ink==0) return;
-    } else if (Ink>0 && Distance<FMath::Clamp(Speed*5.f,18.f,85.f)) {
+    } else if (Ink>0 && Distance<(Ground ? FMath::Clamp(Speed*5.f,38.f,110.f) : FMath::Clamp(Speed*5.f,18.f,85.f))) {
         return;
     }
     const FVector Along=Stationary ? Forward : Travel/Distance;
@@ -91,7 +93,7 @@ void UCarTireEffects::Deposit(FTire& Tire, const FVector& Point, const FVector& 
     Tire.StillTime=0;
     Tire.Stamped=Stationary;
 
-    // Project onto the actual pavement including its grade and painted lines.
+    // Project along the grade so a print follows the bank or ramp.
     // UE decal U runs along local Z, V across Y, and X projects into the ground.
     if (Marks.Num()<=NextMark) Marks.AddDefaulted();
     UDecalComponent* Mark=Marks[NextMark].Get();
@@ -103,17 +105,31 @@ void UCarTireEffects::Deposit(FTire& Tire, const FVector& Point, const FVector& 
         Marks[NextMark]=Mark;
     }
     NextMark=(NextMark+1)%MaxMarks;
-    Mark->DecalSize=FVector(5.,Width*.52f,Stationary ? 11.f : Distance*.54f);
+    // Compacted paths vary a little with the ground and spread as the
+    // tread scrubs sideways. Sample in world space so repeat passes agree.
+    const float Texture=Ground ? FMath::PerlinNoise2D(FVector2D(Center.X,Center.Y)*.012) : 0.f;
+    const float HalfWidth=Width*(Ground ? .54f+.075f*Opacity+.054f*Texture : .52f);
+    Mark->DecalSize=FVector(Ground?8.:5.,HalfWidth,Stationary ? 11.f : Distance*(Ground?.57f:.54f));
     Mark->SetWorldLocationAndRotation(Center,FRotationMatrix::MakeFromZX(Along,-FVector::UpVector).ToQuat());
-    Mark->SetDecalColor(FLinearColor(.006f,.006f,.007f,Opacity));
+    FLinearColor Tint(.006f,.006f,.007f,Opacity);
+    switch(Tire.Trace) {
+    case ETrace::Snow: Tint=FLinearColor(.095f,.17f,.26f,Opacity);break;
+    case ETrace::Soil: Tint=FLinearColor(.065f,.029f,.012f,Opacity);break;
+    case ETrace::Gravel: Tint=FLinearColor(.082f,.062f,.046f,Opacity);break;
+    default:break;
+    }
+    Tint.A=FMath::Clamp(Tint.A*(1.f+.29f*Texture),0.f,1.f);
+    Mark->SetDecalColor(Tint);
     if (!Mark->IsRegistered()) Mark->RegisterComponent();
-    Mark->SetFadeOut(35.f,15.f,false);
+    Mark->SetFadeOut(Ground?48.f:35.f,15.f,false);
 }
 
 void UCarTireEffects::Spray(FTire& Tire, const FVector& Point, const FVector& Velocity, const FVector& Kick,
-    const FVector& Outward, const TireResponse::FOutput& Output, float Delta)
+    const FVector& Outward, const TireResponse::FOutput& Output, float Delta, bool SprayWater)
 {
     const bool Dirt=Output.Dirt>0;
+    const bool Trail=Dirt && !SprayWater && Tire.Trace!=ETrace::Rubber;
+    const bool Snow=Tire.Trace==ETrace::Snow;
     const float Amount=Dirt ? Output.Dirt : Output.Smoke;
     auto Range=[this](float A,float B) { return Random.FRandRange(A,B); };
     auto Emit=[&](float& Budget,float Rate,bool Chip) {
@@ -134,12 +150,37 @@ void UCarTireEffects::Spray(FTire& Tire, const FVector& Point, const FVector& Ve
             P.Size=Chip ? Range(2.1f,4.5f) : Range(55,82);
             P.Color=Chip ? FLinearColor(.062f,.036f,.018f,.98f) :
                 Dirt ? FLinearColor(.38f,.257f,.145f,.15f) : FLinearColor(.61f,.64f,.66f,.062f);
+            if(Trail) {
+                // Throw larger clumps in a low arc. Fine powder fans out
+                // beside the body and hangs in the wake as it slows.
+                const float Energy=FMath::Sqrt(Amount);
+                P.Velocity+=Outward*Range(40,Chip?365:265)*Energy*(Snow?1.35f:1.f);
+                P.Velocity.Z=Lift*(.81f+.74f*Energy)*(Snow?1.22f:1.f);
+                P.Size*=Chip ? Range(1.45f,2.65f) : Range(1.25f,1.8f);
+                P.Life=Chip ? 2.f*P.Velocity.Z/980.f : Snow ? Range(.72f,1.35f) : Range(1.1f,1.95f);
+                if(Snow) {
+                    // Keep some cool shadow in low powder so it stays visible
+                    // against sunlit snow. Finer, higher spray catches the light.
+                    const float Light=Chip ? Range(.14f,1.f) : FMath::SmoothStep(80.f,114.f,Lift);
+                    P.Color=FLinearColor(.16f+.66f*Light,.25f+.66f*Light,.39f+.61f*Light,Chip?.98f:.42f);
+                }
+                else if(!Chip)P.Color=Tire.Trace==ETrace::Soil ?
+                    FLinearColor(.36f,.206f,.094f,.29f) : FLinearColor(.41f,.322f,.227f,.26f);
+            }
+            if(SprayWater) {
+                const float Splash=FMath::Clamp(float(Velocity.Size2D())*.0007f,.25f,1.f);
+                P.Velocity=Outward*Range(130,450)*Splash-.15*Velocity;
+                P.Velocity.Z=Range(170,420)*Splash;
+                P.Size=Chip ? Range(2,5) : Range(24,55);
+                P.Life=Chip ? 2.f*P.Velocity.Z/980.f : Range(.15f,.38f);
+                P.Color=Chip ? FLinearColor(.62f,.75f,.82f,.83f) : FLinearColor(.56f,.69f,.75f,.32f);
+            }
             P.Color.A*=Range(.72f,1.f)*(Chip ? 1.f : FMath::Sqrt(Amount));
         }
     };
     const float PuffRate=FMath::Min(48.f,10.f+.024f*float(Velocity.Size2D()));
-    Emit(Tire.Puffs,PuffRate*FMath::Sqrt(Amount),false);
-    if (Dirt) Emit(Tire.Chips,34.f*Amount,true);
+    Emit(Tire.Puffs,PuffRate*(Trail?1.38f:1.f)*FMath::Sqrt(Amount),false);
+    if (Dirt) Emit(Tire.Chips,(SprayWater?130.f:Trail?(Snow?84.f:74.f):34.f)*Amount,true);
 }
 
 void UCarTireEffects::DrawParticles(float Delta)
@@ -216,23 +257,49 @@ void UCarTireEffects::Update(ACarPawn& Car, float Delta)
         const FVector Forward=Heading.GetForwardVector();
         const float Along=FVector::DotProduct(Velocity,Forward);
         const bool Reverse=FMath::Abs(Along)<35.f ? M->GetCurrentGear()<0 : Along<0;
-        const bool Loose=LooseSurface(Car,W);
+        const bool Loose=Car.OnSnow() || LooseSurface(Car,W);
+        const bool Trail=Loose && (Car.OnLooseCourse() || Car.HillCourse);
+        const float Wet=Car.bDirtPad ? DirtGround::Wetness(W.ContactPoint) : 0.f;
+        const bool Water=Wet>.015f && !Car.OnSnow();
+        static const FName Gravel(TEXT("PM_LooseGravel"));
+        const ETrace Trace=!Trail ? ETrace::Rubber : Car.OnSnow() ? ETrace::Snow :
+            W.PhysMaterial.IsValid() && W.PhysMaterial->GetFName()==Gravel ? ETrace::Gravel : ETrace::Soil;
+        if(Tire.Trace!=Trace) {
+            Tire.Ink=0;
+            Tire.Trace=Trace;
+        }
         const TireResponse::FContact Contact{W.SpringForce*.01f,Speed,W.SlipMagnitude*(Reverse ? -.01f : .01f),
             FMath::Abs(W.SkidMagnitude)*.01f,FMath::Abs(FMath::RadiansToDegrees(W.SlipAngle)),
             FMath::Abs(W.DriveTorque)>20.f,W.BrakeTorque>20.f,Loose};
-        const auto Output=Tire.Response.Update(Contact,Delta);
-        const float Ink=Output.Rubber>.025f ? Output.Rubber : 0.f;
-        if (Loose) Tire.Ink=0;
-        else if (Ink>0 || Tire.Ink>0) {
+        auto Output=Tire.Response.Update(Contact,Delta);
+        float Ink=Output.Rubber>.025f ? Output.Rubber : 0.f;
+        if(Trail) {
+            const float Churn=FMath::SmoothStep(.35f,4.f,FMath::Max(FMath::Abs(Contact.Slip),Contact.Lateral));
+            const float Load=FMath::SmoothStep(100.f,2600.f,Contact.Load);
+            const float Roll=FMath::SmoothStep(.6f,14.f,Speed);
+            const float Spray=Load*(Roll*(Car.OnSnow()?.85f:.66f)+Churn*.8f);
+            Output.Dirt=FMath::Clamp(FMath::Max(Output.Dirt,Spray)*(I<2?.78f:1.18f),0.f,1.f);
+            const float Print=Car.OnSnow()?.78f:Trace==ETrace::Gravel?.38f:.51f;
+            Ink=FMath::Min(.98f,(Print+.38f*Churn)*(.4f+.6f*Load));
+            // Break the stroke at the shoreline so it never bridges ice or water.
+            if(Wet>.015f) {
+                Ink=Tire.Ink=0;
+                Output.Dirt=Water ? FMath::SmoothStep(.4f,9.f,Speed) : 0.f;
+            }
+        }
+        if (Ink>0 || Tire.Ink>0) {
             Deposit(Tire,W.ContactPoint,Forward,Wheel->WheelWidth,Speed,Ink,Delta);
             if (Ink==0) Tire.Ink=0;
         }
         if (Output.Dirt>0 || Output.Smoke>0) {
             // Eject loose material behind the rolling tread, including in reverse.
-            const FVector Kick=Loose ? (-.13f*Velocity-.55f*Forward*W.SlipMagnitude).GetClampedToMaxSize(475.f)
-                                      : -.45f*Forward*FMath::Clamp(W.SlipMagnitude,-200.f,300.f);
+            // A sliding tire throws material out across its path. Only
+            // excess forward tread speed contributes to the rearward jet.
+            const FVector Spin=Forward*(Reverse?-1.:1.)*FMath::Max(0.f,Contact.Slip)*100.;
+            const FVector Kick=Loose ? (-.16f*Velocity-.65f*Spin-.38f*(Velocity-Forward*Along)).GetClampedToMaxSize(650.f)
+                                     : -.45f*Forward*FMath::Clamp(W.SlipMagnitude,-200.f,300.f);
             const FVector Outward=(I%2 ? 1. : -1.)*Heading.GetRightVector();
-            Spray(Tire,W.ContactPoint,Velocity,Kick,Outward,Output,Delta);
+            Spray(Tire,W.ContactPoint,Velocity,Kick,Outward,Output,Delta,Water);
         }
     }
     DrawParticles(Delta);

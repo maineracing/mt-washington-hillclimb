@@ -32,8 +32,8 @@ struct FWheelProfile
     FWheelFeel Feel;
     bool InvertForce = false;
     float MotorForce(float Torque) const;
-    enum { Up, Down, Reverse, Camera, Restart, Rejoin, Count };
-    int32 Buttons[Count] = {-1,-1,-1,-1,-1,-1};
+    enum { Up, Down, Reverse, Camera, Restart, Rejoin, Handbrake, Count };
+    int32 Buttons[Count] = {-1,-1,-1,-1,-1,-1,-1};
     bool Valid(bool SeparatePedals) const;
     float Turn(const FWheelSample& Sample) const;
     bool Save(const FString& Path) const;

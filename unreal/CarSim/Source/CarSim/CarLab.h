@@ -14,6 +14,7 @@
 #include "CarLapGhost.h"
 #include "CarHillClimb.h"
 #include "CarDriverAids.h"
+#include "CarTires.h"
 #include "CarLab.generated.h"
 
 UCLASS() class CARSIM_API UCarFrontWheel : public UChaosVehicleWheel {
@@ -153,6 +154,7 @@ public:
     // The onboard clock starts with the car already moving at about 20 km/h.
     double HillGridOffsetCm() const { return bRaceHill ? -165. : -550.; }
     bool IsRaceHill() const { return HillCourse && bRaceHill; }
+    bool UsesRaceCar() const { return bRaceHill && (HillCourse || bOnCircuit || bDirtPad); }
     bool bHillSequential = false;
     void ToggleTransmission();
     void GearStickInput(float Value);
@@ -165,13 +167,19 @@ public:
     void HandbrakeOn();
     void HandbrakeOff();
     void SetupToggle();
-    static constexpr int32 SetupCount=15;
-    static constexpr int32 TractionRow=SetupCount;
+    float FrontBiasPct=0; // Zero keeps the car's original brake proportioning.
+    static constexpr int32 BiasRow=15;
+    static constexpr int32 SetupCount=BiasRow+1;
+    static constexpr int32 TireTypeRow=SetupCount;
+    static constexpr int32 BalanceRow=TireTypeRow+1;
+    static constexpr int32 TractionRow=BalanceRow+1;
     static constexpr int32 ABSRow=TractionRow+1;
     static constexpr int32 EngineVolumeRow=ABSRow+1;
     static constexpr int32 TireVolumeRow=EngineVolumeRow+1;
     static constexpr int32 GarageRowCount=TireVolumeRow+1;
     FCarDriverAids DriverAids;
+    ECarTire TireType=ECarTire::Racing;
+    EDirtBalance DirtBalance=EDirtBalance::Sport;
     int32 EngineVolume=100, TireVolume=100;
     void LoadAudioPreferences();
     void SetupUp(){if(bHistoryOpen)SelectBenchHistory(-1);else SetupRow=(SetupRow+GarageRowCount-1)%GarageRowCount;}
@@ -186,6 +194,21 @@ public:
     float EstimatedAxleFrequencyHz(bool Front) const;
     void OpenGarage();
     void DriveTrack();
+    void DriveRally();
+    void RecoverRally();
+    bool OnRally() const { return bOnCircuit && bRally; }
+    bool OnLooseCourse() const { return OnRally() || bDirtPad; }
+    bool bDirtPad=false;
+    bool bWinterPad=false;
+    bool OnSnow() const { return bDirtPad && bWinterPad; }
+    void DriveDirtPad(){StartDirtPad(false);}
+    void DriveWinterPad(){StartDirtPad(true);}
+    void StartDirtPad(bool Winter);
+    void JumpStart();
+    float FlightTime=0,LastFlight=0;
+    bool bWasGrounded=false;
+    UPROPERTY(Transient) TObjectPtr<AActor> DirtSite;
+    class USplineComponent* CircuitRoute() const;
     void DriveHillClimb();
     void DriveHillClimbInView(ECarDriveView View);
     void RecoverHillClimb();
@@ -207,7 +230,27 @@ public:
     void SaveSetup();
     void LoadSetup();
     void RestoreBaseline();
-    void NextSetupSlot(){if(bTraceOpen){if(!bSkidTrace)TraceCorner=(TraceCorner+1)%4;}else if(!bHistoryOpen)SetupSlot=(SetupSlot+1)%3;}
+    static constexpr int32 SlotCount=6;
+    void NextSetupSlot(){if(bTraceOpen){if(!bSkidTrace)TraceCorner=(TraceCorner+1)%4;}else if(!bHistoryOpen)SetupSlot=(SetupSlot+1)%SlotCount;}
+    void OpenSetups();
+    void RefreshSlots();
+    void LoadStartupSetup();
+    void ToggleStartupSetup();
+    void ShowSetupFolder();
+    void BeginRenameSetup();
+    void EndRenameSetup();
+    void RenameSetup(const FString& NewName);
+    FString SetupTip(int32 Row) const;
+    TSharedPtr<class SWidget> RenamePanel;
+    TSharedPtr<class SEditableTextBox> NameEditor;
+    FString SetupTitle;
+    int32 NamedSlot=INDEX_NONE;
+    int32 StartupSlot=INDEX_NONE;
+    int32 HelpTopic=0;
+    FString SlotSummary[SlotCount];
+    FString SlotDetails[SlotCount];
+    FString SlotMessage;
+    bool bConfirmSave=false;
     bool SaveSetupFile(const FString& Path) const;
     bool LoadSetupFile(const FString& Path);
     static bool IsSetupJsonValid(const TSharedPtr<class FJsonObject>& Object);
@@ -220,6 +263,18 @@ public:
     void UpdateTrackDriver(float Delta);
     void GarageAction(FName Action);
     void MenuAction(FName Action);
+    void OpenTracks();
+    void OpenControls();
+    void QuickKey(FKey Key);
+    void QuickAction(FName Action);
+    void CloseQuickMenu();
+    UPROPERTY(Transient) TObjectPtr<UInputComponent> QuickInput;
+    void OpenPresets();
+    void ApplyPreset(int32 Index);
+    int32 PresetChoice=0;
+    enum class EQuickPage { Closed, Tracks, Controls, Setups, Presets, Help };
+    EQuickPage QuickPage=EQuickPage::Closed;
+    int32 TrackChoice=0;
     void EnableMenuInput();
     void ControllerAccept();
     void ControllerRelease();
@@ -234,8 +289,9 @@ public:
     void ControllerDown(){if(bControllerMenuOpen)ControllerMenuStep(1);else if(bSetupOpen)SetupDown();else ToggleTransmission();}
     void ControllerLeft(){if(bControllerMenuOpen)ControllerMenuStep(-1);else if(bSetupOpen)SetupLess();}
     void ControllerRight(){if(bControllerMenuOpen)ControllerMenuStep(1);else if(bSetupOpen)SetupMore();}
-    static constexpr int32 ControllerMenuCount=10;
+    static constexpr int32 ControllerMenuCount=9;
     bool bControllerMenuOpen=false,bControllerHandbrakeHeld=false;
+    bool bWheelHandbrakeHeld=false;
     int32 ControllerMenuSelection=0;
     void StartBench();
     void CancelBench();
@@ -395,7 +451,11 @@ private:
     FString Telemetry;
     void FlushTelemetry();
     void WriteSetupEvent();
-    void ResetToTransform(const FTransform& Transform);
+    void ResetToTransform(const FTransform& Transform,bool DirtPad=false);
+    void StartCircuit(bool Rally);
+    bool bRally=false;
+    UPROPERTY(Transient) TObjectPtr<USplineComponent> RallyRoute;
+    USplineComponent* BuildRallyCourse();
     void UpdateLimitDriver(float Delta, float Distance, const FVector& Nearest);
     float LastTrackDistance=0,DistanceThisLap=0;
     bool bTrackDistanceValid=false;
@@ -418,6 +478,7 @@ public:
     void DrawSpringComparison(ACarPawn* Car);
     void DrawTour(ACarPawn* Car);
     void DrawMenuBar(ACarPawn* Car,float Scale,float Width);
+    void DrawQuickMenu(ACarPawn& Car);
     void DrawCornerHistory(const ACarPawn* Car,int32 Wheel,float X,float Y,float W,float H,float Scale,float MaxLoad);
     void DrawWheelTelemetry(ACarPawn* Car,float Scale,float X,float Y,float Width);
     void DrawHillStage(const ACarPawn& Car,float Scale,float Width,float Height);
@@ -447,6 +508,13 @@ private:
     TArray<float> SettledLoads;
     void FinishTest(ACarPawn* Car);
     void FinishAITest(ACarPawn* Car);
+    void TickCircuitHandlingTest(ACarPawn* Car);
+    void TickRallyTest(ACarPawn* Car,float Delta);
+    void TickRallyBrakeTest(ACarPawn* Car);
+    void TickDirtPadTest(ACarPawn* Car);
+    void TickSeasonTest(ACarPawn* Car);
+    void TickTireTypesTest(ACarPawn* Car);
+    float GravelTime=0, DirtTime=0;
     void FinishGarageTest(ACarPawn* Car);
     void FinishHistoryTest(ACarPawn* Car);
     void FinishTraceTest(ACarPawn* Car);

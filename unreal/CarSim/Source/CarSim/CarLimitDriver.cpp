@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarMovement.h"
 #include "CarSteeringMap.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -27,7 +28,7 @@ const TCHAR* FLimitDriverState::StatusText(float Brake) const
 void ACarPawn::UpdateLimitDriver(float Delta, float Distance, const FVector& Nearest)
 {
     auto& Driver = LimitDriver;
-    const auto* Route = LabTrack->Route.Get();
+    const auto* Route = CircuitRoute();
     const float Length = Route->GetSplineLength();
     const float Speed = GetVelocity().Size2D() * .01f;
     // Cache signed curvature at approximately five-metre intervals. Sample both
@@ -63,13 +64,20 @@ void ACarPawn::UpdateLimitDriver(float Delta, float Distance, const FVector& Nea
         const auto& W = M->GetWheelState(I);
         if (!W.bIsValid || !W.bInContact) continue;
         ++Contacts;
-        GripSum += W.PhysMaterial.IsValid() ? W.PhysMaterial->Friction : .7f;
+        GripSum += W.PhysMaterial.IsValid() ? W.PhysMaterial->Friction *
+            CarTires::Contact(TireType,W.PhysMaterial->GetFName()).Grip : .7f;
         SlipDeg[I/2] = FMath::Max(SlipDeg[I/2], FMath::Abs(FMath::RadiansToDegrees(W.SlipAngle)));
         if (W.bIsSlipping) Wheelspin = FMath::Max(Wheelspin, W.SlipMagnitude * .01f);
     }
     Driver.FrontSlipDeg = FMath::FInterpTo(Driver.FrontSlipDeg, SlipDeg[0], Delta, 8.f);
     Driver.RearSlipDeg = FMath::FInterpTo(Driver.RearSlipDeg, SlipDeg[1], Delta, 8.f);
-    const float GripAccel = FMath::Clamp((Contacts ? GripSum / Contacts : .7f) * TireGrip * 9.81f, 1.f, 16.f);
+    // Plan against the front axle at static load. Leave the extra rear grip
+    // and speed-dependent downforce in reserve for line corrections.
+    const bool Race=UsesRaceCar();
+    // ApplySetup configures the wheel archetype used to build the Chaos sim.
+    const float Grip = Race ? GetDefault<UCarFrontWheel>()->FrictionForceMultiplier *
+        CastChecked<UCarMovement>(M)->Handling.GripScale : TireGrip;
+    const float GripAccel = FMath::Clamp((Contacts ? GripSum / Contacts : .7f) * Grip * 9.81f, 1.f, 16.f);
     const float Bend = Curvature(2.f + Speed*.12f);
     const FVector Tangent = Route->GetDirectionAtDistanceAlongSpline(Distance,ESplineCoordinateSpace::World);
     const FVector Right(-Tangent.Y,Tangent.X,0);
@@ -79,8 +87,10 @@ void ACarPawn::UpdateLimitDriver(float Delta, float Distance, const FVector& Nea
     const float Correction = FMath::Atan2(-1.05f*OffsetM,FMath::Max(5.f,Speed));
     const float DesiredYawRate = Speed*Bend + 1.5f * (HeadingError + Correction);
     const float YawError = DesiredYawRate - GetMesh()->GetPhysicsAngularVelocityInRadians().Z;
-    const float FrontLimit = FMath::Max(1.f,2.6f*TireGrip);
-    const float RearLimit = FMath::Max(1.f,2.2f*TireGrip);
+    // On the race tires both lateral demand and grip scale with TireGrip.
+    // Ease off near the shoulder of the initial, steeper slip response.
+    const float FrontLimit = Race ? 1.6f : FMath::Max(1.f,2.6f*TireGrip);
+    const float RearLimit = Race ? 1.4f : FMath::Max(1.f,2.2f*TireGrip);
     const bool Sliding = Driver.FrontSlipDeg > FrontLimit || Driver.RearSlipDeg > RearLimit;
     const float WheelAngle = FMath::RadiansToDegrees(FMath::Atan(Driver.WheelbaseM * Bend));
     const float FeedForward = Driver.SteeringMap ? Driver.SteeringMap->CommandForMeanAngle(WheelAngle,Speed,MaxSteeringDeg) : 3.2f*Bend;
