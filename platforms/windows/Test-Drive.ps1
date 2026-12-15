@@ -1,19 +1,22 @@
 param(
     [switch] $Packaged,
+    [string] $PackageDir,
     [switch] $ProTelemetry,
     [switch] $RallyKit,
     [switch] $StagePreview,
     [switch] $StageLab,
-    [ValidateSet('venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types', 'menu', 'tire_effects', 'rally_stage')]
+    [ValidateSet('venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types', 'menu', 'tire_effects', 'rally_stage', 'physics', 'grip_front', 'grip_rear', 'grip_brake', 'grip_loose', 'hill_gravel_audio', 'hill_sound')]
     [string[]] $Tests = @('venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types')
 )
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $project = "$root\unreal\CarSim\CarSim.uproject"
+if ($PackageDir) { $Packaged = $true }
 if ($Packaged) {
     # Launch the game directly so the process handle belongs to the test.
-    $exe = "$root\builds\windows\CarSim\Binaries\Win64\CarSim-Win64-Shipping.exe"
+    if (!$PackageDir) { $PackageDir = "$root\builds\windows" }
+    $exe = (Resolve-Path -LiteralPath "$PackageDir\CarSim\Binaries\Win64\CarSim-Win64-Shipping.exe").Path
     # Shipping builds ignore Unreal's -benchmark and -fps options.
     $prefix = @('-Deterministic')
 } else {
@@ -28,7 +31,7 @@ if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing executable $
 $output = "$root\builds\tests\$([guid]::NewGuid())"
 New-Item -ItemType Directory -Path $output | Out-Null
 Write-Host "Test reports in $output"
-function Invoke-DrivingTest([string] $test, [string] $name, [string] $setupFile) {
+function Invoke-DrivingTest([string] $test, [string] $name, [string] $setupFile, [string[]] $extra) {
     $report = "$output\$name.json"
     if ($RallyKit -and $test -in @('venues','rally_stage')) {
         # Exercise the installed models without touching the author's local placements.
@@ -58,10 +61,37 @@ function Invoke-DrivingTest([string] $test, [string] $name, [string] $setupFile)
     if ($StagePreview -and $test -eq 'rally_stage') {
         $render = @('-StagePreview','-RenderOffscreen','-windowed','-ResX=1280','-ResY=720')
     }
-    $options = $prefix + $render + @(
-        '-unattended', '-nosplash', '-nosound',
+    $clock = $prefix
+    $sound = @('-nosound')
+    $audioMetric = @{
+        grip_front='tire_rms'; grip_rear='tire_rms'; grip_brake='lock_brake_rms'
+        grip_loose='gravel_slide_rms'; hill_gravel_audio='gravel_difference_rms'; hill_sound='mix_rms'
+    }[$test]
+    if ($audioMetric) {
+        # Shipping ignores editor console commands. Apply mixer settings only to this test profile.
+        $config = New-Item -ItemType Directory -Path "$output\$name\Saved\Config\Windows" -Force
+        @('[/Script/Engine.Engine]', 'bUseFixedFrameRate=True', 'FixedFrameRate=120',
+          '[Audio]', 'UnfocusedVolumeMultiplier=1.0', '[ConsoleVariables]',
+          'au.nrt.RenderEveryTick=0', 'au.NeverMuteNonRealtimeAudioDevices=1') |
+            Set-Content -LiteralPath "$config\Engine.ini" -Encoding ascii
+        $sound = @('-DeterministicAudio','-AllowAudio')
+        if ($Packaged) {
+            # -Deterministic forces 30 Hz in Shipping and takes precedence over FixedFrameRate.
+            $clock = @('-FixedSeed','-CarLogEveryFrame')
+        } else {
+            $clock = @("`"$project`"", '-game', '-UseFixedTimeStep', '-FPS=120')
+            $sound += @('-ExecCmds="au.nrt.RenderEveryTick 0,au.NeverMuteNonRealtimeAudioDevices 1"',
+                        '-ini:Engine:[Audio]:UnfocusedVolumeMultiplier=1.0')
+        }
+    }
+    if ($Packaged -and $test -match '^(bump|step_|phase_|spatial_|skidpad_(left|right))') {
+        $clock = @('-UseFixedTimeStep','-FPS=120')
+    }
+    $options = $clock + $render + $sound + @(
+        '-unattended', '-nosplash',
         "-UserDir=`"$output\$name`"", "-CarTest=$test", "-CarReportPath=`"$report`""
     )
+    if ($extra) { $options += $extra }
     if ($StageLab -and $test -eq 'rally_stage') { $options += '-StageLab' }
     if ($ProTelemetry) { $options += '-CarLogEveryFrame' }
     if ($name -eq 'brake_turn_lab') { $options += '-CarHillLab' }
@@ -80,6 +110,9 @@ function Invoke-DrivingTest([string] $test, [string] $name, [string] $setupFile)
     if ($process.ExitCode -ne 0 -or $result.test -ne $test -or $result.passed -ne $true) {
         throw "FAIL $name (exit $($process.ExitCode)). Check $report"
     }
+    if ($audioMetric -and !($result.$audioMetric -gt 0)) {
+        throw "Missing or silent $audioMetric in $report. Check the build supports $test."
+    }
     if ($RallyKit -and $test -eq 'venues' -and $result.rallykit_models -ne $objects.Count) {
         throw "Expected $($objects.Count) RallyKit models. Check $report"
     }
@@ -90,6 +123,12 @@ function Invoke-DrivingTest([string] $test, [string] $name, [string] $setupFile)
 }
 
 foreach ($test in $Tests) {
+    if ($test -eq 'physics') {
+        if (!$Packaged) { throw 'Use -Packaged or -PackageDir for the Win64 physics benchmark.' }
+        . "$PSScriptRoot\PhysicsBenchmarks.ps1"
+        Invoke-PhysicsBenchmarks
+        continue
+    }
     $result = Invoke-DrivingTest $test $test
     Write-Host "PASS $test"
     if ($test -eq 'brake_turn') {

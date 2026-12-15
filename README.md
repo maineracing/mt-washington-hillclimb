@@ -188,6 +188,8 @@ builds\tests\prints.exe
 
 Each test exits silently with status zero on success. The [source checks](.github/workflows/source-checks.yml) run on macOS and Windows. They do not build Unreal or test gameplay.
 
+For the [packaged physics benchmarks](benchmarks/README.md), run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests physics` from PowerShell. The guide includes the original and current suspension measurements, skidpad results, tire audio checks and known failures. Raw recordings stay in `builds/tests/`.
+
 For an Unreal recording, launch the rebuilt editor in game mode with `-CarTest=grip_brake -UseFixedTimeStep -FPS=120 -DeterministicAudio -AllowAudio -ExecCmds="au.nrt.RenderEveryTick 0,au.NeverMuteNonRealtimeAudioDevices 1" -ini:Engine:[Audio]:UnfocusedVolumeMultiplier=1.0`. Check `Saved/Tests/grip_brake_abs.wav` and `grip_brake_lock.wav` for the same stop with High ABS and with ABS Off. The report compares slip, tire level during braking, fade as speed falls and silence at rest. Use `grip_front` or `grip_rear` for a progressive cornering slide on one axle.
 
 Use `-CarTest=grip_loose` with the same audio flags to compare gravel, dirt and packed snow at 14 m/s. Each four-second recording starts with straight rolling, adds a sideways slide, then locks the rear wheels. Compare `grip_loose_gravel.wav`, `grip_loose_dirt.wav` and `grip_loose_snow.wav` at the same playback volume.
