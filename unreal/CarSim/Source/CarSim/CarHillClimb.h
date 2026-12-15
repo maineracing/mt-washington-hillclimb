@@ -13,6 +13,7 @@ struct FHillPaceNote
     EHillBend Bend;
     int32 GuideKmh;
     FString Label() const;
+    FString RallyCall;
 };
 
 // Local centimetres at uniform horizontal station intervals, baked from the crowned pavement.
@@ -28,6 +29,11 @@ public:
     UPROPERTY(EditInstanceOnly) TArray<TObjectPtr<class UHierarchicalInstancedStaticMeshComponent>> Roadside;
     UPROPERTY(EditInstanceOnly) TArray<double> SplitStations;
     UPROPERTY(EditInstanceOnly) TArray<FString> SplitNames;
+    // Runtime-only gravel stage data. Baked hills retain their original widths.
+    TArray<float> StageHalfWidthCm;
+    double MinElevationCm=0, MaxElevationCm=0;
+    bool IsRallyStage() const { return !StageHalfWidthCm.IsEmpty(); }
+    double EdgeCmAt(double StationM) const;
     FVector At(double StationM) const;
     FTransform Grid(int32 Index, double OffsetCm = 0) const;
     TArray<FHillPaceNote> PaceNotes;

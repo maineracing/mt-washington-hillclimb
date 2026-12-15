@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarMovement.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -211,7 +212,11 @@ void ACarPawn::FinishBumpTest(bool Completed,const FString& Reason){
     TArray<TSharedPtr<FJsonValue>> Loads;double Total=0;for(double V:Bench.LoadIntegral){Total+=V;Loads.Add(MakeShared<FJsonValueNumber>(V));}Metrics->SetArrayField(TEXT("static_corner_loads_n"),Loads);
     Metrics->SetNumberField(TEXT("static_total_load_n"),Total);Metrics->SetNumberField(TEXT("measured_front_weight_fraction"),Total>0?(Bench.LoadIntegral[0]+Bench.LoadIntegral[1])/Total:0);
     Result->SetObjectField(TEXT("metrics"),Metrics);
-    Result->SetStringField(TEXT("limits"),Bump.bSmooth?TEXT("Rigid chassis and raycast wheels over a piecewise-linear raised-cosine road. No tire envelope, separate unsprung bodies, calibrated bump stops or seat/occupant model."):TEXT("Rigid chassis and raycast wheels over sharp rectangular obstacles. No tire envelope, separate unsprung bodies, calibrated bump stops or seat/occupant model."));
+    const FString Contact=UCarMovement::ContactModel()==UCarMovement::EContactModel::Rolling
+        ? TEXT("sampled circular tread profiles") : TEXT("single-point wheel traces");
+    const FString Road=Bump.bSmooth ? TEXT("a piecewise-linear raised-cosine road") : TEXT("sharp rectangular obstacles");
+    Result->SetStringField(TEXT("limits"),TEXT("Rigid chassis with ")+Contact+TEXT(" over ")+Road+
+        TEXT(". No tire carcass deflection, separate unsprung bodies, calibrated bump stops or seat/occupant model."));
     if(!FFileHelper::SaveStringToFile(Bump.Samples,*Bump.SamplePath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)){Result->SetBoolField(TEXT("completed"),false);Result->SetStringField(TEXT("status"),TEXT("Could not save bump sample data"));}
     else {
         TArray<uint8> SavedBytes;

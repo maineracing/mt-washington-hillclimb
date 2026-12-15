@@ -249,6 +249,98 @@ void ACarLabGameMode::TickRallyBrakeTest(ACarPawn* C)
         WriteLabTest(TestName,WorkflowReference.ToSharedRef(),Passed);
     };
     auto* M=C->Movement();
+    if(TestName==TEXT("brake_turn")) {
+        // Same flat lane, entry speed and steering in both directions. Keep
+        // coasting as the control so slowing down alone cannot pass the test.
+        const int Run=WorkflowStage/3, Phase=WorkflowStage%3;
+        const bool Winter=Run>=6;
+        const float Side=Run%6<3 ? 1.f : -1.f;
+        const FString Turn=FString(Winter?TEXT("snow_"):TEXT("soil_"))+(Side>0?TEXT("right_"):TEXT("left_"));
+        const bool Lever=Run%3==1, Pedal=Run%3==2;
+        const TCHAR* Input=Lever?TEXT("lever"):Pedal?TEXT("pedal"):TEXT("coast");
+        const FString Key=Turn+Input;
+        if(!Phase) {
+            C->TireType=ECarTire::Dirt;
+            C->DirtBalance=EDirtBalance::Sport;
+            C->DriverAids={ECarAssist::Off,ECarAssist::Off};
+            C->FrontBiasPct=0;
+            C->StartDirtPad(Winter);
+            if(!C->bDirtPad || C->OnSnow()!=Winter){Finish(false);return;}
+            C->AddActorWorldOffset(FVector(0,-1600,0),false,nullptr,ETeleportType::TeleportPhysics);
+            if(!Run)Report.SetObjectField(TEXT("setup"),C->SetupJson());
+            Report.SetObjectField(Key,MakeShared<FJsonObject>());
+            Elapsed=AIPeakSlipDeg=0;
+            ++WorkflowStage;
+            return;
+        }
+        auto& Result=*Report.GetObjectField(Key);
+        const float Speed=M->GetForwardSpeed()*.01f;
+        if(Phase==1) {
+            C->SetControls(0,0,0);
+            if(Elapsed<.75f)return;
+            if(Elapsed<1.15f){C->GetMesh()->SetPhysicsLinearVelocity(FVector(1400,0,0));return;}
+            Result.SetNumberField(TEXT("entry_m_s"),Speed);
+            if(FMath::Abs(Speed-14.f)>.4f){Finish(false);return;}
+            StartYaw=C->GetActorRotation().Yaw;
+            Elapsed=0;
+            ++WorkflowStage;
+        }
+        if(Lever && Elapsed>=.35f && Elapsed<.65f)C->HandbrakeOn();else C->HandbrakeOff();
+        if(Lever && Elapsed>=.35f && !Result.HasField(TEXT("marker"))) {
+            C->MarkTelemetry();
+            Result.SetNumberField(TEXT("marker"),C->LogMarker);
+        }
+        C->SetControls(0,Pedal && Elapsed>=.35f && Elapsed<.80f ? 1.f : 0.f,Elapsed<.85f ? Side*.46f : 0.f);
+        for(int I=0;I<4;++I) {
+            const auto& W=M->GetWheelState(I);
+            if(!W.bInContact || !W.PhysMaterial.IsValid() || W.PhysMaterial->GetFName()!=TEXT("PM_OffRoad") ||
+               DirtGround::Wetness(W.ContactPoint)>0.f){Report.SetStringField(TEXT("unexpected_contact"),Key);Finish(false);return;}
+        }
+        const float Yaw=Side*FMath::FindDeltaAngleDegrees(StartYaw,float(C->GetActorRotation().Yaw));
+        const float Rate=FMath::Abs(C->GetMesh()->GetPhysicsAngularVelocityInDegrees().Z);
+        AIPeakSlipDeg=FMath::Max3(AIPeakSlipDeg,C->ReadCorner(2).SlipDeg,C->ReadCorner(3).SlipDeg);
+        if(Elapsed>=.55f && Elapsed<.65f) {
+            auto Spin=[&](int I){return FMath::Abs(M->Wheels[I]->GetWheelAngularVelocity());};
+            const float Front=FMath::Min(Spin(0),Spin(1)), Rear=FMath::Max(Spin(2),Spin(3));
+            Result.SetNumberField(TEXT("front_min_rad_s"),Front);
+            Result.SetNumberField(TEXT("rear_max_rad_s"),Rear);
+            if(Lever && (Front<10.f || Rear>.5f))Report.SetStringField(TEXT("wrong_lock"),Key);
+        }
+        if(Elapsed<1.15f) {
+            Result.SetNumberField(TEXT("yaw_deg"),Yaw);
+            Result.SetNumberField(TEXT("travel_deg"),Side*C->GetVelocity().Rotation().Yaw);
+        }
+        if(Elapsed<2.25f)return;
+        if(!Result.HasField(TEXT("exit_m_s"))) {
+            Result.SetNumberField(TEXT("rear_slip_deg"),AIPeakSlipDeg);
+            Result.SetNumberField(TEXT("exit_m_s"),Speed);
+            Result.SetNumberField(TEXT("residual_deg_s"),Rate);
+            Result.SetNumberField(TEXT("exit_yaw_deg"),Yaw);
+        }
+        if(Elapsed<3.f)return;
+        Result.SetNumberField(TEXT("settled_deg_s"),Rate);
+        const double Heading=Result.GetNumberField(TEXT("yaw_deg"));
+        const double Slip=Result.GetNumberField(TEXT("rear_slip_deg"));
+        const auto& Coast=*Report.GetObjectField(Turn+TEXT("coast"));
+        // Both braking inputs must rotate the car into the turn and break
+        // rear grip. Guard against spins, rolling to a stop and one-sided yaw.
+        if((Lever || Pedal) && (Heading<Coast.GetNumberField(TEXT("yaw_deg"))+2.5 ||
+            Slip<Coast.GetNumberField(TEXT("rear_slip_deg"))+4.))
+            Report.SetStringField(TEXT("weak_rotation"),Key);
+        if(Heading<5 || Result.GetNumberField(TEXT("travel_deg"))<5 || Slip>20 ||
+           Yaw>75 || Speed<5 || Rate>8 || !Result.HasField(TEXT("rear_max_rad_s")))
+            Report.SetStringField(TEXT("unstable"),Key);
+        if(Side<0) {
+            const auto& Right=*Report.GetObjectField(FString(Winter?TEXT("snow_right_"):TEXT("soil_right_"))+Input);
+            if(FMath::Abs(Heading-Right.GetNumberField(TEXT("yaw_deg")))>1. ||
+               FMath::Abs(Slip-Right.GetNumberField(TEXT("rear_slip_deg")))>1.)
+                Report.SetStringField(TEXT("asymmetric"),Key);
+        }
+        if(Run<11){++WorkflowStage;return;}
+        Finish(!Report.HasField(TEXT("weak_rotation")) && !Report.HasField(TEXT("unstable")) &&
+               !Report.HasField(TEXT("wrong_lock")) && !Report.HasField(TEXT("asymmetric")));
+        return;
+    }
     if(TestName==TEXT("rear_lock")) {
         const int Run=WorkflowStage/3,Phase=WorkflowStage%3;
         const TCHAR* Names[]={TEXT("soil"),TEXT("gravel"),TEXT("circuit"),TEXT("pad"),TEXT("snow"),TEXT("snow_coast")};

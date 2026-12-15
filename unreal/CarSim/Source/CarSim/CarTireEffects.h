@@ -11,7 +11,8 @@ class UCarTireEffects : public UInstancedStaticMeshComponent
     GENERATED_BODY()
 public:
     UCarTireEffects();
-    void Update(class ACarPawn& Car, float Delta);
+    static uint8 LooseWheelMask(const class ACarPawn& Car);
+    void Update(class ACarPawn& Car, float Delta, uint8 LooseWheels);
     void ResetEffects();
     int32 ActiveParticles() const { return Particles.Num(); }
 

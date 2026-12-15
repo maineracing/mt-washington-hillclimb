@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarVenues.h"
 #include "CarPresets.h"
 #include "Components/InputComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -13,22 +14,18 @@
 
 namespace
 {
-    struct FVenue
+    constexpr int32 TracksPerPage=6;
+
+    int32 CurrentRouteIndex(const ACarPawn& Car)
     {
-        const TCHAR* Name;
-        const TCHAR* Surface;
-        const TCHAR* Description;
-        const TCHAR* Action;
-    };
-    constexpr FVenue Venues[]={
-        {TEXT("Circuit"),TEXT("1.0 KM   /   PAVEMENT"),TEXT("Timed laps and high-speed corners"),TEXT("MenuCircuit")},
-        {TEXT("Mini Rally"),TEXT("931 M   /   GRAVEL + SOIL"),TEXT("Forest loop, ruts and tight bends"),TEXT("MenuRally")},
-        {TEXT("Mount Washington"),TEXT("11.9 KM   /   MIXED"),TEXT("Climb from the toll house to the summit"),TEXT("MenuHill")},
-        {TEXT("Dynamics Pad"),TEXT("OPEN TEST AREA   /   LAB"),TEXT("Braking, skidpad and suspension tests"),TEXT("MenuPad")},
-        {TEXT("Dirt Pad   /   Summer"),TEXT("480 x 380 M   /   SOIL + GRAVEL"),TEXT("Jump, banked turn and puddles"),TEXT("MenuDirt")},
-        {TEXT("Dirt Pad   /   Winter"),TEXT("480 x 380 M   /   SNOW + ICE"),TEXT("Same jump and bank, 2 in of snow"),TEXT("MenuWinter")}
-    };
-    constexpr int32 VenueCount=UE_ARRAY_COUNT(Venues);
+        const auto& Registry=FCarVenueRegistry::Get();
+        if (Car.HillCourse) return Registry.IndexOf(Car.HillRouteKey);
+        using Source=ECarRouteSource;
+        const auto Active=Car.bDirtPad ? (Car.OnSnow()?Source::Winter:Source::Summer) :
+            Car.OnRally() ? Source::Rally : Car.bOnCircuit || Car.bSetupOpen ? Source::Circuit : Source::Lab;
+        return Registry.IndexOf(Registry.Base(Active).Key);
+    }
+
     const FName Pages[]={TEXT("QuickTracks"),TEXT("QuickControls"),TEXT("QuickSetups"),TEXT("QuickPresets"),TEXT("QuickHelp")};
     struct FSetupTopic
     {
@@ -81,7 +78,7 @@ void ACarPawn::OpenTracks()
     auto* PC=Cast<APlayerController>(GetController());
     if (!PC || GetWorld()->IsPaused() || !PC->SetPause(true)) return;
     bControllerMenuOpen=false;
-    TrackChoice=bDirtPad ? (OnSnow()?5:4) : HillCourse ? 2 : OnRally() ? 1 : bOnCircuit || bSetupOpen ? 0 : 3;
+    TrackChoice=FMath::Max(0,CurrentRouteIndex(*this));
     QuickPage=EQuickPage::Tracks;
     if (!QuickInput) {
         QuickInput=NewObject<UInputComponent>(this);
@@ -92,7 +89,7 @@ void ACarPawn::OpenTracks()
             EKeys::Left,EKeys::Right,EKeys::Enter,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Down,
             EKeys::Gamepad_DPad_Left,EKeys::Gamepad_DPad_Right,EKeys::Gamepad_FaceButton_Bottom,
             EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder,
-            EKeys::Gamepad_Special_Right,EKeys::Insert,EKeys::K,EKeys::L,EKeys::N,EKeys::S,
+            EKeys::Gamepad_Special_Right,EKeys::Insert,EKeys::PageDown,EKeys::K,EKeys::L,EKeys::N,EKeys::S,EKeys::W,
             EKeys::Gamepad_FaceButton_Left,EKeys::Gamepad_FaceButton_Top})
             QuickInput->BindKey(Key,IE_Pressed,this,&ACarPawn::QuickKey).bExecuteWhenPaused=true;
     }
@@ -158,6 +155,7 @@ void ACarPawn::QuickKey(FKey Key)
         QuickAction(TEXT("QuickBack"));
     else if (Key==EKeys::F2) QuickAction(TEXT("QuickWheel"));
     else if (Key==EKeys::Insert) QuickAction(TEXT("QuickSetups"));
+    else if (Key==EKeys::PageDown) ReviewTelemetry();
     else if (Key==EKeys::Slash) QuickAction(TEXT("QuickControls"));
     else if (Key==EKeys::Tab || Key==EKeys::Gamepad_LeftShoulder || Key==EKeys::Gamepad_RightShoulder) {
         const int Current=int32(QuickPage)-1;
@@ -182,6 +180,8 @@ void ACarPawn::QuickKey(FKey Key)
         else if(Up || Down || Left || Right)
             QuickAction(FName(*FString::Printf(TEXT("QuickSlot%d"),(SetupSlot+SlotCount+(Up?-2:Down?2:Left?-1:1))%SlotCount)));
     }
+    else if (QuickPage==EQuickPage::Tracks && (Key==EKeys::W || Key==EKeys::Gamepad_FaceButton_Left))
+        QuickAction(TEXT("QuickWear"));
     else if (Key==EKeys::Enter || Key==EKeys::Gamepad_FaceButton_Bottom) {
 #if PLATFORM_WINDOWS
         QuickAction(QuickPage==EQuickPage::Tracks ? TEXT("QuickDrive") : TEXT("QuickWheel"));
@@ -197,7 +197,8 @@ void ACarPawn::QuickKey(FKey Key)
         }
     }
     else if (QuickPage==EQuickPage::Tracks && (Up || Down || Left || Right)) {
-        TrackChoice=(TrackChoice+VenueCount+(Up?-2:Down?2:Left?-1:1))%VenueCount;
+        const int32 Count=FCarVenueRegistry::Get().Routes().Num();
+        if (Count) TrackChoice=(TrackChoice+Count+(Up?-2:Down?2:Left?-1:1))%Count;
     }
 }
 
@@ -218,6 +219,7 @@ void ACarPawn::QuickAction(FName Action)
     if (Action==TEXT("QuickHelp")) { QuickPage=EQuickPage::Help; return; }
     if (Action==TEXT("QuickTracks")) { OpenTracks(); return; }
     if (Action==TEXT("QuickControls")) { OpenControls(); return; }
+    if (Action==TEXT("QuickReview")) { ReviewTelemetry(); return; }
     if (Action==TEXT("QuickGarage")) { CloseQuickMenu(); MenuAction(TEXT("MenuGarage")); return; }
     if (QuickPage==EQuickPage::Help) {
         for(int I=0;I<TopicCount;++I)
@@ -245,6 +247,8 @@ void ACarPawn::QuickAction(FName Action)
         return;
     }
     if (QuickPage==EQuickPage::Controls) {
+        if(Action==TEXT("QuickLogs")){ShowTelemetryFolder();return;}
+        if(Action==TEXT("QuickRate")){bLogEveryFrame=!bLogEveryFrame;return;}
         for (int I=0;I<3;++I) {
             if (Action!=FName(*FString::Printf(TEXT("QuickLever%d"),I))) continue;
             CastChecked<UCarMovement>(Movement())->SetRallyBrakeLevel(I);
@@ -256,12 +260,33 @@ void ACarPawn::QuickAction(FName Action)
         }
         return;
     }
-    for(int32 I=0; I<VenueCount; ++I)
+    const auto& Routes=FCarVenueRegistry::Get().Routes();
+    if (!Routes.IsValidIndex(TrackChoice)) return;
+    if(Action==TEXT("QuickWear") && Routes[TrackChoice].Source==ECarRouteSource::Rally){
+        SetRoadWear(!bRoadWear);
+        return;
+    }
+    if (Action==TEXT("QuickNext")) {
+        TrackChoice=(TrackChoice/TracksPerPage+1)*TracksPerPage;
+        if (TrackChoice>=Routes.Num()) TrackChoice=0;
+        return;
+    }
+    for(int32 I=0; I<Routes.Num(); ++I)
         if(Action==FName(*FString::Printf(TEXT("QuickVenue%d"),I))) { TrackChoice=I; return; }
     if (Action==TEXT("QuickDrive")) {
         CloseQuickMenu();
-        if (TrackChoice==2 && HillCourse) return;
-        MenuAction(Venues[TrackChoice].Action);
+        const auto& Route=Routes[TrackChoice];
+        switch (Route.Source) {
+        case ECarRouteSource::Circuit: MenuAction(TEXT("MenuCircuit")); break;
+        case ECarRouteSource::Rally: MenuAction(TEXT("MenuRally")); break;
+        case ECarRouteSource::Lab: MenuAction(TEXT("MenuPad")); break;
+        case ECarRouteSource::Summer: MenuAction(TEXT("MenuDirt")); break;
+        case ECarRouteSource::Winter: MenuAction(TEXT("MenuWinter")); break;
+        case ECarRouteSource::RallyStage:
+        case ECarRouteSource::Hill:
+            if (!HillCourse || HillRouteKey!=Route.Key) DriveHillRoute(Route);
+            break;
+        }
     }
 }
 
@@ -307,14 +332,21 @@ void ACarLabHUD::DrawQuickMenu(ACarPawn& Car)
     Button(TEXT("QuickBack"),Car.bSetupOpen ? TEXT("BACK    ESC / B") : TEXT("RESUME    ESC / B"),763,42,202,false);
     Rect(35,116,930,1,Tile);
     if (Tracks) {
-        for (int I=0; I<VenueCount; ++I) {
-            const auto& V=Venues[I];
+        const auto& Routes=FCarVenueRegistry::Get().Routes();
+        const int32 First=Car.TrackChoice/TracksPerPage*TracksPerPage;
+        if (Routes.Num()>TracksPerPage)
+            Button(TEXT("QuickNext"),FString::Printf(TEXT("NEXT    %d / %d"),First/TracksPerPage+1,
+                FMath::DivideAndRoundUp(Routes.Num(),TracksPerPage)),497,489,190,false);
+        for (int I=First; I<FMath::Min(First+TracksPerPage,Routes.Num()); ++I) {
+            const auto& V=Routes[I];
+            const auto Source=V.Source;
+            const bool Winter=Source==ECarRouteSource::Winter;
             const bool Chosen=Car.TrackChoice==I;
-            const float L=35+(I%2)*473,T=134+(I/2)*115;
+            const float L=35+(I%2)*473,T=134+((I-First)/2)*115;
             const float W=457;
             Rect(L,T,W,104,Chosen ? Selected : Tile);
             if (Chosen) Rect(L,T,5,104,Mint);
-            Text(V.Surface,L+21,T+11,.84f,I==1 || I==4 ? Gold : Mint);
+            Text(V.Summary,L+21,T+11,.84f,V.SuggestDirt() ? Gold : Mint);
             Text(V.Name,L+21,T+35,1.45f,Ink);
             Text(V.Description,L+21,T+74,.9f,Muted);
             // Small schematic icons, independent of which course is loaded.
@@ -329,29 +361,41 @@ void ACarLabHUD::DrawQuickMenu(ACarPawn& Car)
                 }
                 Rect(L+331+Points.begin()->X,T+Points.begin()->Y,8,8,Gold);
             };
-            if (I==0) Route({{22,73},{8,59},{8,38},{20,25},{77,25},{92,39},{92,57},{77,73},{22,73}});
-            if (I==1) Route({{21,21},{55,21},{93,39},{84,57},{57,41},{44,52},{58,73},{43,84},{8,66},{21,48},{6,34},{21,21}});
-            if (I==2) Route({{12,85},{37,65},{23,59},{29,52},{76,50},{81,41},{45,34},{53,24},{84,11}});
-            if (I==3) {
+            if (Source==ECarRouteSource::Circuit) Route({{22,73},{8,59},{8,38},{20,25},{77,25},{92,39},{92,57},{77,73},{22,73}});
+            if (Source==ECarRouteSource::Rally) Route({{21,21},{55,21},{93,39},{84,57},{57,41},{44,52},{58,73},{43,84},{8,66},{21,48},{6,34},{21,21}});
+            if (Source==ECarRouteSource::RallyStage) Route({{10,18},{28,20},{35,33},{33,45},{48,58},{75,57},{88,79}});
+            if (Source==ECarRouteSource::Hill) Route({{12,85},{37,65},{23,59},{29,52},{76,50},{81,41},{45,34},{53,24},{84,11}});
+            if (Source==ECarRouteSource::Lab) {
                 for (int K=0;K<24;++K) {
                     const float A=K*PI/12,B=(K+1)*PI/12;
                     Line(45+28*FMath::Cos(A),41+28*FMath::Sin(A),45+28*FMath::Cos(B),41+28*FMath::Sin(B),Chosen?Mint:Muted);
                 }
                 Line(6,80,92,80,Gold);
             }
-            if (I>=4) {
+            if (Source==ECarRouteSource::Summer || Winter) {
                 for (int J:{0,1}) for (int K=0;K<24;++K) {
                     const float A=K*PI/12,B=(K+1)*PI/12,C=27+J*46;
-                    Line(C+23*FMath::Cos(A),48+23*FMath::Sin(A),C+23*FMath::Cos(B),48+23*FMath::Sin(B),J?(I==5?FLinearColor(.34f,.74f,1.f):Gold):Mint);
+                    Line(C+23*FMath::Cos(A),48+23*FMath::Sin(A),C+23*FMath::Cos(B),48+23*FMath::Sin(B),J?(Winter?FLinearColor(.34f,.74f,1.f):Gold):Mint);
                 }
             }
             Hit(FName(*FString::Printf(TEXT("QuickVenue%d"),I)),L,T,W,104);
         }
-        Text(FString::Printf(TEXT("Fitted tires    %s"),CarTires::Name(Car.TireType)),35,487,1.02f,Ink);
-        Text(Car.TrackChoice==5 ? TEXT("Try the Snow & Ice preset. Press 5 on the pad for the jump.") :
-            (Car.TrackChoice==1 || Car.TrackChoice==4) && Car.TireType!=ECarTire::Dirt ? TEXT("Dirt tires recommended. Change tires in the garage.") :
-            TEXT("Your garage setup carries over to the selected track."),35,517,.88f,Muted);
-        Button(TEXT("QuickDrive"),TEXT("DRIVE    ENTER / A"),709,489,256,true);
+        if (!Routes.IsValidIndex(Car.TrackChoice)) {
+            Text(TEXT("Tracks unavailable. Check Data/venues.json."),35,145,1.f,Gold);
+        } else {
+            const auto& SelectedRoute=Routes[Car.TrackChoice];
+            if(SelectedRoute.Source==ECarRouteSource::Rally){
+                Button(TEXT("QuickWear"),Car.bRoadWear ? TEXT("ROAD WEAR   ON    W / X") : TEXT("ROAD WEAR   OFF   W / X"),35,489,240,Car.bRoadWear);
+                Text(Car.bRoadWear ? TEXT("Ruts build each lap") : TEXT("Fixed surface"),287,490,.92f,Ink);
+                Text(FString::Printf(TEXT("Tires    %s"),CarTires::Name(Car.TireType)),287,516,.85f,Muted);
+            }else{
+                Text(FString::Printf(TEXT("Fitted tires    %s"),CarTires::Name(Car.TireType)),35,487,1.02f,Ink);
+                Text(SelectedRoute.Source==ECarRouteSource::Winter ? TEXT("Try the Snow & Ice preset. Press 5 on the pad for the jump.") :
+                    SelectedRoute.SuggestDirt() && Car.TireType!=ECarTire::Dirt ? TEXT("Dirt tires recommended. Change tires in the garage.") :
+                    TEXT("Your garage setup carries over to the selected track."),35,517,.88f,Muted);
+            }
+            Button(TEXT("QuickDrive"),TEXT("DRIVE    ENTER / A"),709,489,256,true);
+        }
     } else if(Presets) {
         Text(TEXT("Choose a starting setup for the current car. Your saved slots stay unchanged."),35,134,.98f,Ink);
         for(int I=0;I<CarPresets::Count;++I) {
@@ -455,7 +499,13 @@ void ACarLabHUD::DrawQuickMenu(ACarPawn& Car)
 #endif
     }
     Rect(35,563,930,1,Tile);
-    if(Setups && !Car.bHistoryOpen && !Car.bBenchRunning) {
+    if(Car.QuickPage==ACarPawn::EQuickPage::Controls) {
+        Text(Car.bLogWriteFailed?TEXT("Log write failed"):TEXT("DATA LOGGER"),35,581,.88f,Car.bLogWriteFailed?Gold:Mint);
+        Text(Car.LogMessage.IsEmpty()?TEXT("PgUp   Mark event"):Car.LogMessage,35,604,.76f,Muted);
+        Button(TEXT("QuickRate"),Car.bLogEveryFrame?TEXT("PRO   120 Hz"):TEXT("20 Hz   /   PRO"),235,578,162,Car.bLogEveryFrame);
+        Button(TEXT("QuickLogs"),TEXT("LOG FOLDER"),408,578,156,false);
+        Button(TEXT("QuickReview"),TEXT("TELEMETRY    PgDn"),575,578,224,true);
+    } else if(Setups && !Car.bHistoryOpen && !Car.bBenchRunning) {
         Button(TEXT("QuickRename"),TEXT("RENAME   N"),35,578,170,false);
         Button(TEXT("QuickStartup"),Car.SetupSlot==Car.StartupSlot?TEXT("CLEAR STARTUP   S / Y"):TEXT("USE AT STARTUP   S / Y"),217,578,270,false);
         Button(TEXT("QuickFolder"),TEXT("OPEN FOLDER"),499,578,205,false);
@@ -464,5 +514,6 @@ void ACarLabHUD::DrawQuickMenu(ACarPawn& Car)
         Setups ? TEXT("Arrows / D-pad    Select slot         Tab / LB / RB    Switch page") :
         Tracks ? TEXT("Arrows / D-pad    Select track         Tab / LB / RB    Switch page") :
         TEXT("Tab / LB / RB    Switch page         Esc / B    Back"),35,588,.92f,Muted);
+    if(Tracks)Button(TEXT("QuickReview"),TEXT("TELEMETRY    PgDn"),575,578,224,true);
     Button(TEXT("QuickGarage"),TEXT("GARAGE"),819,578,146,false);
 }

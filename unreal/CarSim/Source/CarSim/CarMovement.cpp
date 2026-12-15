@@ -1,18 +1,94 @@
 #include "CarMovement.h"
+#include "CarPhysicsLog.h"
+#include "MiniRallyRoad.h"
 #include "CarDirtGround.h"
 #include "Midnight2026.h"
 #include "HillDifferential.h"
+#include "TireContact.h"
+#include "Dom/JsonObject.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Engine/World.h"
 
-float Midnight2026::SampleTread(UWorld& World, FHitResult& Center, const FVector& Start, const FVector& End,
+UCarMovement::EContactModel UCarMovement::ContactModel()
+{
+    // Preserve the original response and a support-only control for batch tests.
+    static const EContactModel Model=[] {
+        FString Test;
+        if (FParse::Value(FCommandLine::Get(),TEXT("CarTest="),Test) && !Test.IsEmpty()) {
+            if (FParse::Param(FCommandLine::Get(),TEXT("CarLegacyContact"))) return EContactModel::Legacy;
+            if (FParse::Param(FCommandLine::Get(),TEXT("CarPointContact"))) return EContactModel::Point;
+        }
+        return EContactModel::Rolling;
+    }();
+    return Model;
+}
+
+const TCHAR* UCarMovement::ContactModelName()
+{
+    switch (ContactModel()) {
+    case EContactModel::Legacy: return TEXT("legacy_raycast_v1");
+    case EContactModel::Point: return TEXT("unilateral_raycast_v1");
+    default: return TEXT("unilateral_rolling_v1");
+    }
+}
+
+static bool RideTestFlag(const TCHAR* Flag)
+{
+    FString Test;
+    return FParse::Value(FCommandLine::Get(),TEXT("CarTest="),Test) && !Test.IsEmpty() &&
+           FParse::Param(FCommandLine::Get(),Flag);
+}
+
+static const TireContact::FLabDamper& LabDamper()
+{
+    using Damper = TireContact::FLabDamper;
+    static const Damper Curve=[] {
+        if (RideTestFlag(TEXT("CarFixedRelief"))) return Damper::PreviousCurve(true);
+        if (RideTestFlag(TEXT("CarDamperV2"))) return Damper::PreviousCurve(false);
+        return Damper{};
+    }();
+    return Curve;
+}
+
+static bool UseLabDamper(bool Compliant)
+{
+    // The hill profile has its own nonlinear damper. Retain the original
+    // point-contact controls and the previous rolling model for paired tests.
+    static const bool Linear=RideTestFlag(TEXT("CarLinearRide"));
+    return !Compliant && !Linear && UCarMovement::ContactModel()==UCarMovement::EContactModel::Rolling;
+}
+
+void UCarMovement::WriteDamperConditions(FJsonObject& Out) const
+{
+    if (!UseLabDamper(bMidnight2026 && Handling.Compliant)) return;
+    const auto& D=LabDamper();
+    using EVersion = TireContact::FLabDamper::EVersion;
+    if (D.Version!=EVersion::V3) {
+        // Keep the original experiment conditions for both comparison curves.
+        Out.SetStringField(TEXT("damper_model"),D.Version==EVersion::V2 ? TEXT("lab_rebound_relief_v2") : TEXT("lab_rebound_relief_v1"));
+        Out.SetNumberField(TEXT("extension_slope"),D.RearExtensionSlope);
+    } else {
+        Out.SetStringField(TEXT("damper_model"),TEXT("lab_rebound_relief_v3"));
+        Out.SetNumberField(TEXT("front_extension_slope"),D.FrontExtensionSlope);
+        Out.SetNumberField(TEXT("rear_extension_slope"),D.RearExtensionSlope);
+    }
+    if (D.FrontReliefRatio>0.f)
+        Out.SetNumberField(TEXT("front_relief_ratio"),D.FrontReliefRatio);
+    Out.SetNumberField(TEXT("damper_knee_m_s"),D.KneeMS);
+    Out.SetNumberField(TEXT("front_bump_slope"),D.FrontBumpSlope);
+    Out.SetNumberField(TEXT("rear_bump_slope"),D.RearBumpSlope);
+    Out.SetNumberField(TEXT("rebound_relief_m_s"),D.ReliefMS);
+    Out.SetNumberField(TEXT("rebound_relief_slope"),D.ReliefSlope);
+}
+
+CarTires::FContact Midnight2026::SampleTread(UWorld& World, FHitResult& Center, const FVector& Start, const FVector& End,
     const FVector& Offset, const FCollisionQueryParams& Query, const FCollisionResponseParams& Channels,
     ECarTire TireType)
 {
     const float Mu=Center.PhysMaterial.IsValid() ? Center.PhysMaterial->Friction : 0.f;
-    if (Mu<=0.f) return 1.f;
-    const float CenterGrip=CarTires::Contact(TireType,Center.PhysMaterial->GetFName()).Grip;
-    float Scale=CenterGrip;
+    if (Mu<=0.f) return {};
+    const auto Middle=CarTires::Contact(TireType,Center.PhysMaterial->GetFName());
+    auto Blend=Middle;
     FVector Normal=Center.Normal;
     for (float Side : {-1.f,1.f}) {
         FHitResult Edge;
@@ -20,12 +96,33 @@ float Midnight2026::SampleTread(UWorld& World, FHitResult& Center, const FVector
             ECC_WorldDynamic,Query,Channels) || !Edge.PhysMaterial.IsValid()) continue;
         // Reject vertical steps and faces that are not part of this patch.
         if (FMath::Abs(Edge.Distance-Center.Distance)>3.f || FVector::DotProduct(Edge.Normal,Center.Normal)<.98) continue;
-        const float EdgeGrip=CarTires::Contact(TireType,Edge.PhysMaterial->GetFName()).Grip;
-        Scale+=(Edge.PhysMaterial->Friction*EdgeGrip-Mu*CenterGrip)/(3.f*Mu);
+        const auto Strip=CarTires::Contact(TireType,Edge.PhysMaterial->GetFName());
+        Blend.Grip+=(Edge.PhysMaterial->Friction*Strip.Grip-Mu*Middle.Grip)/(3.f*Mu);
+        Blend.Response+=(Strip.Response-Middle.Response)/3.f;
         Normal+=(Edge.Normal-Center.Normal)/3.;
     }
     Center.Normal=Normal.GetSafeNormal();
-    return Scale;
+    return Blend;
+}
+
+// Probe along the steered wheel, independently of the three material strips.
+// Keep the real center point for surface effects and tire friction. Only the
+// distance used to position the hub changes when the tread meets a high spot.
+static float RollingDistance(UWorld& World, const FHitResult& Hit, const Chaos::FSuspensionTrace& Ray,
+    const FVector& Forward, float Radius, const FCollisionQueryParams& Query, const FCollisionResponseParams& Channels)
+{
+    const FVector Up=(Ray.Start-Ray.End).GetSafeNormal();
+    auto Road=[&](const FHitResult& Result) -> TireContact::FRoad {
+        const double Facing=FVector::DotProduct(Up,Result.ImpactNormal);
+        if (!Result.bBlockingHit || Result.bStartPenetrating || Facing<.7) return {Result.Distance,0.f,false};
+        return {Result.Distance,float(FVector::DotProduct(Forward,Result.ImpactNormal)/Facing),true};
+    };
+    return TireContact::RollingDepth(Radius,Road(Hit),[&](float X) {
+        const FVector Offset=X*Forward;
+        FHitResult Sample;
+        World.LineTraceSingleByChannel(Sample,Ray.Start+Offset,Ray.End+Offset,ECC_WorldDynamic,Query,Channels);
+        return Road(Sample);
+    });
 }
 
 // Torque reaches the wheels after Chaos simulates the engine and gearbox, and
@@ -38,6 +135,8 @@ public:
         : bRace(Race), bRally(Rally), bWinter(Winter), DirtBalance(Balance), Handling(Setup), TractionCut(Aids.TorqueCut(Race)), ABS(Aids.ABS), TireType(Tires), PowerReading(Reading) {}
 
 private:
+    using EContactModel = UCarMovement::EContactModel;
+    const EContactModel ContactModel=UCarMovement::ContactModel();
     const bool bRace;
     const bool bRally;
     const bool bWinter;
@@ -46,11 +145,14 @@ private:
     float LockedTread[2]={};
     bool Recovering[2]={};
     const Midnight2026::FHandling Handling;
+    const bool bLabDamper=UseLabDamper(bRace && Handling.Compliant);
+    const TireContact::FLabDamper Damper=LabDamper();
     const float TractionCut;
     const ECarAssist ABS;
     const ECarTire TireType;
     float ABSHold[4]={};
-    bool ServiceBrake=false;
+    float ServiceBrake=0.f;
+    float LogSteer=0.f,LogLever=0.f;
     bool Handbrake=false;
     const TSharedPtr<FCarPowerReading,ESPMode::ThreadSafe> PowerReading;
     float LiftTime = 0.f;
@@ -67,7 +169,9 @@ private:
         UChaosWheeledVehicleSimulation::ApplyInput(Inputs, Dt);
         Pedal = Inputs.ThrottleInput;
         StepSeconds=Dt;
-        ServiceBrake=Inputs.BrakeInput>0.f && !Inputs.ParkingEnabled;
+        ServiceBrake=Inputs.ParkingEnabled ? 0.f : Inputs.BrakeInput;
+        LogSteer=Inputs.SteeringInput;
+        LogLever=Inputs.HandbrakeInput;
         Handbrake=Inputs.HandbrakeInput>0.f && !Inputs.ParkingEnabled;
         if (Handbrake || RearDisconnect>0.f) {
             // Open the rear drive as the lever comes up. Feed torque back in
@@ -95,10 +199,12 @@ private:
     }
 
     float SurfaceScale[4]={1.f,1.f,1.f,1.f};
+    const TCHAR* SurfaceName[4]={};
+    FMiniRallyRoad::FContact ForestContact[4]{};
     float TireResponse[4]={1.f,1.f,1.f,1.f};
 
-    // Integrate three strips across the tread. The middle ray alone sets
-    // suspension travel and contact, so a curb cannot bridge a missing hit.
+    // Neither the longitudinal profile nor a tread edge can create a contact
+    // when the center ray misses, including at full droop.
     void PerformSuspensionTraces(const TArray<Chaos::FSuspensionTrace>& Traces, FCollisionQueryParams& Query,
         FCollisionResponseContainer& Response, TArray<FWheelTraceParams>& Params) override
     {
@@ -109,20 +215,32 @@ private:
         auto SideQuery=Query;
         for (int32 I=0; I<4; ++I) {
             auto& Hit=WheelState.TraceResult[I];
-            const auto Contact=CarTires::Contact(TireType,Hit.PhysMaterial.IsValid() ? Hit.PhysMaterial->GetFName() : NAME_None);
+            const FName Material=Hit.PhysMaterial.IsValid() ? Hit.PhysMaterial->GetFName() : NAME_None;
+            const auto Contact=CarTires::Contact(TireType,Material);
+            static const FName Gravel(TEXT("PM_LooseGravel")),Soil(TEXT("PM_OffRoad"));
+            SurfaceName[I]=Material==Gravel?TEXT("gravel"):Material==Soil?TEXT("soil"):
+                Material.IsNone()?TEXT("unknown"):TEXT("paved");
             SurfaceScale[I]=Contact.Grip;
             TireResponse[I]=Contact.Response;
-            if (!Hit.bBlockingHit || !Hit.PhysMaterial.IsValid()) continue;
+            if (!Hit.bBlockingHit) continue;
             auto& Wheel=PVehicle->Wheels[I];
-            const float Mu=Hit.PhysMaterial->Friction;
-            if (Mu<=0.f) continue;
+            const float Mu=Hit.PhysMaterial.IsValid() ? Hit.PhysMaterial->Friction : 0.f;
             // Use the same current material in torque limiting and tire simulation.
-            Wheel.SetSurfaceFriction(Mu);
-            if (!bRace || !Handling.Footprint || Params[I].SweepShape!=ESweepShape::Raycast) continue;
-            const FVector Offset=VehicleState.VehicleWorldTransform.TransformVectorNoScale(
-                FRotator(0,Wheel.SteeringAngle,0).RotateVector(FVector(0,Wheel.Setup().WheelWidth/3.f,0)));
+            if (Mu>0.f) Wheel.SetSurfaceFriction(Mu);
+            if (Params[I].SweepShape!=ESweepShape::Raycast) continue;
             SideQuery.bTraceComplex=Params[I].SweepType==ESweepType::ComplexSweep;
-            SurfaceScale[I]=Midnight2026::SampleTread(*World,Hit,Traces[I].Start,Traces[I].End,Offset,SideQuery,Channels,TireType);
+            const FRotator Steering(0,Wheel.SteeringAngle,0);
+            if (bRace && Handling.Footprint && Mu>0.f) {
+                const FVector Offset=VehicleState.VehicleWorldTransform.TransformVectorNoScale(
+                    Steering.RotateVector(FVector(0,Wheel.Setup().WheelWidth/3.f,0)));
+                const auto Blend=Midnight2026::SampleTread(*World,Hit,Traces[I].Start,Traces[I].End,Offset,SideQuery,Channels,TireType);
+                SurfaceScale[I]=Blend.Grip;
+                if (ContactModel==EContactModel::Rolling) TireResponse[I]=Blend.Response;
+            }
+            if (ContactModel==EContactModel::Rolling) {
+                const FVector Forward=VehicleState.VehicleWorldTransform.TransformVectorNoScale(Steering.Vector());
+                Hit.Distance=RollingDistance(*World,Hit,Traces[I],Forward,Wheel.GetEffectiveRadius(),SideQuery,Channels);
+            }
         }
         if (bRally) {
             // Loose surfaces need front bite under combined steering and drive.
@@ -143,7 +261,14 @@ private:
             for (int32 I=0; I<4; ++I) {
                 const auto& Ground=WheelState.TraceResult[I];
                 if (Ground.bBlockingHit) {
+                    if(PowerReading->MiniRallyRoad){
+                        ForestContact[I]=PowerReading->MiniRallyRoad->Contact(Ground.ImpactPoint);
+                        SurfaceScale[I]*=ForestContact[I].Grip;
+                        TireResponse[I]*=FMath::Sqrt(ForestContact[I].Grip);
+                    }
                     const float Wet=DirtGround::Wetness(Ground.ImpactPoint);
+                    if(bWinter)SurfaceName[I]=Wet>.5f?TEXT("ice"):TEXT("snow");
+                    else if(Wet>.5f)SurfaceName[I]=TEXT("water");
                     // Both the torque limiter and the contact solver see the
                     // reduced grip. A single wet wheel must not slide the axle.
                     if (bWinter) {
@@ -184,7 +309,9 @@ private:
 
     void ApplySuspensionForces(float Dt, TArray<FWheelTraceParams>& Params) override
     {
-        if (bRace && Handling.Compliant && Dt>0.f && PVehicle->Suspension.Num()==4) {
+        const bool Compliant=bRace && Handling.Compliant;
+        const bool Unilateral=ContactModel!=EContactModel::Legacy;
+        if ((Compliant || Unilateral) && Dt>0.f && PVehicle->Suspension.Num()==4) {
             float Travel[2]={}, Support[2]={};
             for (int32 I=0; I<PVehicle->Suspension.Num(); ++I) {
                 auto& Spring=PVehicle->Suspension[I];
@@ -197,6 +324,14 @@ private:
                 const auto& Config=Spring.Setup();
                 const float Gap=WheelState.TraceResult[I].Distance-Config.RaycastSafetyMargin-Wheel.GetEffectiveRadius();
                 const float X=Config.MaxLength-FMath::Max(0.f,Gap);
+                if (!Compliant) {
+                    const float Last=Spring.GetLastDisplacement();
+                    const float K=Config.SpringRate, C=Config.CompressionDamping;
+                    Spring.SetLastDisplacement(bLabDamper
+                        ? Damper.PreviousForStep(X,Last,K,C,Dt,I<2)
+                        : TireContact::LimitRebound(X,Last,K,C,Dt));
+                    continue;
+                }
                 const float V=(X-Spring.GetLastDisplacement())/Dt; // cm/s, positive on bump
                 const float Knee=100.f*Handling.KneeMS;
                 const float Slope=V>=0.f ? Handling.BumpSlope : Handling.ExtensionSlope;
@@ -220,12 +355,12 @@ private:
                     Support[I]=FMath::Max(0.f,X*Config.SpringRate+Effective*D);
                 }
             }
-            ApplyFrontBar(Dt,Travel,Support);
+            if (Compliant) ApplyFrontBar(Dt,Travel,Support);
         }
         UChaosWheeledVehicleSimulation::ApplySuspensionForces(Dt,Params);
         // Rounding the one-step displacement can leave a sub-centinewton
         // negative residual. Do not pass that on as available tire grip.
-        if (bRace && Handling.Compliant)
+        if (Compliant || Unilateral)
             for (auto& Wheel : PVehicle->Wheels)
                 if (Wheel.GetWheelLoadForce()<0.f) Wheel.SetWheelLoadForce(0.f);
     }
@@ -516,7 +651,7 @@ private:
             // The hydraulic lever bypasses the rear service-brake modulator.
             // Chaos checks this flag again inside the contact solver.
             W.ABSEnabled=ABS!=ECarAssist::Off && !(Handbrake && W.HandbrakeEnabled);
-            if (!W.ABSEnabled || !ServiceBrake || (Handbrake && W.HandbrakeEnabled) ||
+            if (!W.ABSEnabled || ServiceBrake<=0.f || (Handbrake && W.HandbrakeEnabled) ||
                 W.bEngineBraking || !W.InContact() || FMath::Abs(W.GetRoadSpeed())<150.f ||
                 W.GetBrakeTorque()<=FMath::Abs(W.GetDriveTorque())) {
                 ABSHold[I]=0.f;
@@ -585,7 +720,7 @@ private:
         const float Gap=FMath::Abs(Road)-FMath::Sign(Road)*W.GetWheelGroundSpeed();
         // Let the service modulator take over when the pedal is applied.
         // At walking speed the native solver also handles stopping and reversing.
-        if(!Handbrake && (ServiceBrake || (W.InContact() && (FMath::Abs(Road)<80.f || Gap<5.f)))) {
+        if(!Handbrake && (ServiceBrake>0.f || (W.InContact() && (FMath::Abs(Road)<80.f || Gap<5.f)))) {
             CatchingUp=false;
             return {};
         }
@@ -632,6 +767,49 @@ private:
         W.SetBrakeTorque(Contact.Brake,Contact.EngineBrake);
     }
 
+    void CaptureStep(float Dt)
+    {
+        auto& Log=*PowerReading->PhysicsLog;
+        ++Log.Step;
+        const double StepStart=Log.Clock;
+        Log.Clock+=Dt;
+        if(!Log.Enabled.Load() || Dt<=0.f)return;
+        FCarPhysicsLog::FSample S{};
+        // The chassis pose/velocity here precede integration of this step's forces.
+        S.Time=StepStart;
+        S.Step=Log.Step;
+        S.Dt=Dt;
+        S.Marker=Log.Marker.Exchange(0);
+        S.LeverLevel=PowerReading->RallyBrakeLevel.Load();
+        S.Position=VehicleState.VehicleWorldTransform.GetLocation()*.01;
+        S.Velocity=VehicleState.VehicleWorldVelocity*.01;
+        S.Attitude=VehicleState.VehicleWorldTransform.Rotator();
+        S.AngularDeg=VehicleState.VehicleWorldAngularVelocity*(180./UE_DOUBLE_PI);
+        S.Throttle=Pedal;
+        S.Brake=ServiceBrake;
+        S.Steer=LogSteer;
+        S.Lever=LogLever;
+        S.Rpm=PVehicle->GetEngine().GetEngineRPM();
+        S.Torque=PVehicle->GetEngine().GetEngineTorque();
+        S.Gear=PVehicle->GetTransmission().GetCurrentGear();
+        S.Boost=Boost;
+        S.Coupling=Coupling;
+        S.Disconnect=RearDisconnect;
+        for(int32 I=0;I<4;++I) {
+            const auto& W=PVehicle->Wheels[I];
+            const FVector F=W.GetForceFromFriction()*.01;
+            const bool Hit=W.InContact();
+            S.Wheels[I]={W.GetWheelGroundSpeed()*.01f,W.GetRoadSpeed()*.01f,W.GetSkidMagnitude()*.01f,
+                FMath::RadiansToDegrees(W.GetSlipAngle()),Hit?PVehicle->Suspension[I].GetLastDisplacement():0.f,
+                W.GetWheelLoadForce()*.01f,float(F.X),float(F.Y),W.AvailableGrip*.01f,
+                Chaos::TorqueCmToM(W.GetBrakeTorque()),Chaos::TorqueCmToM(W.GetDriveTorque()),
+                W.SteeringAngle,W.GetSurfaceFriction(),Hit,W.bABSActivated,Hit && W.bClipping,
+                Hit && SurfaceName[I]?SurfaceName[I]:TEXT("air"),
+                Hit && PowerReading->MiniRallyRoad ? ForestContact[I].Grip : 0.f,ForestContact[I].WearMm};
+        }
+        if(!Log.Samples.Enqueue(S))++Log.Dropped;
+    }
+
     void ApplyWheelFrictionForces(float DeltaTime) override
     {
         if (PVehicle->Wheels.Num()!=4) {
@@ -661,21 +839,29 @@ private:
             W.LateralSlipGraphMultiplier*=TireResponse[I];
             W.CorneringStiffness*=TireResponse[I];
             if (bRally && I>=2) {
-                // A sliding rear tread loses steering authority. Let measured
-                // wheel slowdown drive the transition, with no forced yaw.
+                // A clipped tire can slow even under light braking in Chaos.
+                // Require firm service pressure AND measured wheel slowdown.
+                // The lever bypasses ABS and retains its spin-up on release.
+                const bool Dirt=TireType==ECarTire::Dirt && DirtBalance!=EDirtBalance::Stable;
+                const float PedalLock=Dirt && ABS==ECarAssist::Off && !W.bEngineBraking &&
+                    W.GetBrakeTorque()>FMath::Abs(W.GetDriveTorque()) ? FMath::SmoothStep(.25f,.75f,ServiceBrake) : 0.f;
                 const float Road=W.GetRoadSpeed();
                 const float Slip=W.InContact() && FMath::Abs(Road)>250.f ? -W.GetSlipMagnitude()/Road : 0.f;
-                const float Target=(Handbrake || Recovering[I-2]) ? FMath::SmoothStep(.12f,.88f,Slip) : 0.f;
+                const float Target=(Handbrake || Recovering[I-2] ? 1.f : PedalLock)*FMath::SmoothStep(.12f,.88f,Slip);
                 float& Lock=LockedTread[I-2];
                 Lock=FMath::Lerp(Lock,Target,1.f-FMath::Exp(-DeltaTime/(Target>Lock ? .045f : .075f)));
-                // Initially the locked tread skates straight ahead. As the
-                // rear slides farther across its path, more of the shared
-                // friction budget opposes sideways motion.
+                // A locked dirt tire initially skates along its path. Restore
+                // lateral resistance progressively as it slides broadside.
+                // Scale demand only, leaving the combined force cap intact.
                 const float Angle=FMath::Abs(FMath::RadiansToDegrees(W.GetSlipAngle()));
-                const float GraphLoss=FMath::Lerp(.47f,.07f,FMath::SmoothStep(4.f,13.f,Angle));
-                const float LinearLoss=FMath::Lerp(.29f,.06f,FMath::SmoothStep(3.f,8.f,Angle));
-                W.LateralSlipGraphMultiplier*=1.f-GraphLoss*Lock;
-                W.CorneringStiffness*=1.f-LinearLoss*Lock;
+                if (Dirt) {
+                    const float Loss=FMath::Lerp(.94f,.07f,FMath::SmoothStep(2.f,12.f,Angle));
+                    W.LateralSlipGraphMultiplier*=1.f-Loss*Lock;
+                    W.CorneringStiffness*=1.f-Loss*Lock;
+                } else {
+                    W.LateralSlipGraphMultiplier*=1.f-Lock*FMath::Lerp(.47f,.07f,FMath::SmoothStep(4.f,13.f,Angle));
+                    W.CorneringStiffness*=1.f-Lock*FMath::Lerp(.29f,.06f,FMath::SmoothStep(3.f,8.f,Angle));
+                }
             }
             if (bRace) {
                 W.LateralSlipGraphMultiplier*=Handling.LateralResponse(W.GetWheelLoadForce()*.01f,I<2,SlowResponse);
@@ -705,12 +891,17 @@ private:
             W.LateralSlipGraphMultiplier=Curve[I];
             W.CorneringStiffness=Stiffness[I];
         }
+        // Wheel speed includes the hydraulic lock / spin-up correction.
+        // AvailableGrip and contact forces still describe this step's solve.
+        CaptureStep(DeltaTime);
     }
 };
 
 TUniquePtr<Chaos::FSimpleWheeledVehicle> UCarMovement::CreatePhysicsVehicle()
 {
     PowerReading=MakeShared<FCarPowerReading,ESPMode::ThreadSafe>();
+    PowerReading->PhysicsLog=MakeShared<FCarPhysicsLog,ESPMode::ThreadSafe>();
+    PowerReading->MiniRallyRoad=MiniRallyRoad;
     PowerReading->RallyBrakeLevel.Store(RallyBrakeLevel);
     VehicleSimulationPT=MakeUnique<FCarWheelSimulation>(bMidnight2026,bRally,bWinter,DirtBalance,Handling,DriverAids,TireType,PowerReading);
     return UChaosVehicleMovementComponent::CreatePhysicsVehicle();

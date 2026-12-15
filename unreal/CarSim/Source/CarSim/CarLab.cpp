@@ -7,6 +7,7 @@
 #include "CarDrivingAudio.h"
 #include "CarTireEffects.h"
 #include "CarMovement.h"
+#include "CarPhysicsLog.h"
 #include "Midnight2026.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -32,6 +33,7 @@
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/FileManager.h"
 #include "Serialization/JsonSerializer.h"
@@ -246,6 +248,8 @@ void ACarPawn::BeginPlay(){
     AudioPreferencesPath=FPaths::ProjectSavedDir()/(bTestMode ? TEXT("Tests/audio_settings.json") : TEXT("Garage/audio.json"));
     LoadAudioPreferences();
     int32 BrakeLevel=1;
+    if (!bTestMode)
+        GConfig->GetBool(TEXT("VehicleLab.Rally"),TEXT("RoadWear"),bRoadWear,GGameUserSettingsIni);
     if (!bTestMode && GConfig->GetInt(TEXT("VehicleLab.Rally"),TEXT("Handbrake"),BrakeLevel,GGameUserSettingsIni))
         CastChecked<UCarMovement>(Movement())->SetRallyBrakeLevel(BrakeLevel);
     if (!bTestMode)
@@ -265,8 +269,7 @@ void ACarPawn::BeginPlay(){
     }
     ApplySetup();
     Telemetry=TEXT("time_s,x_m,y_m,z_m,speed_m_s,roll_deg,pitch_deg,yaw_deg,throttle,brake,steer,FL_spring_force_N,FR_spring_force_N,RL_spring_force_N,RR_spring_force_N,FL_travel_cm,FR_travel_cm,RL_travel_cm,RR_travel_cm,setup_revision,driver_ai,lap,target_kmh,cross_track_m,limit_ai,front_slip_deg,rear_slip_deg,pace_scale,grip_backoff,FL_tire_load_N,FR_tire_load_N,RL_tire_load_N,RR_tire_load_N,profile,stage_s,station_m,practice_gate,recoveries,off_road,finished,gear,rpm,vx_m_s,vy_m_s,vz_m_s,downforce_N,race_drag_N,hill_offset_m,FL_contact,FR_contact,RL_contact,RR_contact,com_vz_m_s,road_vertical_curvature_m_inv,FL_brake_Nm,FR_brake_Nm,RL_brake_Nm,RR_brake_Nm,FL_abs,FR_abs,RL_abs,RR_abs,FL_drive_Nm,FR_drive_Nm,RL_drive_Nm,RR_drive_Nm,FL_spin_m_s,FR_spin_m_s,RL_spin_m_s,RR_spin_m_s,turbo_spool,filtered_pedal,engine_torque_Nm,target_gear\n");
-    const FString Dir=FPaths::ProjectSavedDir()/TEXT("Telemetry");IFileManager::Get().MakeDirectory(*Dir,true);
-    TelemetryPath=Dir/(FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))+FString::Printf(TEXT("_%u.csv"),FPlatformProcess::GetCurrentProcessId()));
+    StartTelemetry();
     EnableMenuInput();
     WriteSetupEvent();
     if(!bTestMode){RefreshBenchHistory();OpenGarage();}
@@ -313,6 +316,7 @@ void ACarPawn::ApplySetup(){
     auto* M=Movement();
     const bool UseAuto = M->GetUseAutoGears();
     WaitForVehiclePhysics(GetWorld());
+    FlushTelemetry();
     M->DestroyPhysicsState();M->Mass=VehicleMassKg;M->bEnableCenterOfMassOverride=true;
     // Chaos uses FrontRearSplit as the rear axle's share of AWD torque.
     const bool Race = UsesRaceCar();
@@ -323,6 +327,7 @@ void ACarPawn::ApplySetup(){
     Vehicle->bMidnight2026 = Race;
     const auto* Defaults = GetDefault<UChaosWheeledVehicleMovementComponent>();
     Vehicle->bRally = OnLooseCourse();
+    Vehicle->MiniRallyRoad=OnRally() ? MiniRallyRoad : nullptr;
     Vehicle->bWinter = OnSnow();
     Vehicle->DirtBalance = DirtBalance;
     M->HandbrakeInputRate=Defaults->HandbrakeInputRate;
@@ -391,7 +396,7 @@ void ACarPawn::ApplySetup(){
     F->MaxSteerAngle=MaxSteeringDeg;
     M->CreatePhysicsState();
     // Sweep the moving chassis through solid obstacles at stage speeds.
-    GetMesh()->SetUseCCD(Road);
+    GetMesh()->SetUseCCD(Road || OnRally());
     M->SetUseAutomaticGears(UseAuto);
     AxleScrub = FVector2f::ZeroVector;
     if (TireEffects) TireEffects->ResetEffects();
@@ -472,6 +477,7 @@ void ACarPawn::ResetAtStartTransform(){
     LimitDriver={};TargetSpeedKmh=0;
     CancelBench();
     WaitForVehiclePhysics(GetWorld());
+    FlushTelemetry();
     UCarCone::ResetCourse(GetWorld());
     SetControls(0,0,0);Movement()->ResetVehicleState();
     // ResetVehicleState rebuilds the Chaos transmission with its default mode.
@@ -564,6 +570,8 @@ void ACarPawn::SetupPlayerInputComponent(UInputComponent* I){
     I->BindKey(EKeys::Four,IE_Pressed,this,&ACarPawn::DriveWinterPad);
     I->BindKey(EKeys::Five,IE_Pressed,this,&ACarPawn::JumpStart);
     I->BindKey(EKeys::Insert,IE_Pressed,this,&ACarPawn::OpenSetups);
+    I->BindKey(EKeys::PageUp,IE_Pressed,this,&ACarPawn::MarkTelemetry);
+    I->BindKey(EKeys::PageDown,IE_Pressed,this,&ACarPawn::ReviewTelemetry);
     I->BindKey(EKeys::Escape,IE_Pressed,this,&ACarPawn::OpenTracks);
     I->BindKey(EKeys::Slash,IE_Pressed,this,&ACarPawn::OpenControls);
     I->BindKey(EKeys::F3,IE_Pressed,this,&ACarPawn::RecoverHillClimb);
@@ -674,13 +682,28 @@ void ACarPawn::Tick(float D){
     }
     if(SpringComparison.Active && !SpringComparison.Finished)UpdateSpringComparison(D);
     UpdateGripFeedback(D);
+    const uint8 LooseWheels = !bSetupOpen && (TireEffects || DrivingAudio) ? UCarTireEffects::LooseWheelMask(*this) : 0;
     if (TireEffects && !bSetupOpen && Study.Phase!=FSetupStudy::EPhase::Playback)
-        TireEffects->Update(*this,D);
+        TireEffects->Update(*this,D,LooseWheels);
     if (DrivingAudio)
-        DrivingAudio->UpdateVehicle(*M, bSetupOpen, D, EngineVolume * .01f, TireVolume * .01f, AxleScrub);
+        DrivingAudio->UpdateVehicle(*M, bSetupOpen, D, EngineVolume * .01f, TireVolume * .01f, LooseWheels);
     static const bool RideTrace=FParse::Param(FCommandLine::Get(),TEXT("HillRideTrace"));
+    const auto& LogOwner=CastChecked<UCarMovement>(M)->PowerReading;
+    if(LogOwner && LogOwner->PhysicsLog) {
+        auto& Pro=*LogOwner->PhysicsLog;
+        // Finish the previous batch with its own venue and lap, even if a
+        // menu action just changed the car or crossed a timing line.
+        Pro.Drain(*this,false);
+        Pro.Venue=TelemetryVenue();
+        Pro.Revision=SetupRevision;
+        Pro.Lap=CompletedLaps;
+        Pro.Recoveries=Hill.Recoveries;
+        Pro.Race=UsesRaceCar();
+        Pro.Enabled.Store(bLogEveryFrame && !bSetupOpen);
+    }
     LogAccumulator+=D;
-    if((LogAccumulator>=.05 || CrossedFinish || (bTestMode && RideTrace)) && M->Wheels.Num()==4){
+    if((LogAccumulator>=.05 || CrossedFinish || bLogEveryFrame || bLogMarkPending ||
+        bLastLogLever!=M->GetHandbrakeInput() || (bTestMode && RideTrace)) && M->Wheels.Num()==4){
         // Emit one real observation after a hitch and retain its phase within the 20 Hz clock.
         LogAccumulator=FMath::Fmod(LogAccumulator,.05);
         FVector P=GetActorLocation()/100;FRotator R=GetActorRotation();
@@ -721,9 +744,11 @@ void ACarPawn::Tick(float D){
         const auto& Reading=CastChecked<UCarMovement>(M)->PowerReading;
         const FVector2f Power=Reading ? Reading->Read() : FVector2f::ZeroVector;
         const auto& Output=M->PhysicsVehicleOutput();
-        Telemetry.Appendf(TEXT(",%.4f,%.4f,%.2f,%d\n"),Power.X,Power.Y,
+        Telemetry.Appendf(TEXT(",%.4f,%.4f,%.2f,%d"),Power.X,Power.Y,
             Output ? Output->EngineTorque : 0.f,Output ? Output->TargetGear : 0);
-        if(CrossedFinish || Telemetry.Len()>64000)FlushTelemetry();
+        AppendDrivingChannels();
+        if(CrossedFinish || bLogMarkPending || Telemetry.Len()>64000)FlushTelemetry();
+        bLogMarkPending=false;
     }
     if(bShowForces&&!HillCourse&&!OnLooseCourse()&&!bTestMode&&!Tour.Active&&!SpringComparison.Active){
         DrawDebugSphere(GetWorld(),GetMesh()->GetCenterOfMass(),8,12,FColor(255,185,60),false,-1,0,1);
@@ -739,8 +764,23 @@ void ACarPawn::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveC
 }
 void ACarPawn::WriteSetupEvent(){
     if(TelemetryPath.IsEmpty())return;
+    LogLastTime=-1.;
+    LogDistanceM=0.;
+    FlushTelemetry();
     auto Event=MakeShared<FJsonObject>();Event->SetNumberField(TEXT("simulation_time_s"),GetWorld()?GetWorld()->GetTimeSeconds():0);
     Event->SetNumberField(TEXT("setup_revision"),SetupRevision);Event->SetObjectField(TEXT("setup"),SetupJson());
+    Event->SetNumberField(TEXT("telemetry_schema"),2);
+    Event->SetStringField(TEXT("session"),FPaths::GetBaseFilename(TelemetryPath));
+    Event->SetStringField(TEXT("engine_version"),FEngineVersion::Current().ToString());
+    Event->SetStringField(TEXT("venue"),TelemetryVenue());
+    if(OnRally())Event->SetBoolField(TEXT("road_wear"),bRoadWear);
+    if(HillCourse)Event->SetStringField(TEXT("route"),HillRouteKey);
+    Event->SetStringField(TEXT("active_car"),UsesRaceCar()?TEXT("670 HP"):TEXT("Lab"));
+    Event->SetNumberField(TEXT("effective_front_brake_nm"),GetDefault<UCarFrontWheel>()->MaxBrakeTorque);
+    Event->SetNumberField(TEXT("effective_rear_brake_nm"),GetDefault<UCarRearWheel>()->MaxBrakeTorque);
+    Event->SetNumberField(TEXT("nominal_rear_share"),Movement()->DifferentialSetup.FrontRearSplit);
+    Event->SetStringField(TEXT("wheel_contact_model"),UCarMovement::ContactModelName());
+    CastChecked<UCarMovement>(Movement())->WriteDamperConditions(*Event);
     if (UsesRaceCar()) {
         Event->SetStringField(TEXT("hill_profile"),TEXT("midnight26"));
         Event->SetNumberField(TEXT("peak_torque_nm"),Movement()->EngineSetup.MaxTorque);
@@ -751,7 +791,6 @@ void ACarPawn::WriteSetupEvent(){
         Event->SetNumberField(TEXT("first_downshift_rpm"),Movement()->TransmissionSetup.ChangeDownRPM);
         Event->SetNumberField(TEXT("pedal_at_45pct"),H.Response ? H.PedalMid : .51f);
         Event->SetNumberField(TEXT("coupling_time_s"),H.CouplingSeconds);
-        Event->SetNumberField(TEXT("nominal_rear_share"),Movement()->DifferentialSetup.FrontRearSplit);
         Event->SetNumberField(TEXT("front_transfer_Nm"),H.FrontLockNm);
         Event->SetNumberField(TEXT("rear_transfer_Nm"),H.RearLockNm);
         Event->SetNumberField(TEXT("center_transfer_Nm"),H.CenterLockNm);
@@ -786,9 +825,17 @@ void ACarPawn::WriteSetupEvent(){
         Event->SetArrayField(TEXT("overall_ratios"),Ratios);
     }
     FString Data;auto Writer=TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Data);FJsonSerializer::Serialize(Event,Writer);
-    FFileHelper::SaveStringToFile(Data+TEXT("\n"),*(TelemetryPath+TEXT(".setups.jsonl")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
+    if(!FFileHelper::SaveStringToFile(Data+TEXT("\n"),*(TelemetryPath+TEXT(".setups.jsonl")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append))
+        bLogWriteFailed=true;
 }
-void ACarPawn::FlushTelemetry(){if(!TelemetryPath.IsEmpty()&&!Telemetry.IsEmpty()){FFileHelper::SaveStringToFile(Telemetry,*TelemetryPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);Telemetry.Reset();}}
+void ACarPawn::FlushTelemetry(){
+    const auto& Reading=CastChecked<UCarMovement>(Movement())->PowerReading;
+    if(Reading && Reading->PhysicsLog)Reading->PhysicsLog->Drain(*this,true);
+    if(TelemetryPath.IsEmpty() || Telemetry.IsEmpty())return;
+    if(!FFileHelper::SaveStringToFile(Telemetry,*TelemetryPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append))
+        bLogWriteFailed=true;
+    Telemetry.Reset();
+}
 void ACarPawn::EndPlay(const EEndPlayReason::Type R){
     EndRenameSetup();
 #if PLATFORM_WINDOWS

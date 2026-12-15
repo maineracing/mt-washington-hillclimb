@@ -171,6 +171,14 @@ void ACarLabGameMode::FinishControllerTest(ACarPawn* C){
     const int32 Row=C->SetupRow;Tap(EKeys::Gamepad_DPad_Down);Check(TEXT("controller_selects_setup_parameter"),C->SetupRow==(Row+1)%ACarPawn::GarageRowCount);Tap(EKeys::Gamepad_DPad_Up);
     Tap(EKeys::F6);Check(TEXT("f6_opens_tire_telemetry"),C->bWheelTelemetryOpen);
     Tap(EKeys::F6);Check(TEXT("f6_closes_tire_telemetry"),!C->bWheelTelemetryOpen);
+    Tap(EKeys::PageDown);
+    Check(TEXT("telemetry_review"),C->QuickPage==ACarPawn::EQuickPage::Controls &&
+        IFileManager::Get().FileExists(*FPaths::ChangeExtension(C->TelemetryPath,TEXT("html"))));
+    const bool InitialRate=C->bLogEveryFrame;
+    C->QuickAction(TEXT("QuickRate"));
+    Check(TEXT("telemetry_frame_rate"),C->bLogEveryFrame!=InitialRate);
+    C->QuickAction(TEXT("QuickRate"));
+    C->CloseQuickMenu();
     const float Mass=C->VehicleMassKg;C->SetupRow=0;Tap(EKeys::Gamepad_DPad_Right);Check(TEXT("controller_adjusts_setup"),C->VehicleMassKg>Mass);Tap(EKeys::Gamepad_DPad_Left);Check(TEXT("controller_restores_setup_value"),C->VehicleMassKg==Mass);
     C->SetupRow=ACarPawn::TireTypeRow;
     Tap(EKeys::Gamepad_DPad_Right);
@@ -212,6 +220,12 @@ void ACarLabGameMode::FinishControllerTest(ACarPawn* C){
     Tap(EKeys::Gamepad_RightShoulder);Check(TEXT("controller_focuses_menu"),C->bControllerMenuOpen&&C->ControllerMenuSelection==1);
     Tap(EKeys::Gamepad_FaceButton_Right);Check(TEXT("controller_cancels_menu_without_navigating"),!C->bControllerMenuOpen&&C->bSetupOpen);
     Tap(EKeys::Gamepad_LeftShoulder);Check(TEXT("controller_menu_wraps_to_exit"),C->bControllerMenuOpen&&C->ControllerMenuSelection==ACarPawn::ControllerMenuCount-1);
+    Tap(EKeys::Gamepad_LeftShoulder);Tap(EKeys::Gamepad_LeftShoulder);
+    Tap(EKeys::Gamepad_FaceButton_Bottom);
+    Check(TEXT("controller_telemetry_button"),GetWorld()->IsPaused() && C->QuickPage==ACarPawn::EQuickPage::Controls &&
+        IFileManager::Get().FileExists(*FPaths::ChangeExtension(C->TelemetryPath,TEXT("html"))));
+    C->CloseQuickMenu();
+    Tap(EKeys::Gamepad_LeftShoulder);
     Tap(EKeys::Gamepad_RightShoulder);Tap(EKeys::Gamepad_RightShoulder);Tap(EKeys::Gamepad_FaceButton_Bottom);
     Check(TEXT("controller_opens_picker"),C->QuickPage==ACarPawn::EQuickPage::Tracks && GetWorld()->IsPaused());
     Tap(EKeys::Gamepad_FaceButton_Bottom);
@@ -345,7 +359,7 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
                 ClickAt(TEXT("FitTire2"),FVector2D(W-426*Scale,TireY)) && C->TireType==ECarTire::Dirt &&
                 ClickAt(TEXT("FitTire0"),FVector2D(W-612*Scale,TireY)) && C->TireType==ECarTire::Racing);
         }
-        Click(TEXT("MenuTires"),1100);
+        Click(TEXT("MenuTires"),986);
         Check(TEXT("tire_window_opens_in_garage"),C->bWheelTelemetryOpen&&C->bSetupOpen);
         const float PanelHeight=H/Scale-ACarLabHUD::MenuBarHeight;
         const float ButtonY=22+527*FMath::Min(1.f,(PanelHeight-44)/856.f);
@@ -482,13 +496,30 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
         Click(TEXT("MenuTracks"),400);WorkflowStage=-12;break;
     case -12:
         Check(TEXT("track_picker_paused"),GetWorld()->IsPaused() && C->QuickPage==ACarPawn::EQuickPage::Tracks);
+        Check(TEXT("pause_menu_telemetry"),QuickClick(TEXT("QuickReview"),682,592) &&
+            C->QuickPage==ACarPawn::EQuickPage::Controls && GetWorld()->IsPaused());
+        C->OpenTracks();
+        Check(TEXT("pick_rally_wear"),QuickClick(TEXT("QuickVenue1"),650,180));
+        WorkflowStage=-33;break;
+    case -33:
+        Check(TEXT("toggle_road_wear"),C->bRoadWear && QuickClick(TEXT("QuickWear"),152,509) && !C->bRoadWear);
+        C->QuickKey(EKeys::Gamepad_FaceButton_Left);
+        Check(TEXT("controller_road_wear"),C->bRoadWear && GetWorld()->IsPaused());
+        WorkflowStage=-31;break;
+    case -31:
         Check(TEXT("human_circuit"),QuickClick(TEXT("QuickVenue0"),200,180) && QuickClick(TEXT("QuickDrive"),830,510) &&
             !C->bSetupOpen && C->bOnCircuit && !C->bDirtPad && !C->IsAIDriving());
         Check(TEXT("tire_window_keeps_driving_preference"),C->bWheelTelemetryOpen);
-        break;
+        WorkflowStage=-11;break;
     case -11:
-        Click(TEXT("MenuTires"),1100);Check(TEXT("close_tire_window_while_driving"),!C->bWheelTelemetryOpen&&C->bOnCircuit);
-        Click(TEXT("MenuControls"),560);break;
+        Click(TEXT("MenuTires"),986);Check(TEXT("close_tire_window_while_driving"),!C->bWheelTelemetryOpen&&C->bOnCircuit);
+        Click(TEXT("MenuTelemetry"),1135);
+        Check(TEXT("driving_telemetry_report"),GetWorld()->IsPaused() && C->QuickPage==ACarPawn::EQuickPage::Controls &&
+            IFileManager::Get().FileExists(*FPaths::ChangeExtension(C->TelemetryPath,TEXT("html"))));
+        C->CloseQuickMenu();
+        WorkflowStage=-32;break;
+    case -32:
+        Click(TEXT("MenuControls"),560);WorkflowStage=-10;break;
     case -10:
         Check(TEXT("gentle_handbrake_selected"),QuickClick(TEXT("QuickLever0"),480,447) &&
             CastChecked<UCarMovement>(C->Movement())->RallyBrakeLevel==0);
@@ -508,10 +539,10 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
             QuickClick(TEXT("QuickBack"),845,65) && !GetWorld()->IsPaused() && C->bOnCircuit);
         WorkflowStage=2;break;
     case 2:
-        Click(TEXT("MenuAI"),740);Check(TEXT("ai_circuit"),C->IsAIDriving()&&C->bOnCircuit);C->CompletedLaps=3;break;
+        Click(TEXT("MenuAI"),650);Check(TEXT("ai_circuit"),C->IsAIDriving()&&C->bOnCircuit);C->CompletedLaps=3;break;
     case 3:
-        Click(TEXT("MenuAI"),740);Check(TEXT("active_ai_does_not_toggle_or_reset"),C->IsAIDriving()&&C->CompletedLaps==3);
-        Click(TEXT("MenuLimit"),850);Click(TEXT("MenuLimit"),850);
+        Click(TEXT("MenuAI"),650);Check(TEXT("active_ai_does_not_toggle_or_reset"),C->IsAIDriving()&&C->CompletedLaps==3);
+        Click(TEXT("MenuLimit"),763);Click(TEXT("MenuLimit"),763);
         Check(TEXT("limit_handoff_keeps_lap"),C->CircuitDriver==ECarCircuitDriver::Limit&&C->CompletedLaps==3);break;
     case 4:
         Click(TEXT("MenuTracks"),400);WorkflowStage=-14;break;
@@ -525,16 +556,16 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
             !C->bSetupOpen&&!C->bOnCircuit&&!C->HillCourse&&!C->IsAIDriving());
         WorkflowStage=6;break;
     case 6:
-        Click(TEXT("MenuHistory"),960);Check(TEXT("history_from_driving"),C->bSetupOpen&&C->bHistoryOpen);break;
+        Click(TEXT("MenuHistory"),879);Check(TEXT("history_from_driving"),C->bSetupOpen&&C->bHistoryOpen);break;
     case 7:
-        Click(TEXT("MenuHistory"),960);Check(TEXT("active_history_stays_open"),C->bHistoryOpen);
+        Click(TEXT("MenuHistory"),879);Check(TEXT("active_history_stays_open"),C->bHistoryOpen);
         C->bTraceOpen=true;break;
     case 8:
         Click(TEXT("MenuGarage"),247);Check(TEXT("garage_closes_history_and_trace"),C->bSetupOpen&&!C->bHistoryOpen&&!C->bTraceOpen);
         C->StartBench();TimingWait=GetWorld()->GetTimeSeconds()+.25f;break;
     case 9:
         Check(TEXT("experiment_started"),C->bBenchRunning&&C->IsExperimentClockActive());
-        Click(TEXT("MenuHistory"),960);
+        Click(TEXT("MenuHistory"),879);
         Check(TEXT("navigation_retains_cancelled_experiment"),!C->bBenchRunning&&C->bHistoryOpen&&C->LastBenchResult.IsValid()&&!C->LastBenchResult->GetBoolField(TEXT("completed")));break;
     case 10:
         Check(TEXT("cancel_restores_clock"),!C->IsExperimentClockActive()&&FApp::UseFixedTimeStep()==bTimingInitialFixed&&FApp::GetFixedDeltaTime()==TimingInitialDelta);
@@ -673,10 +704,25 @@ void ACarLabGameMode::TickPreview(ACarPawn* C){
                 else if(auto* HUD=GetWorld()->GetFirstPlayerController()->GetHUD())HUD->bShowHUD=false;
             }
         }
-        else if(Mode==TEXT("rally") || Mode==TEXT("rally_drive")){
+        else if(Mode==TEXT("rally") || Mode==TEXT("rally_drive") || Mode==TEXT("rally_lap") || Mode==TEXT("rally_prints")){
             C->DriveRally();
             if(!C->OnRally()){FPlatformMisc::RequestExitWithStatus(false,2);return;}
-            if(Mode==TEXT("rally_drive"))C->SelectCircuitDriver(ECarCircuitDriver::Test);
+            if(Mode==TEXT("rally_drive") || Mode==TEXT("rally_lap"))C->SelectCircuitDriver(ECarCircuitDriver::Test);
+            if(Mode==TEXT("rally_lap"))WorkflowStage=33;
+            if(C->IsAIDriving() && FParse::Param(FCommandLine::Get(),TEXT("CarPreviewSoil")))
+                WorkflowStage=Mode==TEXT("rally_lap") ? 35 : 34;
+            if(FParse::Param(FCommandLine::Get(),TEXT("CarFixedRoad")))C->SetRoadWear(false);
+            if(Mode==TEXT("rally_prints")){
+                // Drive outside the pre-existing grooves and return to the
+                // same camera as the fresh road, clearing transient decals.
+                C->AddActorWorldOffset(C->GetActorRightVector()*210.,false,nullptr,ETeleportType::TeleportPhysics);
+                DriveStart=C->GetActorLocation();
+                C->Movement()->SetHandbrakeInput(false);
+                Elapsed=0;
+                int32 Passes=1;
+                FParse::Value(FCommandLine::Get(),TEXT("CarPasses="),Passes);
+                WorkflowStage=40+FMath::Clamp(Passes,1,10);
+            }
         }
         else if(Mode==TEXT("jump") || Mode==TEXT("winter") || Mode==TEXT("dirt") || Mode==TEXT("bank") || Mode==TEXT("puddle")){
             C->TireType=ECarTire::Dirt;C->StartDirtPad(Mode==TEXT("winter"));
@@ -727,6 +773,24 @@ void ACarLabGameMode::TickPreview(ACarPawn* C){
     const bool Comparing=C->SpringComparison.Active;
     bool Ready=Comparing?(C->SpringComparison.Pass==1 && C->SpringComparison.TrackM>328.f):Elapsed>CaptureTime;
     if(C->HillCourse)Ready=Elapsed>8.f;
+    if(WorkflowStage==33)Ready=C->CompletedLaps>0 && C->CurrentLapTime>12.f;
+    if(WorkflowStage==34 || WorkflowStage==35)
+        Ready=C->CompletedLaps>=WorkflowStage-34 && C->TrackProgress>.45f && C->TrackProgress<.60f;
+    if(WorkflowStage>40 && WorkflowStage<=50 && C->OnRally()){
+        Ready=false;
+        const float Speed=C->Movement()->GetForwardSpeed()*.01f;
+        C->SetControls(Elapsed>.7f ? FMath::Clamp((13.f-Speed)*.25f,0.f,.6f) : 0.f,0,0);
+        if(FVector::Dist2D(DriveStart,C->GetActorLocation())>5700.){
+            C->SetControls(0,0,0);
+            C->ResetCar();
+            Elapsed=0;
+            if(--WorkflowStage>40){
+                C->AddActorWorldOffset(C->GetActorRightVector()*210.,false,nullptr,ETeleportType::TeleportPhysics);
+                C->Movement()->SetHandbrakeInput(false);
+                DriveStart=C->GetActorLocation();
+            }
+        }else if(Elapsed>15.f){bWroteReport=true;FPlatformMisc::RequestExitWithStatus(false,2);return;}
+    }
     if(WorkflowStage==2 && C->bDirtPad){
         const float Speed=C->Movement()->GetForwardSpeed()*.01f;
         C->SetControls(Elapsed>.75f ? FMath::Clamp((26.f-Speed)*.3f,0.f,1.f) : 0.f,0,0);
@@ -748,11 +812,25 @@ void ACarLabGameMode::TickPreview(ACarPawn* C){
         Ready=Study.Phase==FSetupStudy::EPhase::Results ||
             (Study.IsReplay() && Study.Frames.IsValidIndex(Study.Frame) && Study.Frames[Study.Frame].Hub.X>=Study.BumpXcm[1]);
     }
+    if(Ready && !bPreviewRequested && C->OnRally() && FParse::Param(FCommandLine::Get(),TEXT("CarRoadDetail")) && WorkflowStage!=39){
+        C->DriveView=ECarDriveView::Overhead;
+        C->ApplyCameraView();
+        C->CameraBoom->bEnableCameraLag=false;
+        C->CameraBoom->bDoCollisionTest=false;
+        C->CameraBoom->SetRelativeLocation(FVector(870,201,170));
+        C->CameraBoom->SetRelativeRotation(FRotator(-30,0,0));
+        C->CameraBoom->TargetArmLength=0;
+        C->Camera->SetFieldOfView(77);
+        if(auto* HUD=GetWorld()->GetFirstPlayerController()->GetHUD())HUD->bShowHUD=false;
+        WorkflowStage=39;
+        Elapsed=0;
+        return;
+    }
     if(Ready&&!bPreviewRequested){
         FString Mode;FParse::Value(FCommandLine::Get(),TEXT("CarPreview="),Mode);
         if(Mode==TEXT("tracks") || Mode==TEXT("controls") || Mode==TEXT("setups") || Mode==TEXT("presets") || Mode==TEXT("help")) {
             SetTickableWhenPaused(true);
-            if(Mode==TEXT("tracks")) { C->OpenTracks(); C->TrackChoice=4; }
+            if(Mode==TEXT("tracks")) { C->OpenTracks(); C->TrackChoice=FParse::Param(FCommandLine::Get(),TEXT("CarRallyMenu")) ? 1 : 4; }
             else if(Mode==TEXT("setups")) C->OpenSetups();
             else if(Mode==TEXT("presets")) C->OpenPresets();
             else if(Mode==TEXT("help")) { C->MenuAction(TEXT("MenuHelp")); C->HelpTopic=1; }
@@ -761,5 +839,5 @@ void ACarLabGameMode::TickPreview(ACarPawn* C){
         FScreenshotRequest::RequestScreenshot(PreviewPath,false,false);bPreviewRequested=true;return;
     }
     if(bPreviewRequested&&IFileManager::Get().FileSize(*PreviewPath)>0){bWroteReport=true;FPlatformMisc::RequestExitWithStatus(false,0);}
-    else if(Elapsed>(C->Study.Active()?155.f:bGhostPreview || Comparing?90.f:30.f)){bWroteReport=true;FPlatformMisc::RequestExitWithStatus(false,3);}
+    else if(Elapsed>(WorkflowStage>=33 && WorkflowStage<=35?220.f:C->Study.Active()?155.f:bGhostPreview || Comparing?90.f:30.f)){bWroteReport=true;FPlatformMisc::RequestExitWithStatus(false,3);}
 }

@@ -231,7 +231,21 @@ void UCarTireEffects::DrawParticles(float Delta)
     SetVisibility(true);
 }
 
-void UCarTireEffects::Update(ACarPawn& Car, float Delta)
+// Share the patch classification with the tire voices, including in headless
+// runs without a particle component. Only trace the facility grass once.
+uint8 UCarTireEffects::LooseWheelMask(const ACarPawn& Car)
+{
+    const auto* M=Car.Movement();
+    uint8 Mask=0;
+    for (int32 I=0; I<FMath::Min(M->Wheels.Num(),4); ++I) {
+        const auto& W=M->GetWheelState(I);
+        if (W.bIsValid && W.bInContact && !W.ContactPoint.ContainsNaN() && (Car.OnSnow() || LooseSurface(Car,W)))
+            Mask|=1<<I;
+    }
+    return Mask;
+}
+
+void UCarTireEffects::Update(ACarPawn& Car, float Delta, uint8 LooseWheels)
 {
     if (Delta<=0) return;
     const auto* M=Car.Movement();
@@ -257,7 +271,7 @@ void UCarTireEffects::Update(ACarPawn& Car, float Delta)
         const FVector Forward=Heading.GetForwardVector();
         const float Along=FVector::DotProduct(Velocity,Forward);
         const bool Reverse=FMath::Abs(Along)<35.f ? M->GetCurrentGear()<0 : Along<0;
-        const bool Loose=Car.OnSnow() || LooseSurface(Car,W);
+        const bool Loose=(LooseWheels & (1<<I))!=0;
         const bool Trail=Loose && (Car.OnLooseCourse() || Car.HillCourse);
         const float Wet=Car.bDirtPad ? DirtGround::Wetness(W.ContactPoint) : 0.f;
         const bool Water=Wet>.015f && !Car.OnSnow();
@@ -287,6 +301,7 @@ void UCarTireEffects::Update(ACarPawn& Car, float Delta)
                 Output.Dirt=Water ? FMath::SmoothStep(.4f,9.f,Speed) : 0.f;
             }
         }
+        if (Car.OnRally() && !Car.bRoadWear) Ink=Tire.Ink=0;
         if (Ink>0 || Tire.Ink>0) {
             Deposit(Tire,W.ContactPoint,Forward,Wheel->WheelWidth,Speed,Ink,Delta);
             if (Ink==0) Tire.Ink=0;

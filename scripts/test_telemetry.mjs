@@ -1,0 +1,108 @@
+// Test the exact offline viewer model without requiring Unreal or a browser.
+// Optionally pass a Test-Drive report directory to audit both Pro brake runs.
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
+
+const viewer = readFileSync(new URL('../unreal/CarSim/Content/Data/telemetry.html', import.meta.url), 'utf8')
+const model = viewer.match(/<script id="model">([\s\S]*?)<\/script>/)[1]
+const { parseSession, sustained } = runInNewContext(model + '\n;({parseSession,sustained})')
+const wheels = ['FL','FR','RL','RR']
+const setup = JSON.stringify({setup_revision:1,setup:{car:'670 HP'}})
+const row = i => ({
+  time_s:i*.05, x_m:i, y_m:0, speed_m_s:20, vx_m_s:20, vy_m_s:0, yaw_deg:0,
+  throttle:0, brake:1, steer:0, setup_revision:1, lap:0, recoveries:0,
+  ...Object.fromEntries(wheels.map(w=>[w+'_contact',1]))
+})
+const csv = rows => [Object.keys(rows[0]), ...rows.map(r=>Object.values(r))].join('\n')
+const legacy = parseSession('legacy.csv',csv([
+  {...row(0),yaw_deg:179}, {...row(1),yaw_deg:-179}, row(10),
+  {...row(11),recoveries:1}, {...row(12),setup_revision:2}
+])+'\nincomplete',setup)
+assert.equal(legacy.runs.length,3)
+assert.equal(legacy.skipped,1)
+assert.equal(legacy.runs[0].c.yaw_rate_deg_s[1],40)
+assert.ok(Number.isNaN(legacy.runs[0].c.long_g[2]))
+assert.ok(Number.isNaN(legacy.runs[0].c.lever[0]))
+assert.equal(legacy.records.get(1).setup.car,'670 HP')
+assert.throws(()=>parseSession('other.csv','time,value\n0,1'))
+
+const samples = Array.from({length:16},(_,i)=>({
+  ...row(i), step:i+1, dropped:0, handbrake:i>=2&&i<=5?1:0, marker:i===2?7:0,
+  RL_slip_ratio:i>=2&&i<=5?-1:0, RR_slip_ratio:i>=3&&i<=5?-1:0,
+  RL_slip_deg:-6, RR_slip_deg:4, FL_fx_N:300, FL_fy_N:400, FL_limit_N:1000,
+  FL_road_grip:.87, FL_wear_mm:-2.5, FR_road_grip:'',
+  long_g:i===12?-8:-.5, lat_g:.3, route_m:i, venue:'winter_pad'
+}))
+for(let i=9;i<=11;i++)for(const w of wheels)samples[i][w+'_contact']=0
+const pro = parseSession('pro.csv',csv(samples),setup).runs[0]
+assert.ok(pro.pro && pro.route)
+assert.equal(pro.c.FLUse[0],50)
+assert.equal(pro.c.FLRoad[0],87)
+assert.equal(pro.c.FL_wear_mm[0],-2.5)
+assert.ok(Number.isNaN(pro.c.FRRoad[0]))
+assert.equal(pro.c.rear[1],6)
+assert.equal(pro.events.find(e=>e.type==='lock').i,3)
+assert.equal(pro.events.find(e=>e.type==='release').i,6)
+assert.equal(pro.events.find(e=>e.type==='mark').label,'Mark 7')
+assert.equal(pro.events.find(e=>e.type==='jump').i,9)
+assert.equal(pro.events.find(e=>e.type==='land').i,12)
+assert.ok(Math.abs(sustained(pro,0,15,true)-.5)<1e-6)
+assert.ok(Number.isNaN(sustained(pro,10,15,true)))
+samples[14].route_m=3
+assert.equal(parseSession('reverse.csv',csv(samples)).runs[0].route,false)
+samples.splice(7,1)
+assert.equal(parseSession('gap.csv',csv(samples)).runs.length,2)
+console.log('PASS legacy and Pro telemetry, filtering, gaps, events, route alignment')
+
+function audit(baseDir, name) {
+  const dir=join(baseDir,name,'Saved','Telemetry')
+  const raw=readdirSync(dir).find(f=>f.endsWith('.csv.physics.csv'))
+  assert.ok(raw,'Run Test-Drive with -ProTelemetry and -Tests brake_turn')
+  const driver=raw.replace(/\.physics\.csv$/,'')
+  const read=f=>readFileSync(join(dir,f),'utf8')
+  const meta=read(driver+'.setups.jsonl')
+  const physics=parseSession(raw,read(raw),meta)
+  const frames=parseSession(driver,read(driver),meta)
+  assert.equal(physics.skipped+frames.skipped,0)
+  assert.equal(physics.runs.length,12)
+  const markers=[]
+  const steps=new Set()
+  for(const r of physics.runs) {
+    assert.ok(r.n>400)
+    assert.equal(physics.records.get(r.rev).venue,r.venue)
+    assert.equal(r.c.dropped.at(-1),0)
+    assert.ok(r.maxGap<.009)
+    for(let i=0;i<r.n;i++) {
+      assert.ok(Math.abs(r.c.dt_s[i]-1/120)<1e-6)
+      if(i>0)assert.ok(Math.abs(r.c.time[i]-r.c.time[i-1]-r.c.dt_s[i-1])<1e-6)
+      steps.add(r.rev+'/'+r.c.step[i])
+    }
+    const lever=r.events.find(e=>e.type==='lever')
+    if(!lever)continue
+    const mark=r.events.find(e=>e.type==='mark')
+    markers.push(r.c.marker[mark.i])
+    const lock=r.events.find(e=>e.type==='lock'&&e.i>=lever.i)
+    const release=r.events.find(e=>e.type==='release'&&e.i>lock.i)
+    assert.ok(release && r.c.time[lock.i]-r.c.time[lever.i]<.15)
+    assert.ok(r.ground[lock.i].every(s=>s===(r.venue==='winter_pad'?'snow':'soil')))
+    assert.ok(r.c.RL_brake_Nm[lock.i]>0 && r.c.RR_brake_Nm[lock.i]>0)
+    assert.ok(r.c.FLKmh[lock.i]>30 && r.c.FRKmh[lock.i]>30)
+    assert.ok(Math.max(...r.c.yaw_rate_deg_s.map(Math.abs))>15)
+  }
+  assert.deepEqual(markers,[1,2,3,4])
+  const driverMarkers=[]
+  let links=0
+  for(const r of frames.runs) {
+    for(const n of r.c.marker)if(n)driverMarkers.push(n)
+    for(const step of r.c.physics_step)if(Number.isFinite(step)){
+      assert.ok(steps.has(r.rev+'/'+step))
+      links++
+    }
+  }
+  assert.ok(links>1000)
+  assert.deepEqual(driverMarkers,markers)
+  console.log('PASS',name,steps.size,'solver samples and',links,'driver links')
+}
+if (process.argv[2])for(const name of ['brake_turn','brake_turn_lab'])audit(process.argv[2],name)

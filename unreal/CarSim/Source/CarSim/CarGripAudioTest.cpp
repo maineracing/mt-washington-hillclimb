@@ -1,5 +1,6 @@
 #include "CarLab.h"
 #include "CarDrivingAudio.h"
+#include "CarDirtGround.h"
 #include "Audio.h"
 #include "AudioDevice.h"
 #include "AudioMixerDevice.h"
@@ -12,15 +13,29 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Serialization/JsonSerializer.h"
 
 namespace
 {
+// With au.nrt.RenderEveryTick=0, use the simulation step instead of the
+// mixer's startup delta so the recording windows match the driving inputs.
+void RenderTestAudio(FAudioDevice& Device, float Delta)
+{
+    auto* Mixer = static_cast<Audio::FMixerDevice*>(&Device);
+    auto* Backend = Mixer->GetAudioMixerPlatform();
+    static const auto* AutoRender = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"));
+    if (Backend && Backend->IsNonRealtime() && AutoRender && !AutoRender->GetInt()) {
+        Mixer->Update(true);
+        static_cast<Audio::FMixerPlatformNonRealtime*>(Backend)->RenderAudio(Delta);
+    }
+}
+
 struct FMixMeasurement
 {
     float Rms = -1, Peak = 0, LeftRms = 0, RightRms = 0;
     float Seconds = 0, DifferenceRms = 0;
-    float RollingRms = 0, OnsetRms = 0, SlidingRms = 0;
+    float RollingRms = 0, OnsetRms = 0, SlowBrakeRms = 0, SlidingRms = 0;
     int32 ToneHz = 0;
 };
 
@@ -61,6 +76,7 @@ FMixMeasurement MeasureMix(FAudioDevice& Device, const FString& WavePath = {})
     };
     Result.RollingRms = WindowRms(0, Frames / 10);
     Result.OnsetRms = WindowRms(Frames * 3 / 10, Frames * 4 / 10);
+    Result.SlowBrakeRms = WindowRms(Frames * 47 / 100, Frames * 51 / 100);
     Result.SlidingRms = WindowRms(Frames * 8 / 10, Frames);
     const int32 Window = FMath::Min(4096, Frames);
     const int32 Start = (Frames - Window) * 4 / 5;
@@ -108,14 +124,7 @@ void ACarLabGameMode::TickHillSoundTest(ACarPawn* Car)
         }
         Elapsed = 0.f;
     }
-    // Render once per simulation tick for a real-time-length cockpit recording.
-    auto* Mixer = static_cast<Audio::FMixerDevice*>(Device);
-    auto* Backend = Mixer->GetAudioMixerPlatform();
-    static const auto* AutoRender = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"));
-    if (Backend && Backend->IsNonRealtime() && AutoRender && !AutoRender->GetInt()) {
-        Mixer->Update(true);
-        static_cast<Audio::FMixerPlatformNonRealtime*>(Backend)->RenderAudio(GetWorld()->GetDeltaSeconds());
-    }
+    RenderTestAudio(*Device, GetWorld()->GetDeltaSeconds());
     if (Elapsed<1.f) return;
     if (WorkflowStage==0) {
         Device->StartRecording(nullptr, 9.f);
@@ -151,6 +160,7 @@ void ACarLabGameMode::TickHillGravelAudioTest(ACarPawn* Car)
         Car->EngineVolume = 0;
         Car->TireVolume = 100;
     }
+    RenderTestAudio(*Device, GetWorld()->GetDeltaSeconds());
     const bool Shoulder = WorkflowStage>=3;
     const auto& Course = *Car->HillCourse;
     const int32 I = FMath::RoundToInt(320.*(Course.Road.Num()-1)/Course.DistanceM);
@@ -200,6 +210,129 @@ void ACarLabGameMode::TickGripAudioTest(ACarPawn* Car)
     };
     auto* Listener = GetWorld()->GetFirstPlayerController();
     if (!Device || !Listener) { Fail(TEXT("An audio device and listener are required")); return; }
+    const float Dt = GetWorld()->GetDeltaSeconds();
+    RenderTestAudio(*Device, Dt);
+    if (TestName == TEXT("grip_loose"))
+    {
+        // Mirror the dry lanes and repeat the soil lane under packed snow.
+        // Keep forward speed fixed so grip differences cannot set the volume.
+        static const TCHAR* Names[]={TEXT("gravel"),TEXT("dirt"),TEXT("snow")};
+        const FString Key=Names[WorkflowStage];
+        const bool Gravel=WorkflowStage==0, Winter=WorkflowStage==2;
+        if (!bBenchTestStarted) {
+            Car->TireType=ECarTire::Dirt;
+            Car->DirtBalance=EDirtBalance::Sport;
+            Car->StartDirtPad(Winter);
+            if (!Car->DirtSite || Car->OnSnow()!=Winter) { Fail(TEXT("Dirt Pad unavailable")); return; }
+            Car->SetActorLocation(Car->DirtSite->GetActorLocation()+FVector(-18600,Gravel?-12500:12500,15),
+                false,nullptr,ETeleportType::TeleportPhysics);
+            Car->EngineVolume=0;
+            Car->TireVolume=100;
+            Elapsed=-1.3f;
+            bBenchTestStarted=true;
+            return;
+        }
+        if (Elapsed<-.5f) return;
+        const float Side=500.f*FMath::SmoothStep(.55f,1.1f,Elapsed)*(1.f-FMath::SmoothStep(1.75f,2.2f,Elapsed));
+        Mesh->SetPhysicsLinearVelocity(FVector(1400,Side,Mesh->GetPhysicsLinearVelocity().Z));
+        Mesh->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+        Car->SetControls(0,0,0);
+        if (Elapsed<0) return;
+        if (Elapsed<Dt) Device->StartRecording(nullptr,4.1f);
+        if (Elapsed>=2.65f) Car->HandbrakeOn();
+        auto* M=Car->Movement();
+        for (int32 I=0; I<4; ++I) {
+            const auto& W=M->GetWheelState(I);
+            const auto* Surface=W.PhysMaterial.Get();
+            if (!W.bInContact || !Surface || Surface->GetFName()!=(Gravel?TEXT("PM_LooseGravel"):TEXT("PM_OffRoad"))
+                || DirtGround::Wetness(W.ContactPoint)>0)
+            { Fail(TEXT("Expected four dry contacts on the selected lane")); return; }
+            if (Elapsed>1.25f && Elapsed<1.55f && FMath::Abs(W.SkidMagnitude)<350.f)
+            { Fail(TEXT("Expected lateral slip")); return; }
+            if (Elapsed>3.2f && I>=2 && FMath::Abs(M->Wheels[I]->GetWheelAngularVelocity())>.5f)
+            { Fail(TEXT("Expected locked rear tires")); return; }
+        }
+        if (Elapsed<4.f) return;
+        Car->HandbrakeOff();
+        const auto Mix=MeasureMix(*Device,FPaths::ProjectSavedDir()/TEXT("Tests")/(TestName+TEXT("_")+Key+TEXT(".wav")));
+        GripReport->SetNumberField(Key+TEXT("_rolling_rms"),Mix.RollingRms);
+        GripReport->SetNumberField(Key+TEXT("_slide_rms"),Mix.OnsetRms);
+        GripReport->SetNumberField(Key+TEXT("_lock_rms"),Mix.SlidingRms);
+        GripReport->SetNumberField(Key+TEXT("_peak"),Mix.Peak);
+        GripReport->SetNumberField(Key+TEXT("_brightness"),Mix.DifferenceRms/FMath::Max(.0001f,Mix.Rms));
+        if (FMath::Abs(Mix.Seconds-4.f)>.1f || Mix.Peak>=.99f || Mix.RollingRms<.001f ||
+            Mix.OnsetRms<1.15f*Mix.RollingRms || Mix.SlidingRms<1.1f*Mix.RollingRms)
+        { Fail(TEXT("Expected a clean rolling, sliding and lockup recording")); return; }
+        bBenchTestStarted=false;
+        if (++WorkflowStage<UE_ARRAY_COUNT(Names)) return;
+        bWroteReport=true;
+        const double Dirt=GripReport->GetNumberField(TEXT("dirt_brightness"));
+        WriteLabTest(TestName,GripReport.ToSharedRef(),
+            GripReport->GetNumberField(TEXT("gravel_brightness"))>1.3*Dirt &&
+            GripReport->GetNumberField(TEXT("snow_rolling_rms"))<.85*GripReport->GetNumberField(TEXT("dirt_rolling_rms")));
+        return;
+    }
+    if (TestName == TEXT("grip_brake"))
+    {
+        // Two straight stops on the Dynamics Pad, identical except for ABS.
+        // The six-second recording covers coast, sustained braking and rest.
+        constexpr float RecordAt=.35f, Duration=6.f;
+        const bool Lock = WorkflowStage == 1;
+        if (!bBenchTestStarted) {
+            Car->DriverAids.ABS = Lock ? ECarAssist::Off : ECarAssist::High;
+            Car->DrivePad();
+            Car->EngineVolume = 0;
+            Car->TireVolume = 100;
+            Elapsed = -1.35f;
+            bBenchTestStarted = true;
+            return;
+        }
+        auto Crossed = [&](float T) { return Elapsed-Dt < T && Elapsed >= T; };
+        if (Crossed(-.35f)) Car->SetControls(.15f,0,0);
+        if (Crossed(0)) {
+            Mesh->SetPhysicsLinearVelocity(Car->GetActorForwardVector()*2250.);
+            Car->SetControls(0,0,0);
+        }
+        if (Crossed(RecordAt)) Device->StartRecording(nullptr,Duration+.1f);
+        if (Crossed(1.05f)) Car->SetControls(0,1,0);
+        // Match the 30–40% RMS window. The car travels straight in both passes.
+        if (Elapsed>=RecordAt+.3f*Duration && Elapsed<RecordAt+.4f*Duration) {
+            auto* M = Car->Movement();
+            float Worst = 0;
+            for (int32 I=0; I<4; ++I) {
+                const auto& W = M->GetWheelState(I);
+                if (W.bIsValid && W.bInContact)
+                    Worst = FMath::Max(Worst,-W.SlipMagnitude/FMath::Max(100.f,M->GetForwardSpeed()));
+            }
+            GripSlipSum[WorkflowStage] += Worst;
+            ++GripSamples;
+        }
+        if (Elapsed<RecordAt+Duration) return;
+        const FString Prefix = Lock ? TEXT("lock") : TEXT("abs");
+        const auto Mix = MeasureMix(*Device,FPaths::ProjectSavedDir()/TEXT("Tests")/(TestName+TEXT("_")+Prefix+TEXT(".wav")));
+        const double Ratio = GripSlipSum[WorkflowStage]/FMath::Max(1.,GripSamples);
+        GripReport->SetNumberField(Prefix+TEXT("_slip_ratio"),Ratio);
+        GripReport->SetNumberField(Prefix+TEXT("_coast_rms"),Mix.RollingRms);
+        GripReport->SetNumberField(Prefix+TEXT("_brake_rms"),Mix.OnsetRms);
+        GripReport->SetNumberField(Prefix+TEXT("_slow_brake_rms"),Mix.SlowBrakeRms);
+        GripReport->SetNumberField(Prefix+TEXT("_rest_rms"),Mix.SlidingRms);
+        GripReport->SetNumberField(Prefix+TEXT("_peak"),Mix.Peak);
+        if (FMath::Abs(Mix.Seconds-Duration)>.1f || Mix.RollingRms<.001f || Mix.SlidingRms>.001f || Mix.Peak>=.99f)
+        { Fail(TEXT("Expected six seconds of unclipped tire audio ending at rest")); return; }
+        if (!Lock) {
+            ++WorkflowStage;
+            bBenchTestStarted = false;
+            GripSamples = 0;
+            return;
+        }
+        bWroteReport = true;
+        // The locked tire should soften before it stops, even though its
+        // slip ratio is still near one at 47–51% of this recording.
+        WriteLabTest(TestName,GripReport.ToSharedRef(),Ratio>.8 && GripReport->GetNumberField(TEXT("abs_slip_ratio"))<.25
+            && Mix.SlowBrakeRms>Mix.RollingRms && Mix.SlowBrakeRms<.85f*Mix.OnsetRms
+            && Mix.OnsetRms>1.5*GripReport->GetNumberField(TEXT("abs_brake_rms")));
+        return;
+    }
     if (WorkflowStage == 0)
     {
         FString Text;

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "assets": [
+    { "id": "cone.orange", "name": "Orange cone", "type": "cone", "color": "FF4208" },
+    { "id": "cone.blue", "name": "Blue cone", "type": "cone", "color": "1496DA" },
+    { "id": "cone.yellow", "name": "Yellow cone", "type": "cone", "color": "FFBC14" },
+    { "id": "road.edge-post", "name": "Edge post", "type": "mesh", "mesh": "/Game/VehicleLab/HillClimb/SM_EdgePost" },
+    { "id": "road.gravel", "name": "Gravel chips", "type": "mesh", "mesh": "/Game/VehicleLab/HillClimb/SM_GravelChips" },
+    { "id": "rock.granite", "name": "Granite", "type": "mesh", "mesh": "/Game/VehicleLab/HillClimb/SM_Granite" },
+    { "id": "grass.woodland", "name": "Woodland grass", "type": "mesh", "mesh": "/Game/VehicleLab/HillClimb/SM_WoodlandGrass" },
+    { "id": "grass.alpine", "name": "Alpine sedge", "type": "mesh", "mesh": "/Game/VehicleLab/HillClimb/SM_AlpineSedge" },
+    { "id": "tree.spruce", "name": "Red spruce", "type": "mesh", "mesh": "/Game/VehicleLab/HillClimb/SM_Tree0" },
+    { "id": "tree.fir", "name": "Balsam fir", "type": "mesh", "mesh": "/Game/VehicleLab/HillClimb/SM_Tree1" },
+    { "id": "tree.paper-birch", "name": "Paper birch", "type": "mesh", "mesh": "/Game/VehicleLab/HillClimb/SM_Tree2" },
+    { "id": "tree.maple", "name": "Sugar maple", "type": "mesh", "mesh": "/Game/VehicleLab/HillClimb/SM_Tree3" },
+    {"id":"rally.chevron-left","name":"Left chevron","type":"rally","group":"Signs","offset":5.5,"hint":"Points left for approaching drivers."},
+    {"id":"rally.chevron-right","name":"Right chevron","type":"rally","group":"Signs","offset":-5.5,"hint":"Points right for approaching drivers."},
+    {"id":"rally.warning","name":"Hazard warning","type":"rally","group":"Signs","offset":5.5,"hint":"Triangular caution sign facing approaching drivers."},
+    {"id":"rally.jump","name":"Jump warning","type":"rally","group":"Signs","offset":5.5,"hint":"Crest warning board for an upcoming jump."},
+    {"id":"rally.tape","name":"Safety tape","type":"rally","group":"Boundaries","offset":6,"hint":"6 m of striped tape, centered along the road."},
+    {"id":"rally.fence","name":"Spectator fence","type":"rally","group":"Boundaries","offset":7,"hint":"3 m spectator rail, centered along the road."},
+    {"id":"rally.hay-bale","name":"Hay bale","type":"rally","group":"Boundaries","offset":5.5,"hint":"1.5 m straw bale with a fixed collision box."},
+    {"id":"rally.tire-wall","name":"Tire wall","type":"rally","group":"Boundaries","offset":6,"hint":"Three tire stacks, 2.1 m along the road. Fixed collision."},
+    {"id":"rally.start","name":"Start gantry","type":"rally","group":"Gates","offset":0,"hint":"START banner with a 12 m opening. Does not start the clock."},
+    {"id":"rally.finish","name":"Finish gantry","type":"rally","group":"Gates","offset":0,"hint":"Checkered finish with a 12 m opening. Does not stop the clock."},
+    {"id":"rally.timing-gate","name":"Timing gate","type":"rally","group":"Gates","offset":0,"hint":"Pair of timing sensors 12 m apart. Does not record a split."},
+    {"id":"rally.checkpoint","name":"Checkpoint board","type":"rally","group":"Gates","offset":5.5,"hint":"Blue passage control board. Does not record a split."},
+    {"id":"rally.marshal","name":"Marshal","type":"rally","group":"People","offset":8,"hint":"High-visibility vest and yellow flag. Faces approaching traffic."},
+    {"id":"rally.photographer","name":"Photographer","type":"rally","group":"People","offset":9,"hint":"Camera raised toward approaching traffic."},
+    {"id":"rally.spectator","name":"Spectator","type":"rally","group":"People","offset":10,"hint":"Spectator in a red jacket waving to drivers."}
+  ]
+}

@@ -152,7 +152,7 @@ void ACarPawn::ControllerMenuStep(int32 Direction){
 
 void ACarPawn::ControllerAccept(){
     if(bControllerMenuOpen){
-        static const FName Items[]={TEXT("MenuGarage"),TEXT("MenuTracks"),TEXT("MenuControls"),TEXT("MenuAI"),TEXT("MenuLimit"),TEXT("MenuHistory"),TEXT("MenuTires"),TEXT("MenuCockpit"),TEXT("MenuExit")};
+        static const FName Items[]={TEXT("MenuGarage"),TEXT("MenuTracks"),TEXT("MenuControls"),TEXT("MenuAI"),TEXT("MenuLimit"),TEXT("MenuHistory"),TEXT("MenuTires"),TEXT("MenuTelemetry"),TEXT("MenuCockpit"),TEXT("MenuExit")};
         static_assert(UE_ARRAY_COUNT(Items)==ControllerMenuCount);
         MenuAction(Items[FMath::Clamp(ControllerMenuSelection,0,ControllerMenuCount-1)]);
     }else if(bHistoryOpen)ToggleBenchTrace();

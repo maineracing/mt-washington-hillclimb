@@ -1,4 +1,7 @@
 #include "CarLab.h"
+#include "CarRallyMesh.h"
+#include "MiniRallyRoad.h"
+#include "CarVenues.h"
 #include "CarCone.h"
 #include "CarDirtGround.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -21,72 +24,9 @@ double Terrain(double X,double Y)
     return Rise*FMath::SmoothStep(6.,48.,FMath::Sqrt(X*X+Y*Y)); // level start box
 }
 
-struct FRallyMesh
-{
-    TArray<FVector> Positions,Normals;
-    TArray<FVector2D> UV;
-    TArray<FColor> Colors;
-    TArray<int32> Indices;
-
-    void Vertex(FVector P,FColor Color)
-    {
-        Positions.Add(P*100.);
-        UV.Emplace(P.X*.25,P.Y*.25);
-        Colors.Add(Color);
-        Normals.Add(FVector::ZeroVector);
-    }
-
-    void Triangle(int32 A,int32 B,int32 C)
-    {
-        Indices.Append({A,B,C});
-        const FVector N=FVector::CrossProduct(Positions[C]-Positions[A],Positions[B]-Positions[A]);
-        Normals[A]+=N; Normals[B]+=N; Normals[C]+=N;
-    }
-
-    void Connect(int32 Width)
-    {
-        const int32 Start=Positions.Num()-2*Width;
-        if(Start<0)return;
-        for(int32 I=Start;I<Start+Width-1;++I){
-            Triangle(I,I+1,I+Width);
-            Triangle(I+Width,I+1,I+Width+1);
-        }
-    }
-
-    // One vertex-coloured mesh for the gate, verge posts and direction boards.
-    void Box(FVector Center,FRotator Rotation,FVector Size,FColor Color)
-    {
-        const int32 Start=Positions.Num();
-        for(int32 I=0;I<8;++I){
-            const FVector Corner(I&1?.5:-.5,I&2?.5:-.5,I&4?.5:-.5);
-            Vertex(Center+Rotation.RotateVector(Corner*Size),Color);
-        }
-        const int32 Faces[][4]={{0,2,6,4},{1,5,7,3},{0,4,5,1},{2,3,7,6},{0,1,3,2},{4,6,7,5}};
-        for(const auto& Face:Faces){
-            Triangle(Start+Face[0],Start+Face[1],Start+Face[2]);
-            Triangle(Start+Face[0],Start+Face[2],Start+Face[3]);
-        }
-    }
-
-    void Install(AActor* Owner,UMaterialInterface* Material,bool Collision=true,UPhysicalMaterial* Surface=nullptr)
-    {
-        for(auto& N:Normals)N.Normalize();
-        auto* Mesh=NewObject<UProceduralMeshComponent>(Owner);
-        Mesh->SetupAttachment(Owner->GetRootComponent());
-        Mesh->SetCollisionProfileName(Collision ? TEXT("BlockAll") : TEXT("NoCollision"));
-        Mesh->SetGenerateOverlapEvents(false);
-        Mesh->SetCanEverAffectNavigation(false);
-        Mesh->SetMaterial(0,Material);
-        Mesh->SetPhysMaterialOverride(Surface ? Surface : Material->GetPhysicalMaterial());
-        Mesh->CreateMeshSection(0,Positions,Indices,Normals,UV,Colors,{},Collision);
-        Mesh->RegisterComponent();
-    }
-};
-
 UInstancedStaticMeshComponent* Instances(AActor* Owner,const TCHAR* Name,bool Forest=false)
 {
-    const FString Path=FString::Printf(TEXT("/Game/VehicleLab/HillClimb/SM_%s.SM_%s"),Name,Name);
-    auto* Asset=LoadObject<UStaticMesh>(nullptr,*Path);
+    auto* Asset=CarSharedAssets::LoadMesh(Name);
     UInstancedStaticMeshComponent* Group=Forest ? NewObject<UHierarchicalInstancedStaticMeshComponent>(Owner)
                                                : NewObject<UInstancedStaticMeshComponent>(Owner);
     Group->SetupAttachment(Owner->GetRootComponent());
@@ -99,57 +39,77 @@ UInstancedStaticMeshComponent* Instances(AActor* Owner,const TCHAR* Name,bool Fo
     return Group;
 }
 
+// Separate simple shapes keep the car clear of the canopy and prevent
+// suspension rays from climbing invisible boxes. One instance per obstacle.
+UInstancedStaticMeshComponent* Blockers(AActor* Owner,FName Name)
+{
+    auto* Group=NewObject<UInstancedStaticMeshComponent>(Owner,Name);
+    Group->SetupAttachment(Owner->GetRootComponent());
+    Group->SetMobility(EComponentMobility::Static);
+    Group->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
+    Group->SetVisibility(false);
+    Group->SetHiddenInGame(true);
+    Group->SetCastShadow(false);
+    Group->SetCanEverAffectNavigation(false);
+    Group->SetGenerateOverlapEvents(false);
+    Group->SetCollisionObjectType(ECC_WorldStatic);
+    Group->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    Group->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Group->SetCollisionResponseToChannel(ECC_Vehicle,ECR_Block);
+    auto* Solid=NewObject<UPhysicalMaterial>(Group);
+    Solid->Restitution=0.f;
+    Solid->bOverrideRestitutionCombineMode=true;
+    Solid->RestitutionCombineMode=EFrictionCombineMode::Min;
+    Group->SetPhysMaterialOverride(Solid);
+    return Group;
+}
+
 void DressCourse(AActor* Owner,USplineComponent* Path)
 {
     FRandomStream Seed(381);
-    auto* Fir=Instances(Owner,TEXT("Tree1"),true);
-    auto* Spruce=Instances(Owner,TEXT("Tree0"),true);
-    auto* Birch=Instances(Owner,TEXT("Tree2"),true);
-    auto* Grass=Instances(Owner,TEXT("WoodlandGrass"));
-    auto* Rock=Instances(Owner,TEXT("Granite"));
+    auto* Fir=Instances(Owner,TEXT("tree.fir"),true);
+    auto* Spruce=Instances(Owner,TEXT("tree.spruce"),true);
+    auto* Birch=Instances(Owner,TEXT("tree.paper-birch"),true);
+    auto* Grass=Instances(Owner,TEXT("grass.woodland"));
+    auto* Rock=Instances(Owner,TEXT("rock.granite"));
+    auto* Trunks=Blockers(Owner,TEXT("ForestTrunks"));
+    auto* Boulders=Blockers(Owner,TEXT("ForestBoulders"));
+    auto* Gate=Blockers(Owner,TEXT("ForestGate"));
     Grass->SetCullDistances(5500,8500);
     Rock->SetCullDistances(8000,13000);
     const auto Local=ESplineCoordinateSpace::Local;
+    auto Clear=[&](FVector P,double MinM){
+        const FVector World=Path->GetComponentTransform().TransformPosition(100.*P);
+        const FVector Nearest=Path->FindLocationClosestToWorldLocation(World,ESplineCoordinateSpace::World);
+        return FVector::Dist2D(World,Nearest)>=100.*MinM;
+    };
     auto Place=[&](UInstancedStaticMeshComponent* Group,FVector P,float Scale){
+        if(!Group->GetStaticMesh())return;
         P.Z=Terrain(P.X,P.Y)-.33;
-        Group->AddInstance(FTransform(FRotator(0,Seed.FRandRange(0,360),0),P*100.,FVector(Scale)));
+        const FTransform Pose(FRotator(0,Seed.FRandRange(0,360),0),P*100.,FVector(Scale));
+        Group->AddInstance(Pose);
+        if(Group==Grass)return;
+        if(Group==Rock){
+            // Sit inside the sloped edges, with the same pivot, yaw and scale
+            // as the visible granite. Dimensions below scale a one-metre cube.
+            const auto Bounds=Group->GetStaticMesh()->GetBoundingBox();
+            const FVector Size=Bounds.GetSize()*FVector(.0076,.0076,.0088)*Scale;
+            Boulders->AddInstance(FTransform(Pose.GetRotation(),Pose.TransformPosition(Bounds.GetCenter()),Size));
+        }else{
+            const double Width=(Group==Birch ? .24 : .34)*Scale;
+            Trunks->AddInstance(FTransform(FQuat::Identity,P*100.+FVector(0,0,165),FVector(Width,Width,3.8)));
+        }
     };
     // Reject trees near any leg of the loop, including the inside of hairpins.
     for(int32 I=0;I<4900;++I){
         FVector P(Seed.FRandRange(-165,295),Seed.FRandRange(-95,275),0);
-        const FVector World=Path->GetComponentTransform().TransformPosition(100.*P);
-        const FVector Nearest=Path->FindLocationClosestToWorldLocation(World,ESplineCoordinateSpace::World);
-        const float Clearing=950.f+220.f*FMath::Sin(P.X*.07+P.Y*.05);
-        if(FVector::Dist2D(World,Nearest)<Clearing)continue;
+        if(!Clear(P,12.2+2.*FMath::Sin(P.X*.07+P.Y*.05)))continue;
         Place(I%6==0 ? Birch : I%2 ? Fir : Spruce,P,Seed.FRandRange(.58f,1.33f));
     }
 
     FRallyMesh Signs;
     const FColor Orange(255,83,12),White(248,246,235),Black(26,30,31);
-    // Short runs of sagging safety tape along the start and outside of bends.
-    auto TapePoint=[&](float D,int Side){
-        const FVector Center=Path->GetLocationAtDistanceAlongSpline(D,Local)*.01;
-        const FVector Forward=Path->GetDirectionAtDistanceAlongSpline(D,Local);
-        FVector Post=Center+FVector::CrossProduct(FVector::UpVector,Forward).GetSafeNormal()*Side*5.72;
-        Post.Z=Terrain(Post.X,Post.Y)+.74;
-        return Post;
-    };
-    for(const FVector2D Zone : {FVector2D(5,1),FVector2D(5,-1),FVector2D(101,-1),
-        FVector2D(227,-1),FVector2D(368,1),FVector2D(479,-1),FVector2D(692,-1),FVector2D(850,-1)}){
-        FVector Prev;
-        for(int I=0;I<=60;++I){
-            FVector P=TapePoint(100*Zone.X+60*I,int(Zone.Y));
-            P.Z-=.12*FMath::Sin((I%6)*PI/6.);
-            if(I%6==0){
-                Signs.Box(P-FVector(0,0,.41),FRotator::ZeroRotator,FVector(.066,.066,1.22),Black);
-                Signs.Box(P+FVector(0,0,.17),FRotator::ZeroRotator,FVector(.078,.078,.1),Orange);
-            }
-            if(I) Signs.Box((P+Prev)*.5,(P-Prev).Rotation(),FVector((P-Prev).Size()+.01,.018,.10),
-                I%2 ? FColor(235,23,4) : White);
-            Prev=P;
-        }
-    }
-    auto* Chips=Instances(Owner,TEXT("GravelChips"));
+    auto* Chips=Instances(Owner,TEXT("road.gravel"));
     Chips->SetCullDistances(2800,5200);
     for(float D=0;D<Path->GetSplineLength();D+=100.f){
         const FVector P=Path->GetLocationAtDistanceAlongSpline(D,Local)*.01;
@@ -165,26 +125,10 @@ void DressCourse(AActor* Owner,USplineComponent* Path)
             Chip.Z=Terrain(Chip.X,Chip.Y)-.035;
             Chips->AddInstance(FTransform(Yaw,Chip*100.,FVector(Seed.FRandRange(.6f,1.4f))));
             if(Seed.FRand()<.065f){
-                const FVector Bank=P+Out*Seed.FRandRange(7.9f,10.f);
-                for(int32 J=0;J<6;++J)
-                    Place(Rock,Bank+Yaw.Vector()*Seed.FRandRange(-3,3)+Out*Seed.FRandRange(-.6f,1.7f),
-                        Seed.FRandRange(.36f,J<2 ? 1.45f : .85f));
-            }
-            if(int32(D)%1200==0 && D>600 && D<Path->GetSplineLength()-600){
-                FVector Base=P+Out*5.25;
-                Base.Z=Terrain(Base.X,Base.Y)-.18;
-                Signs.Box(Base+FVector(0,0,.55),Yaw,FVector(.10,.14,1.10),White);
-                Signs.Box(Base+FVector(0,0,1.),Yaw,FVector(.11,.15,.23),Orange);
-                const auto Entry=Path->GetDirectionAtDistanceAlongSpline(D-600,Local);
-                const auto Exit=Path->GetDirectionAtDistanceAlongSpline(D+600,Local);
-                if(Side*FVector::CrossProduct(Entry,Exit).Z<-.35){
-                    const FRotator Face(0,Yaw.Yaw+Side*24,0);
-                    Signs.Box(Base+FVector(0,0,1.54),Face,FVector(.08,1.18,.95),Black);
-                    for(int Half:{-1,1}){
-                        const FRotator Arrow(0,Face.Yaw,-Side*Half*36);
-                        Signs.Box(Base+Face.RotateVector(FVector(-.06,0,1.54+Half*.16)),
-                            Arrow,FVector(.05,.68,.16),Orange);
-                    }
+                const FVector Bank=P+Out*Seed.FRandRange(10.6f,12.4f);
+                for(int32 J=0;J<6;++J){
+                    const FVector Stone=Bank+Yaw.Vector()*Seed.FRandRange(-3,3)+Out*Seed.FRandRange(-.6f,1.7f);
+                    if(Clear(Stone,10.))Place(Rock,Stone,J<2 ? Seed.FRandRange(1.2f,1.65f) : Seed.FRandRange(.55f,1.05f));
                 }
             }
         }
@@ -196,11 +140,13 @@ void DressCourse(AActor* Owner,USplineComponent* Path)
     }
     // Checkered gantry marks the timing line from either direction.
     for(int Side:{-1,1}){
-        Signs.Box(FVector(0,Side*5.3,2),FRotator::ZeroRotator,FVector(.25,.25,4.6),Black);
-        Signs.Box(FVector(0,Side*5.3,1.1),FRotator::ZeroRotator,FVector(.27,.27,2.2),Orange);
+        Signs.Box(FVector(0,Side*7.65,2),FRotator::ZeroRotator,FVector(.25,.25,4.6),Black);
+        Signs.Box(FVector(0,Side*7.65,1.1),FRotator::ZeroRotator,FVector(.27,.27,2.2),Orange);
+        Gate->AddInstance(FTransform(FQuat::Identity,FVector(0,Side*765,200),FVector(.27,.27,4.6)));
     }
-    for(int Row=0;Row<2;++Row)for(int Col=0;Col<24;++Col)
-        Signs.Box(FVector(0,(Col-11.5)*.45,4.3+.45*Row),FRotator::ZeroRotator,
+    for(auto* Group:{Trunks,Boulders,Gate})Group->RegisterComponent();
+    for(int Row=0;Row<2;++Row)for(int Col=0;Col<34;++Col)
+        Signs.Box(FVector(0,(Col-16.5)*.45,4.3+.45*Row),FRotator::ZeroRotator,
             FVector(.23,.45,.45),(Col+Row)%2 ? White : Black);
     if(auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Color.M_Color")))
         Signs.Install(Owner,Paint,false);
@@ -209,6 +155,8 @@ void DressCourse(AActor* Owner,USplineComponent* Path)
 
 USplineComponent* ACarPawn::BuildRallyCourse()
 {
+    const auto& Route=FCarVenueRegistry::Get().Base(ECarRouteSource::Rally);
+    if (Route.ControlPointsM.IsEmpty()) return nullptr;
     auto* Gravel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Gravel.M_Gravel"));
     auto* Earth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Highlands.M_Highlands"));
     auto* Soil=LoadObject<UPhysicalMaterial>(nullptr,TEXT("/Game/VehicleLab/HillClimb/PM_OffRoad.PM_OffRoad"));
@@ -221,15 +169,9 @@ USplineComponent* ACarPawn::BuildRallyCourse()
     Path->SetWorldLocation(FVector(-200000,0,2000));
     Path->SetDrawDebug(false);
     Path->ClearSplinePoints(false);
-    const FVector2D Points[]={
-        {0,0},{55,0},{106,0},{139,14},{166,44},{197,50},{222,71},
-        {219,105},{192,119},{162,108},{138,85},{107,80},{86,98},
-        {89,128},{111,155},{101,182},{69,189},{25,172},{-15,165},
-        {-48,145},{-49,113},{-24,92},{-24,67},{-55,50},{-65,25},{-45,3}
-    };
-    for(const auto& P:Points)
+    for(const auto& P:Route.ControlPointsM)
         Path->AddSplinePoint(100.*FVector(P.X,P.Y,Terrain(P.X,P.Y)),ESplineCoordinateSpace::Local,false);
-    Path->SetClosedLoop(true);
+    Path->SetClosedLoop(Route.Topology==ECarTopology::Loop);
     Path->RegisterComponent();
 
     FRallyMesh Floor;
@@ -246,69 +188,18 @@ USplineComponent* ACarPawn::BuildRallyCourse()
     Dirt->PhysMaterial=Soil;
     Dirt->bOverridePhysMaterial=true;
     const float Length=Path->GetSplineLength();
-    const int32 Steps=FMath::CeilToInt(Length/40.f);
-    const double Offsets[]={-6.6,-5.4,-4.5,-3,-1.5,-.85,-.4,0,.4,.85,1.5,3,4.5,5.4,6.6};
-    FRallyMesh Wear[2];
-    FRandomStream Grain(217);
-    const int32 Ends[]={0,Steps*34/100,Steps*60/100,Steps};
-    for(int Section=0;Section<3;++Section){
-        FRallyMesh Road;
-        const bool Soft=Section==1;
-        for(int I=Ends[Section];I<=Ends[Section+1];++I){
-            const float D=I==Steps ? 0.f : Length*I/Steps;
-            const FVector P=.01*Path->GetLocationAtDistanceAlongSpline(D,ESplineCoordinateSpace::Local);
-            const FVector Right=FVector::CrossProduct(FVector::UpVector,
-                Path->GetDirectionAtDistanceAlongSpline(D,ESplineCoordinateSpace::Local)).GetSafeNormal();
-            const double M=D*.01;
-            const double Ripples=FMath::SmoothStep(40.,47.,M)*(1.-FMath::SmoothStep(78.,86.,M));
-            for(double Offset:Offsets){
-                FVector V=P+Offset*Right;
-                const double A=FMath::Abs(Offset);
-                const double Rut=FMath::Exp(-FMath::Square((A-.85)/.42));
-                const double Shoulder=FMath::SmoothStep(4.35,6.6,A);
-                const double Bumps=.021*Ripples*FMath::Sin(M*2.2+Offset*.45)+
-                    .009*FMath::Sin(V.X*1.31+V.Y*.87)*FMath::Sin(V.Y*1.44);
-                V.Z=Terrain(V.X,V.Y)+FMath::Lerp(Bumps-.019*Rut-.002*A*A,-.38,Shoulder);
-                const double Tone=1.-.38*Rut-.18*Shoulder+.045*FMath::Sin(V.X+V.Y);
-                const FLinearColor Tint=Soft ? FLinearColor(.54f,.36f,.24f) : FLinearColor(.69f,.72f,.97f);
-                Road.Vertex(V,(Tint*float(Tone)).ToFColor(false));
-            }
-            Road.Connect(UE_ARRAY_COUNT(Offsets));
-            // Lay irregular strips of compacted grit on the two rut profiles.
-            // Interpolate the exact shoulder heights without adding collision.
-            for(int Side:{-1,1}){
-                const int32 Mid=Road.Positions.Num()-8+Side*2;
-                const FVector Rut=Road.Positions[Mid]*.01;
-                auto& Strip=Wear[Side>0];
-                const float Drift=.12f*FMath::Sin(M*.17)+.04f*FMath::Sin(M*.74);
-                const float Width=.15f+.06f*FMath::Sin(M*.43+Side)+Grain.FRandRange(-.065f,.065f);
-                const float Shade=.92f+.08f*FMath::Sin(M*.57+Side);
-                for(int J=-4;J<=4;++J){
-                    const float A=Drift+Width*J*.25f;
-                    const FVector Edge=Road.Positions[Mid+(A>0?1:-1)]*.01;
-                    const FVector Contact=FMath::Lerp(Rut,Edge,FMath::Abs(A)/FVector::Dist2D(Edge,Rut));
-                    const float Value=Grain.FRandRange(.53f,1.15f)*Shade*(.72f+.28f*FMath::Square(J*.25f));
-                    const FLinearColor Rock=Soft ? FLinearColor(.15f,.09f,.037f) : FLinearColor(.27f,.20f,.104f);
-                    Strip.Vertex(Contact+FVector(0,0,.006),(Rock*Value).ToFColor(true));
-                }
-                if (I>Ends[Section] && FMath::Sin(.75*M+Side)+Grain.FRandRange(0.f,.6f)>-.81f) Strip.Connect(9);
-            }
-        }
-        Road.Install(Site,Soft ? Dirt : Gravel);
-    }
-    if(auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Color.M_Color")))
-        for(auto& Strip:Wear)Strip.Install(Site,Paint,false);
+    MiniRallyRoad=MakeShared<FMiniRallyRoad,ESPMode::ThreadSafe>();
+    MiniRallyRoad->Build(*Path,Gravel,Dirt,Route.SoilStartPct,Route.SoilEndPct,Terrain);
+    MiniRallyRoad->SetWear(bRoadWear);
     DressCourse(Site,Path);
-    for(float D:{8700.f,11100.f,25200.f,31000.f,50500.f,69100.f,82600.f}) {
+    CarSharedAssets::Place(Site,Route.Objects,Length*.01,[&](double Station, double Offset) {
         const auto Local=ESplineCoordinateSpace::Local;
-        const FVector P=Path->GetLocationAtDistanceAlongSpline(D,Local);
-        const FVector Right=Path->GetRightVectorAtDistanceAlongSpline(D,Local);
-        for(int Side:{-1,1}) {
-            FVector Base=P+Side*420.*Right;
-            Base.Z=Terrain(Base.X*.01,Base.Y*.01)*100.;
-            UCarCone::Place(Site,Path->GetComponentTransform().TransformPosition(Base),FColor(255,66,8));
-        }
-    }
+        const float D=float(Station*100.);
+        FVector Base=Path->GetLocationAtDistanceAlongSpline(D,Local)
+            +Offset*100.*Path->GetRightVectorAtDistanceAlongSpline(D,Local);
+        Base.Z=Terrain(Base.X*.01,Base.Y*.01)*100.;
+        return FTransform(Path->GetDirectionAtDistanceAlongSpline(D,Local).Rotation(),Base);
+    });
     return Path;
 }
 
@@ -485,8 +376,8 @@ void ACarPawn::StartDirtPad(bool Winter)
             }
         }
         Water.Install(DirtSite,Paint,false);
-        auto* Fir=Instances(DirtSite,TEXT("Tree1"),true);
-        auto* Spruce=Instances(DirtSite,TEXT("Tree0"),true);
+        auto* Fir=Instances(DirtSite,TEXT("tree.fir"),true);
+        auto* Spruce=Instances(DirtSite,TEXT("tree.spruce"),true);
         for(int Side:{-1,1}) for(int Axis=0;Axis<2;++Axis) {
             const int Half=Axis?190:240;
             auto Edge=[&](double Along,double Out) {
@@ -566,7 +457,14 @@ void ACarLabGameMode::TickRallyTest(ACarPawn* C,float Delta)
     Report.SetNumberField(TEXT("max_error_m"),AITestMaxError);
     Report.SetNumberField(TEXT("lap_s"),C->LastLapTime);
     Report.SetNumberField(TEXT("progress"),C->TrackProgress);
-    const bool Completed=C->CompletedLaps==1 && GravelTime>20 && DirtTime>8 && AITestMaxError<5;
+    // The opening prints should still be there after the full lap and
+    // long after the short-lived wheel decals have faded.
+    const auto* Path=C->CircuitRoute();
+    const auto Space=ESplineCoordinateSpace::World;
+    const FVector Probe=Path->GetLocationAtDistanceAlongSpline(3000,Space)+80.*Path->GetRightVectorAtDistanceAlongSpline(3000,Space);
+    const float Print=C->MiniRallyRoad ? C->MiniRallyRoad->PrintAt(Probe) : 0.f;
+    Report.SetNumberField(TEXT("opening_print_after_lap"),Print);
+    const bool Completed=C->CompletedLaps==1 && GravelTime>20 && DirtTime>8 && AITestMaxError<5 && Print>.1f;
     const uint32 Hash=C->Ghost.Course;
     C->SelectCircuitDriver(ECarCircuitDriver::Human);
     C->RecoverRally();

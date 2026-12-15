@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarVenues.h"
 #include "CarDirtGround.h"
 #include "ChaosVehicleWheel.h"
 #if PLATFORM_WINDOWS
@@ -50,8 +51,18 @@ void ACarLabHUD::DrawMenuBar(ACarPawn* C,float Scale,float Width){
         if(!Exit){const float Fit=FMath::Min(1.f,(Width-110.f)/1424.f);X*=Fit;W*=Fit;}
         const bool Focused=C->bControllerMenuOpen&&C->ControllerMenuSelection==ItemIndex;
         ++ItemIndex;
-        DrawRect(Active?FLinearColor(.06,.25,.22,1):FLinearColor(.045,.08,.10,1),X*Scale,6*Scale,W*Scale,32*Scale);
-        DrawText(Label,Focused?FLinearColor(1,.78,.35,1):Exit?FLinearColor(1,.64,.57,1):Active?Mint:Ink,(X+12)*Scale,14*Scale,GEngine->GetMediumFont(),.75f*Scale,false);
+        const bool Review=Name==TEXT("MenuTelemetry");
+        DrawRect(Review?FLinearColor(.035,.21,.19,1):Active?FLinearColor(.06,.25,.22,1):FLinearColor(.045,.08,.10,1),X*Scale,6*Scale,W*Scale,32*Scale);
+        const float Inset=Review && W>130 ? 34.f : 10.f;
+        if(Inset>10.f){
+            const float Bars[]={7,15,10,19};
+            for(int I=0;I<4;++I)DrawRect(Mint,(X+10+5*I)*Scale,(31-Bars[I])*Scale,3*Scale,Bars[I]*Scale);
+        }
+        float TW,TH;
+        GetTextSize(Label,TW,TH,GEngine->GetMediumFont(),.75f);
+        const float FontFit=FMath::Clamp((W-Inset-5)/FMath::Max(1.f,TW),.1f,1.f);
+        DrawText(Label,Focused?FLinearColor(1,.78,.35,1):Exit?FLinearColor(1,.64,.57,1):Active||Review?Mint:Ink,
+            (X+Inset)*Scale,(22-.5f*TH*FontFit)*Scale,GEngine->GetMediumFont(),.75f*Scale*FontFit,false);
         if(Active)DrawRect(Mint,X*Scale,36*Scale,W*Scale,2*Scale);
         if(Focused){
             const FLinearColor Gold(1,.78,.35,1);
@@ -60,15 +71,16 @@ void ACarLabHUD::DrawMenuBar(ACarPawn* C,float Scale,float Width){
         }
         AddHitBox(FVector2D(X,6)*Scale,FVector2D(W,32)*Scale,Name,true);
     };
-    Item(TEXT("MenuGarage"),TEXT("GARAGE"),200,118,C->bSetupOpen&&!C->bHistoryOpen);
-    Item(TEXT("MenuTracks"),TEXT("TRACKS    ESC"),324,168,!C->bSetupOpen && !C->IsAIDriving());
-    Item(TEXT("MenuControls"),TEXT("CONTROLS    /"),498,160,false);
-    Item(TEXT("MenuAI"),TEXT("TEST AI"),688,106,C->CircuitDriver==ECarCircuitDriver::Test&&!C->bBenchRunning);
-    Item(TEXT("MenuLimit"),TEXT("LIMIT AI"),800,108,C->CircuitDriver==ECarCircuitDriver::Limit);
-    Item(TEXT("MenuHistory"),TEXT("HISTORY"),914,123,C->bHistoryOpen);
-    Item(TEXT("MenuTires"),TEXT("TIRES    F6"),1043,134,C->bWheelTelemetryOpen&&!C->bHistoryOpen);
+    Item(TEXT("MenuGarage"),TEXT("GARAGE"),186,104,C->bSetupOpen&&!C->bHistoryOpen);
+    Item(TEXT("MenuTracks"),TEXT("TRACKS   ESC"),296,141,!C->bSetupOpen && !C->IsAIDriving());
+    Item(TEXT("MenuControls"),TEXT("CONTROLS   /"),443,153,false);
+    Item(TEXT("MenuAI"),TEXT("TEST AI"),602,105,C->CircuitDriver==ECarCircuitDriver::Test&&!C->bBenchRunning);
+    Item(TEXT("MenuLimit"),TEXT("LIMIT AI"),713,106,C->CircuitDriver==ECarCircuitDriver::Limit);
+    Item(TEXT("MenuHistory"),TEXT("HISTORY"),825,105,C->bHistoryOpen);
+    Item(TEXT("MenuTires"),TEXT("TIRES   F6"),936,113,C->bWheelTelemetryOpen&&!C->bHistoryOpen);
+    Item(TEXT("MenuTelemetry"),TEXT("TELEMETRY"),1055,167,false);
     const bool Driving=!C->bSetupOpen && !C->IsAIDriving() && !C->bBenchRunning;
-    Item(TEXT("MenuCockpit"),Driving?(C->DriveView==ECarDriveView::Cockpit?TEXT("CHASE VIEW"):TEXT("COCKPIT VIEW")):TEXT("HILL COCKPIT"),1183,203,false);
+    Item(TEXT("MenuCockpit"),Driving?(C->DriveView==ECarDriveView::Cockpit?TEXT("CHASE VIEW"):TEXT("COCKPIT VIEW")):TEXT("HILL COCKPIT"),1228,188,false);
     Item(TEXT("MenuExit"),TEXT("EXIT"),Width-100,78,false,true);
 }
 
@@ -201,6 +213,17 @@ void ACarLabHUD::DrawHillPaceNote(const ACarPawn& Car, float Scale, float Right,
     }
     Rect(0,0,4,H,Accent);
     Text(TEXT("CO-DRIVER"),16,10,Muted,.87f);
+    if (Course.IsRallyStage()) {
+        if (!Calling) {
+            Text(Car.Hill.OffRoad ? TEXT("Rejoin the road") : TEXT("Wrong direction"),16,39,Amber,1.4f);
+            return;
+        }
+        const double ToCall=FMath::Max(0.,(Note ? Note->EntryM : Course.DistanceM)-Station);
+        Text(Note ? Note->RallyCall : FString(TEXT("Finish")),16,30,Ink,1.65f);
+        Text(FString::Printf(TEXT("In %.0f m"),ToCall),16,66,ToCall<PreviewM ? Mint : Muted,1.1f);
+        if (Linked) Text(FString(TEXT("Then  "))+Next->RallyCall,16,98,Ink,1.2f);
+        return;
+    }
     if (FacingDownhill) {
         Text(TEXT("Turn back uphill"),16,29,Ink,1.35f);
         Text(TEXT("1st gear   /   Full lock and full throttle"),16,56,Amber,.95f);
@@ -282,6 +305,11 @@ void ACarLabHUD::DrawHUD(){
     if (C->QuickPage!=ACarPawn::EQuickPage::Closed) { DrawQuickMenu(*C); return; }
     const float Scale=FMath::Clamp(Canvas->SizeX/1440.f,.65f,1.5f);
     const float Width=Canvas->SizeX/Scale,Height=Canvas->SizeY/Scale-MenuBarHeight;
+    if(!C->bSetupOpen && (C->bLogWriteFailed || GetWorld()->GetTimeSeconds()-C->LogMarkerTime<1.6)) {
+        DrawRect(FLinearColor(.015f,.035f,.045f,.96f),(Width/2-100)*Scale,55*Scale,200*Scale,32*Scale);
+        DrawText(C->bLogWriteFailed ? TEXT("LOG WRITE FAILED") : FString::Printf(TEXT("EVENT   %03d   SAVED"),C->LogMarker),
+            FLinearColor(1.f,.74f,.34f),(Width/2-80)*Scale,62*Scale,GEngine->GetMediumFont(),Scale);
+    }
     // A small roof marker keeps the reference locatable over the player's
     // rear wing in chase view. Never point through the car to a ghost behind.
     if(C->Ghost.Visible){
@@ -587,12 +615,13 @@ void ACarLabHUD::DrawHUD(){
             const FVector P=Route->GetLocationAtDistanceAlongSpline(Length*Fraction,ESplineCoordinateSpace::Local);
             return FVector2D(X+51+P.X*.005f,Top+14+P.Y*.005f);
         };
+        const auto& Rally=FCarVenueRegistry::Get().Base(ECarRouteSource::Rally);
         FVector2D A=MapPoint(0);
         for(int I=1;I<=128;++I){
             const float U=I/128.f;
             const FVector2D B=MapPoint(U);
             DrawLine(A.X*Scale,(A.Y+MenuBarHeight)*Scale,B.X*Scale,(B.Y+MenuBarHeight)*Scale,
-                U>.34f && U<=.60f ? Amber : Muted,2.5f*Scale);
+                U>Rally.SoilStartPct/100.f && U<=Rally.SoilEndPct/100.f ? Amber : Muted,2.5f*Scale);
             A=B;
         }
         const FVector2D Here=MapPoint(C->TrackProgress);

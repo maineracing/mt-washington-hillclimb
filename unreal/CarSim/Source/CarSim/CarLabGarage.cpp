@@ -1,4 +1,6 @@
 #include "CarLab.h"
+#include "CarVenues.h"
+#include "MiniRallyRoad.h"
 #include "CarPresets.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Camera/CameraComponent.h"
@@ -216,7 +218,7 @@ void ACarPawn::AdjustSetup(int Direction){
     }
     if (SetupRow==BalanceRow) {
         DirtBalance=EDirtBalance(FMath::Clamp(int32(DirtBalance)+Direction,0,2));
-        GarageMessage=TEXT("Dirt Pad and Mini Rally only. Stable resists slides. Sport turns in faster. Loose gives more throttle rotation.");
+        GarageMessage=TEXT("Dirt Pad and rally routes. Stable resists slides. Sport turns in faster. Loose gives more throttle rotation.");
         return;
     }
     if (SetupRow==TractionRow || SetupRow==ABSRow)
@@ -484,12 +486,14 @@ USplineComponent* ACarPawn::CircuitRoute() const {
     return OnRally() ? RallyRoute.Get() : LabTrack ? LabTrack->Route.Get() : nullptr;
 }
 void ACarPawn::StartCircuit(bool Rally){
+    if(FCarVenueRegistry::Get().Routes().IsEmpty()){GarageMessage=TEXT("Tracks unavailable. Check Data/venues.json.");return;}
     CancelBench();
     bControllerMenuOpen=false;
     bTraceOpen=false;
     bHistoryOpen=false;
     if(!LabTrack){TActorIterator<ACarLabTrack> It(GetWorld());if(It)LabTrack=*It;}
     if(!LabTrack){GarageMessage=TEXT("Track route is missing. Rebuild the facility map.");return;}
+    if(Rally && RallyRoute && MiniRallyRoad)MiniRallyRoad->Restore();
     if(Rally && !RallyRoute){
         RallyRoute=BuildRallyCourse();
         if(!RallyRoute){GarageMessage=TEXT("Could not load the rally surfaces.");return;}
@@ -602,6 +606,7 @@ void ACarPawn::MenuAction(FName Action){
     if(Action==TEXT("MenuHelp")){OpenTracks();QuickAction(TEXT("QuickHelp"));return;}
     if(Action==TEXT("MenuSetups")){OpenSetups();return;}
     if(Action==TEXT("MenuControls")){OpenControls();return;}
+    if(Action==TEXT("MenuTelemetry")){ReviewTelemetry();return;}
     if(Action==TEXT("MenuExit")){
         CancelBench();SaveBenchHistorySelection();
         UKismetSystemLibrary::QuitGame(this,Cast<APlayerController>(GetController()),EQuitPreference::Quit,false);

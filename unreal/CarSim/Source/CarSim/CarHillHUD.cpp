@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarVenues.h"
 #include "CarMovement.h"
 #include "CanvasItem.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -17,6 +18,9 @@ FString StageTime(double Seconds)
 
 void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float Height)
 {
+    const auto& Registry=FCarVenueRegistry::Get();
+    const int32 Index=Registry.IndexOf(Car.HillRouteKey);
+    const bool BaseHill=Car.HillRouteKey==Registry.Base(ECarRouteSource::Hill).Key;
     const auto& Run=Car.Hill;
     const auto& Course=*Car.HillCourse;
     const auto& Best=Car.HillReference.Times;
@@ -45,7 +49,7 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
     const int32 Sector=Practice ? Run.PracticeGate+1 : Run.Splits.Num();
     const bool NextSplit=Course.SplitNames.IsValidIndex(Sector) && Sector<Count;
     const double Next=NextSplit?Course.SplitStations[Sector]:Course.DistanceM;
-    const FString Name=NextSplit?Course.SplitNames[Sector]:TEXT("Summit finish");
+    const FString Name=NextSplit?Course.SplitNames[Sector]:(BaseHill?TEXT("Summit finish"):TEXT("Stage finish"));
     const float X=Width-328;
     const double Start=Practice ? Course.SplitStations[Run.PracticeGate] : 0.;
     const bool MissedStart=!Run.Started && Station>Start+5.;
@@ -55,7 +59,7 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
     if (!Car.bWheelTelemetryOpen && !Run.Finished) {
         Box(22,22,242,226,Panel);
         Box(22,22,4,38,Mint);
-        Label(TEXT("MOUNT WASHINGTON"),39,32,12,Ink);
+        if (Index!=INDEX_NONE) Label(Registry.Routes()[Index].Name.ToUpper(),39,32,12,Ink);
         const FVector F=Tangent.GetSafeNormal2D();
         const FVector R=FVector::CrossProduct(FVector::UpVector,F);
         const FVector2D Center(143,148);
@@ -97,9 +101,9 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
     Box(X,22,306,Run.Finished && !Practice ? 294 : 181,Panel);
     Box(X,22,306,3,Mint);
     Label(Practice ? FString::Printf(TEXT("PRACTICE  /  SECTOR %02d"),Sector+1) :
-        Run.Finished ? (Run.NewBest ? TEXT("NEW PERSONAL BEST") : TEXT("SUMMIT FINISH")) :
+        Run.Finished ? (Run.NewBest ? TEXT("NEW PERSONAL BEST") : (BaseHill?TEXT("SUMMIT FINISH"):TEXT("STAGE FINISH"))) :
         Run.Started ? FString::Printf(TEXT("SECTOR  %02d / %02d"),Sector+1,Count+1) :
-        FString(TEXT("TOLL HOUSE   /   READY")),X+16,36,11,Mint);
+        FString(BaseHill ? TEXT("TOLL HOUSE   /   READY") : TEXT("START   /   READY")),X+16,36,11,Mint);
     Label(StageTime(Run.Time),X+15,54,27,Ink);
     if (Run.Recoveries) Label(FString::Printf(TEXT("+%d s"),Run.Recoveries*5),X+222,68,13,Amber);
     if (Run.Finished && Practice) {
@@ -113,7 +117,7 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
         for (int32 I=0; I<=Count; ++I) {
             const double T=I==Count ? Run.Time : Run.Splits.IsValidIndex(I) ? Run.Splits[I] : 0.;
             const float Y=133+I*26;
-            Label(Course.SplitNames.IsValidIndex(I)?Course.SplitNames[I]:FString(TEXT("Summit")),X+16,Y,10,Ink);
+            Label(Course.SplitNames.IsValidIndex(I)?Course.SplitNames[I]:FString(BaseHill?TEXT("Summit"):TEXT("Finish")),X+16,Y,10,Ink);
             Label(T>0.?StageTime(T):FString(TEXT("Missed")),X+138,Y,10,T>0.?Ink:Amber);
             if (T>0. && Best.IsValidIndex(I)) {
                 const double D=T-Best[I];
@@ -124,9 +128,10 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
             Run.Splits.Contains(0.) ? TEXT("Missed split   /   unranked") : TEXT("X / R   Restart       Menu / Tab   Garage"),
             X+16,281,10,Muted);
     } else {
-        const double Base=Course.Road[0].Z;
+        const double Base=Course.IsRallyStage()?Course.MinElevationCm:Course.Road[0].Z;
+        const double Top=Course.IsRallyStage()?Course.MaxElevationCm:Course.Road.Last().Z;
         auto Profile=[&](double M) {
-            return FVector2D(X+16+274*M/Course.DistanceM,148.-40.*(Course.At(M).Z-Base)/FMath::Max(1.,Course.Road.Last().Z-Base));
+            return FVector2D(X+16+274*M/Course.DistanceM,148.-40.*(Course.At(M).Z-Base)/FMath::Max(1.,Top-Base));
         };
         FVector2D A=Profile(0.);
         for (int32 I=1; I<=60; ++I) {
@@ -204,7 +209,8 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
         Label(FString::Printf(TEXT("HILL CLIMB CAR   /   TURBO SPOOL  %.0f%%"),100.f*Spool),39,Y+107,10,Muted);
     } else {
         Label(Run.Finished ? TEXT("Menu / Tab   Garage") : Run.HoldingRejoin ? TEXT("Brake held    /    RT or W to drive") :
-            Run.RejoinM.IsSet() ? TEXT("D-pad Up / F3   Rejoin   +5 s") : TEXT("Cross the line to start the clock"),39,Y+107,10,Muted);
+            Run.RejoinM.IsSet() ? TEXT("D-pad Up / F3   Rejoin   +5 s") :
+            Run.Started ? TEXT("F3   Recover     R   Restart") : TEXT("Cross the line to start the clock"),39,Y+107,10,Muted);
     }
     if (!Run.Finished && (Run.HoldingGrid || Practice)) {
         Box(22,Y-42,306,38,Panel);

@@ -1,4 +1,4 @@
-name: Standalone physics
+name: Source checks
 "on": [push, pull_request]
 permissions:
   contents: read
@@ -13,12 +13,24 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Test venue builder and shared assets
+        run: |
+          node shared-assets/build.mjs --check
+          node venue-builder/test.mjs
+          node venue-importers/rallykit/test.mjs
+      - name: Test driving telemetry and event detection
+        run: node scripts/test_telemetry.mjs
+      - name: Verify the external stage importer
+        run: python venue-importers/rally-stage/test_stage.py
+      - name: Validate the base venue registry and route schema
+        shell: pwsh
+        run: ./scripts/Test-Venues.ps1
       - name: Compile and run C++17 tests with Apple Clang
         if: runner.os == 'macOS'
         shell: bash
         run: |
           mkdir -p builds/tests
-          for test in hill_differential tire_response; do
+          for test in hill_differential tire_response tire_audio tire_contact rally_prints; do
             clang++ -std=c++17 "scripts/test_$test.cpp" -o "builds/tests/$test"
             "./builds/tests/$test"
           done
@@ -31,7 +43,7 @@ jobs:
           if (!$vs) { throw 'Visual Studio with x64 C++ tools not found' }
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           New-Item -ItemType Directory -Force builds\tests | Out-Null
-          foreach ($test in 'hill_differential', 'tire_response') {
+          foreach ($test in 'hill_differential', 'tire_response', 'tire_audio', 'tire_contact', 'rally_prints') {
             cl.exe /nologo /EHsc /std:c++17 "scripts\test_$test.cpp" "/Fobuilds\tests\$test.obj" "/Febuilds\tests\$test.exe"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             & ".\builds\tests\$test.exe"

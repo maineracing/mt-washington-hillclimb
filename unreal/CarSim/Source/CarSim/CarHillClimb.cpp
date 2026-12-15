@@ -1,5 +1,7 @@
 #include "CarHillClimb.h"
 #include "CarLab.h"
+#include "CarVenues.h"
+#include "CarRallyStage.h"
 #include "CarDrivingAudio.h"
 #include "CarMovement.h"
 #include "Camera/CameraTypes.h"
@@ -41,9 +43,36 @@ bool EnableHillShadows()
 }
 }
 
-static FString HillRecordPath(bool Race)
+// Route projection divides by each segment's squared length. Validate a streamed
+// course before timing, recovery or the HUD can reference its road and splits.
+static bool ValidHillGeometry(const ACarHillCourse& Course)
 {
+    if (Course.Road.Num()<2 || !FMath::IsFinite(Course.DistanceM) || Course.DistanceM<=0 ||
+        Course.SplitStations.IsEmpty() || Course.SplitStations.Num()!=Course.SplitNames.Num()) return false;
+    for (int32 I=0; I<Course.Road.Num(); ++I) {
+        if (Course.Road[I].ContainsNaN() || (I && Course.Road[I].Equals(Course.Road[I-1]))) return false;
+    }
+    double Previous=0;
+    for (double Station : Course.SplitStations) {
+        if (!(Previous<Station && Station<Course.DistanceM)) return false;
+        Previous=Station;
+    }
+    return true;
+}
+
+static FString HillRecordPath(bool Race, const FString& Key)
+{
+    if (Key!=FCarVenueRegistry::Get().Base(ECarRouteSource::Hill).Key)
+        return FPaths::ProjectSavedDir()/TEXT("HillClimb")/Key/(Race ? TEXT("Midnight2026.best") : TEXT("Lab.best"));
     return FPaths::ProjectSavedDir()/(Race ? TEXT("HillClimb/Midnight2026.best") : TEXT("HillClimb/MountWashington.best"));
+}
+
+double ACarHillCourse::EdgeCmAt(double StationM) const
+{
+    if (!IsRallyStage()) return 305.;
+    const double Index=FMath::Clamp(StationM/DistanceM,0.,1.)*(StageHalfWidthCm.Num()-1);
+    const int32 I=FMath::Min(FMath::FloorToInt(Index),StageHalfWidthCm.Num()-2);
+    return FMath::Lerp(double(StageHalfWidthCm[I]),double(StageHalfWidthCm[I+1]),Index-I);
 }
 
 FVector ACarHillCourse::At(double StationM) const
@@ -168,7 +197,9 @@ void ACarPawn::LeaveHillClimb()
         IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(HillShadowTag,HillShadowPriority);
         bHillShadows=false;
     }
+    if (HillCourse && HillCourse->IsRallyStage()) HillCourse->Destroy();
     HillCourse = nullptr;
+    HillRouteKey.Reset();
     Hill = {};
     if (HillLevel) {
         HillLevel->SetShouldBeVisible(false);
@@ -180,13 +211,24 @@ void ACarPawn::LeaveHillClimb()
 
 void ACarPawn::DriveHillClimb()
 {
+    const auto& Registry=FCarVenueRegistry::Get();
+    const int32 Active=Registry.IndexOf(HillRouteKey);
+    DriveHillRoute(Active==INDEX_NONE ? Registry.Base(ECarRouteSource::Hill) : Registry.Routes()[Active]);
+}
+
+void ACarPawn::DriveHillRoute(const FCarRoute& Route)
+{
+    const bool RallyStage=Route.Source==ECarRouteSource::RallyStage;
+    if (!RallyStage && Route.Map.IsEmpty()) { GarageMessage=TEXT("Hill route unavailable. Check Data/venues.json."); return; }
     if (Study.Active() || Tour.Active || SpringComparison.Active) return;
     CancelBench();
+    if (HillCourse && HillRouteKey!=Route.Key) LeaveHillClimb();
     const bool LoadRecord=!HillCourse || CastChecked<UCarMovement>(Movement())->bMidnight2026!=bRaceHill;
     if (!HillCourse) {
         bool Found = false;
-        HillLevel = ULevelStreamingDynamic::LoadLevelInstance(this,
-            TEXT("/Game/VehicleLab/HillClimb/MountWashington"), FVector(0,3000000,0), FRotator::ZeroRotator, Found);
+        if (RallyStage) HillCourse=CarRallyStage::Spawn(GetWorld(),Route);
+        else HillLevel = ULevelStreamingDynamic::LoadLevelInstance(this,
+            Route.Map, FVector(0,3000000,0), FRotator::ZeroRotator, Found);
         if (Found && HillLevel) {
             GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
             if (ULevel* Level = HillLevel->GetLoadedLevel()) {
@@ -195,14 +237,20 @@ void ACarPawn::DriveHillClimb()
                 }
             }
         }
-        if (!HillCourse || HillCourse->Road.Num()<2 || HillCourse->DistanceM<=0) {
+        if (!HillCourse || !ValidHillGeometry(*HillCourse)) {
             LeaveHillClimb();
             OpenGarage();
-            GarageMessage = TEXT("Mount Washington could not load. Rebuild the hill-climb map.");
+            GarageMessage = Route.Name+(RallyStage ? TEXT(" could not load. Check the stage pack.") : TEXT(" could not load. Rebuild the hill-climb map."));
             return;
         }
+        HillRouteKey=Route.Key;
+        CarSharedAssets::Place(HillCourse,Route.Objects,HillCourse->DistanceM,[&](double Station,double Offset) {
+            const FVector Forward=HillCourse->At(Station+1)-HillCourse->At(Station-1);
+            const FVector Right=FVector::CrossProduct(FVector::UpVector,Forward).GetSafeNormal();
+            return FTransform(Forward.Rotation(),HillCourse->At(Station)+Right*(Offset*100.));
+        });
         HillCourse->PrepareEdgePosts();
-        HillCourse->BuildPaceNotes();
+        if (!RallyStage) HillCourse->BuildPaceNotes();
         // A tagged layer restores the facility value on unload and yields to
         // device profiles, user overrides and explicit command-line settings.
         bHillShadows=EnableHillShadows();
@@ -219,7 +267,7 @@ void ACarPawn::DriveHillClimb()
     }
     if (LoadRecord) {
         HillBest={};
-        if (!bTestMode) HillBest.Load(*HillCourse,HillRecordPath(bRaceHill));
+        if (!bTestMode) HillBest.Load(*HillCourse,HillRecordPath(bRaceHill,HillRouteKey));
     }
     bHistoryOpen = bTraceOpen = bSetupOpen = bOnCircuit = bControllerMenuOpen = bDirtPad = false;
     CircuitDriver = ECarCircuitDriver::Human;
@@ -336,7 +384,7 @@ void ACarPawn::UpdateHillClimb(float Delta)
         if (Attempt.Valid(*HillCourse) && (HillBest.Times.IsEmpty() || Hill.Time<HillBest.Times.Last())) {
             Hill.NewBest=true;
             HillBest=MoveTemp(Attempt);
-            Hill.SaveFailed=!bTestMode && !HillBest.Save(*HillCourse,HillRecordPath(bRaceHill));
+            Hill.SaveFailed=!bTestMode && !HillBest.Save(*HillCourse,HillRecordPath(bRaceHill,HillRouteKey));
         }
     }
 }
@@ -371,20 +419,20 @@ void FHillRun::UpdatePosition(const ACarHillCourse& Course, const FVector& P, do
     }
     // Interpolate the crossing within the tick. A fast frame can end well beyond
     // the paint, so judge the car at the plane rather than at the frame endpoint.
-    auto Crossing = [&](const FVector& Line, const FVector& Direction, double& Fraction) {
+    auto Crossing = [&](const FVector& Line, const FVector& Direction, double GateM, double& Fraction) {
         const FVector Forward=Direction.GetSafeNormal2D();
         const double Before=FVector::DotProduct(PreviousPosition-Line,Forward);
         const double After=FVector::DotProduct(P-Line,Forward);
         if (!HasPrevious || Before>=0 || After<0) return false;
         Fraction=-Before/(After-Before);
         const FVector Across=FMath::Lerp(PreviousPosition,P,Fraction)-Line;
-        return Across.SizeSquared2D()<=FMath::Square(315.) && FMath::Abs(Across.Z)<170.;
+        return Across.SizeSquared2D()<=FMath::Square(Course.EdgeCmAt(GateM)+10.) && FMath::Abs(Across.Z)<170.;
     };
     double Fraction=0;
     const double Station = (Best+FMath::Clamp(Along,0.,1.))*StepCm*.01;
     auto GateCrossing = [&](double Gate) {
         return FMath::Abs(Station-Gate)<=Reach*StepCm*.01 &&
-            Crossing(Course.At(Gate),Course.At(Gate+2.)-Course.At(Gate-2.),Fraction);
+            Crossing(Course.At(Gate),Course.At(Gate+2.)-Course.At(Gate-2.),Gate,Fraction);
     };
     const double StartM=Practicing()?Course.SplitStations[PracticeGate]:0.;
     if (!Started && !HoldingGrid && GateCrossing(StartM)) {
@@ -392,9 +440,8 @@ void FHillRun::UpdatePosition(const ACarHillCourse& Course, const FVector& P, do
         Time=(1.-Fraction)*Delta;
     }
     if (Started) {
-        // The baked road is 6.1 m wide. Interpolate the departure within the
-        // frame and require a little margin on return to avoid edge chatter.
-        constexpr double EdgeCm=305.;
+        // Use the local half width, with a little margin on return to avoid chatter.
+        const double EdgeCm=Course.EdgeCmAt(Station);
         const double Across=FVector::Dist2D(P,Course.At(Station));
         if (!RejoinM.IsSet() && (Across>EdgeCm || Closest>FMath::Square(CorridorCm))) {
             const double PreviousAcross=FVector::Dist2D(PreviousPosition,Course.At(DistanceM));

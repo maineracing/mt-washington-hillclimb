@@ -36,6 +36,7 @@ builds/
 *.pdb
 *.obj
 *.pak
+*.mrstage
 *.ucas
 *.utoc
 *.log

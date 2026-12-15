@@ -1,4 +1,6 @@
 #include "CarLab.h"
+#include "CarVenues.h"
+#include "MiniRallyRoad.h"
 #include "Components/SplineComponent.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -16,14 +18,16 @@ void ACarPawn::UpdateTrackDriver(float Delta){
     FVector Nearest=S->GetLocationAtDistanceAlongSpline(Distance,ESplineCoordinateSpace::World);
     CrossTrackErrorM=FVector::Dist2D(P,Nearest)/100;TrackProgress=Distance/Length;
     if(OnRally() && (CrossTrackErrorM>35.f || P.Z<Nearest.Z-1200)){RecoverRally();return;}
+    if(OnRally() && MiniRallyRoad)MiniRallyRoad->Drive(*this);
     if(!Tour.Active && !SpringComparison.Active && !Study.Active())UpdateGhostLap(Delta,Distance,Length,Nearest);
     CurrentLapTime+=Delta;
     if(bTrackDistanceValid){
+        const float HalfWidth=FCarVenueRegistry::Get().Base(OnRally()?ECarRouteSource::Rally:ECarRouteSource::Circuit).TimingHalfWidthM;
         float Difference=Distance-LastTrackDistance;
         const bool CrossedStart=Difference<-Length*.5f;
         if(CrossedStart)Difference+=Length;else if(Difference>Length*.5f)Difference-=Length;
-        if(CrossTrackErrorM<6&&Difference>0&&Difference<1000)DistanceThisLap+=Difference;
-        if(CrossedStart&&DistanceThisLap>Length*.9f&&CrossTrackErrorM<6){
+        if(CrossTrackErrorM<HalfWidth&&Difference>0&&Difference<1000)DistanceThisLap+=Difference;
+        if(CrossedStart&&DistanceThisLap>Length*.9f&&CrossTrackErrorM<HalfWidth){
             ++CompletedLaps;LastLapTime=CurrentLapTime;BestLapTime=BestLapTime>0?FMath::Min(BestLapTime,LastLapTime):LastLapTime;
             CurrentLapTime=0;DistanceThisLap=0;
         }

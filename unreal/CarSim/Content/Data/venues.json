@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "venues": [
+    {
+      "id": "maineracing.circuit",
+      "name": "Circuit",
+      "routes": [
+        {
+          "id": "handling",
+          "description": "Timed laps and high-speed corners",
+          "topology": "loop",
+          "source": "lab-spline",
+          "length_m": 1003,
+          "timing_half_width_m": 6,
+          "surfaces": [
+            "pavement"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "maineracing.mini-rally",
+      "name": "Mini Rally",
+      "routes": [
+        {
+          "id": "forest",
+          "description": "Forest loop, ruts and tight bends",
+          "topology": "loop",
+          "source": "terrain-spline",
+          "length_m": 931,
+          "timing_half_width_m": 6,
+          "surfaces": [
+            "gravel",
+            "soil"
+          ],
+          "soil_start_pct": 34,
+          "soil_end_pct": 60,
+          "objects": [
+            {
+              "asset": "cone.orange",
+              "station_m": 87,
+              "offset_m": -5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 87,
+              "offset_m": 5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 111,
+              "offset_m": -5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 111,
+              "offset_m": 5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 252,
+              "offset_m": -5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 252,
+              "offset_m": 5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 310,
+              "offset_m": -5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 310,
+              "offset_m": 5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 505,
+              "offset_m": -5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 505,
+              "offset_m": 5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 691,
+              "offset_m": -5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 691,
+              "offset_m": 5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 826,
+              "offset_m": -5.8
+            },
+            {
+              "asset": "cone.orange",
+              "station_m": 826,
+              "offset_m": 5.8
+            }
+          ],
+          "control_points_m": [
+            [
+              0,
+              0
+            ],
+            [
+              55,
+              0
+            ],
+            [
+              106,
+              0
+            ],
+            [
+              139,
+              14
+            ],
+            [
+              166,
+              44
+            ],
+            [
+              197,
+              50
+            ],
+            [
+              222,
+              71
+            ],
+            [
+              219,
+              105
+            ],
+            [
+              192,
+              119
+            ],
+            [
+              162,
+              108
+            ],
+            [
+              138,
+              85
+            ],
+            [
+              107,
+              80
+            ],
+            [
+              86,
+              98
+            ],
+            [
+              89,
+              128
+            ],
+            [
+              111,
+              155
+            ],
+            [
+              101,
+              182
+            ],
+            [
+              69,
+              189
+            ],
+            [
+              25,
+              172
+            ],
+            [
+              -15,
+              165
+            ],
+            [
+              -48,
+              145
+            ],
+            [
+              -49,
+              113
+            ],
+            [
+              -24,
+              92
+            ],
+            [
+              -24,
+              67
+            ],
+            [
+              -55,
+              50
+            ],
+            [
+              -65,
+              25
+            ],
+            [
+              -45,
+              3
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "maineracing.mount-washington",
+      "name": "Mount Washington",
+      "routes": [
+        {
+          "id": "summit-ascent",
+          "description": "Climb from the toll house to the summit",
+          "topology": "point-to-point",
+          "source": "hill-map",
+          "map": "/Game/VehicleLab/HillClimb/MountWashington",
+          "length_m": 11900,
+          "surfaces": [
+            "mixed"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "maineracing.dynamics-pad",
+      "name": "Dynamics Pad",
+      "routes": [
+        {
+          "id": "free-drive",
+          "description": "Braking, skidpad and suspension tests",
+          "topology": "open",
+          "source": "lab-pad",
+          "surfaces": [
+            "lab"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "maineracing.dirt-pad",
+      "name": "Dirt Pad",
+      "routes": [
+        {
+          "id": "summer",
+          "label": "Summer",
+          "description": "Jump, banked turn and puddles",
+          "topology": "open",
+          "source": "dirt-summer",
+          "area_m": [
+            480,
+            380
+          ],
+          "surfaces": [
+            "soil",
+            "gravel"
+          ]
+        },
+        {
+          "id": "winter",
+          "label": "Winter",
+          "description": "Same jump and bank, 2 in of snow",
+          "topology": "open",
+          "source": "dirt-winter",
+          "area_m": [
+            480,
+            380
+          ],
+          "surfaces": [
+            "snow",
+            "ice"
+          ]
+        }
+      ]
+    }
+  ]
+}

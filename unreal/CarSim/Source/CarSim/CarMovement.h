@@ -8,8 +8,8 @@
 
 namespace Midnight2026
 {
-    // Returns a factor relative to the center material and updates the tire normal.
-    float SampleTread(UWorld& World, FHitResult& Center, const FVector& Start, const FVector& End,
+    // Grip is relative to the center material. Response is the lateral slope scale.
+    CarTires::FContact SampleTread(UWorld& World, FHitResult& Center, const FVector& Start, const FVector& End,
         const FVector& Offset, const FCollisionQueryParams& Query, const FCollisionResponseParams& Channels,
         ECarTire TireType=ECarTire::Racing);
 }
@@ -18,6 +18,8 @@ namespace Midnight2026
 // Publish both normalized readings together without accessing a pawn on the physics thread.
 struct FCarPowerReading
 {
+    TSharedPtr<struct FCarPhysicsLog,ESPMode::ThreadSafe> PhysicsLog;
+    TSharedPtr<struct FMiniRallyRoad,ESPMode::ThreadSafe> MiniRallyRoad;
     // The game thread supplies the local uphill heading relative to the car.
     TAtomic<float> HillAlignment{1.f};
     TAtomic<int32> RallyBrakeLevel{1};
@@ -38,8 +40,14 @@ class CARSIM_API UCarMovement : public UChaosWheeledVehicleMovementComponent
 {
     GENERATED_BODY()
 public:
+    enum class EContactModel { Legacy, Point, Rolling };
+    static EContactModel ContactModel();
+    static const TCHAR* ContactModelName();
+    void WriteDamperConditions(class FJsonObject& Out) const;
+
     // Copied into the physics-thread simulation on creation.
     bool bMidnight2026 = false;
+    TSharedPtr<struct FMiniRallyRoad,ESPMode::ThreadSafe> MiniRallyRoad;
     bool bRally = false;
     bool bWinter = false;
     EDirtBalance DirtBalance=EDirtBalance::Sport;

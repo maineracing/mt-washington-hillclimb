@@ -1,5 +1,6 @@
 #include "CarCone.h"
 #include "CarLab.h"
+#include "CarVenues.h"
 #include "Components/SplineComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -75,6 +76,14 @@ void UCarCone::PrepareFacility(UWorld* World)
     }
     for(TActorIterator<ACarLabTrack> It(World);It;++It) {
         if(!It->Route) continue;
+        const auto& Route=FCarVenueRegistry::Get().Base(ECarRouteSource::Circuit);
+        CarSharedAssets::Place(*It,Route.Objects,It->Route->GetSplineLength()*.01,[&](double Station,double Offset) {
+            const auto Local=ESplineCoordinateSpace::Local;
+            const float D=float(Station*100.);
+            const FVector Base=It->Route->GetLocationAtDistanceAlongSpline(D,Local)
+                +Offset*100.*It->Route->GetRightVectorAtDistanceAlongSpline(D,Local);
+            return FTransform(It->Route->GetDirectionAtDistanceAlongSpline(D,Local).Rotation(),Base);
+        });
         for(float U:{.12f,.16f,.32f,.48f,.62f,.79f,.87f}) {
             const float D=U*It->Route->GetSplineLength();
             const auto Coord=ESplineCoordinateSpace::World;

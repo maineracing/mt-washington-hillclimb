@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarVenues.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SplineComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,12 +12,21 @@
 namespace
 {
 constexpr float SampleInterval=.05f;
-constexpr float RoadHalfWidth=600.f; // Same centreline corridor as circuit lap timing, in cm.
 
-uint32 CircuitSignature(USplineComponent& Route)
+uint32 CircuitSignature(USplineComponent& Route, const FCarRoute& Spec)
 {
     // Hash the track the car actually drives, including the start line and direction.
     uint32 Signature=FCrc::StrCrc32(TEXT("Midnight handling circuit / centre within 6m / v1"));
+    // The forest loop now has a different running surface and solid obstacles.
+    // Leave the original paved signature and existing ghost files intact.
+    if (Spec.Source==ECarRouteSource::Rally)
+        Signature=FCrc::StrCrc32(TEXT("Forest / worn road v2"),Signature);
+    if (Spec.TimingHalfWidthM!=6.f)
+        Signature=FCrc::MemCrc32(&Spec.TimingHalfWidthM,sizeof(float),Signature);
+    if (Spec.Source==ECarRouteSource::Rally && (Spec.SoilStartPct!=34 || Spec.SoilEndPct!=60)) {
+        Signature=FCrc::MemCrc32(&Spec.SoilStartPct,sizeof(int32),Signature);
+        Signature=FCrc::MemCrc32(&Spec.SoilEndPct,sizeof(int32),Signature);
+    }
     const float Length=Route.GetSplineLength();
     for(float D=0;D<Length;D+=250.f){
         const FVector P=Route.GetLocationAtDistanceAlongSpline(D,ESplineCoordinateSpace::World);
@@ -71,7 +81,8 @@ void ACarPawn::ResetGhostAttempt(bool AllowGridStart)
 void ACarPawn::UpdateGhostLap(float Delta,float Distance,float Length,const FVector& Centerline)
 {
     auto& G=Ghost;
-    if(G.Course==0)G.Course=CircuitSignature(*CircuitRoute());
+    const auto& Spec=FCarVenueRegistry::Get().Base(OnRally()?ECarRouteSource::Rally:ECarRouteSource::Circuit);
+    if(G.Course==0)G.Course=CircuitSignature(*CircuitRoute(),Spec);
     if(!G.HasPrevious){
         // Keep existing Lab laps in place and compare like cars after a profile switch.
         FString Directory=FPaths::ProjectSavedDir()/TEXT("Ghosts")/FString::Printf(TEXT("%08x"),G.Course);
@@ -83,7 +94,7 @@ void ACarPawn::UpdateGhostLap(float Delta,float Distance,float Length,const FVec
         }
     }
     const FTransform Pose=GetMesh()->GetComponentTransform();
-    const bool OnRoad=CrossTrackErrorM*100<=RoadHalfWidth && FMath::Abs(Pose.GetLocation().Z-Centerline.Z)<300;
+    const bool OnRoad=CrossTrackErrorM<=Spec.TimingHalfWidthM && FMath::Abs(Pose.GetLocation().Z-Centerline.Z)<300;
     // At rest on the grid, tiny chassis motion can project to either end of the closed spline.
     if((G.GridStart || (G.Armed && G.Furthest<75)) && Distance>Length-75 && GetVelocity().Size2D()<300)Distance=0;
     if(Distance>=Length)Distance=0;

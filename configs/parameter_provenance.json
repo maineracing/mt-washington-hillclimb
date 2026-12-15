@@ -45,14 +45,14 @@
     "front_damping_ratio": {
       "baseline_value": 0.45,
       "status": "assumed",
-      "meaning": "Assumed native dimensionless damping ratio; no measured compression/rebound curve.",
-      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+      "meaning": "Dimensionless input to the native damper coefficient. The Lab uses this coefficient at low shaft speeds and applies the assumed two-stage curve above the knee.",
+      "evidence": "configs/baseline_setup.json, unreal/CarSim/Source/CarSim/CarLab.cpp and TireContact.h"
     },
     "rear_damping_ratio": {
       "baseline_value": 0.45,
       "status": "assumed",
-      "meaning": "Assumed native dimensionless damping ratio; no measured compression/rebound curve.",
-      "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
+      "meaning": "Dimensionless input to the native damper coefficient. The Lab uses this coefficient at low shaft speeds and applies the assumed two-stage curve above the knee.",
+      "evidence": "configs/baseline_setup.json, unreal/CarSim/Source/CarSim/CarLab.cpp and TireContact.h"
     },
     "bump_travel_cm": {
       "baseline_value": 8,
@@ -96,6 +96,20 @@
       "meaning": "Assumed maximum service brake torque per rear wheel.",
       "evidence": "configs/baseline_setup.json; unreal/CarSim/Source/CarSim/CarLab.cpp; CarLabGarage.cpp"
     }
+  },
+  "lab_damper": {
+    "status": "assumed",
+    "damper_model": "lab_rebound_relief_v3",
+    "damper_knee_m_s": 0.12,
+    "front_bump_slope": 0.68,
+    "rear_bump_slope": 0.15,
+    "front_extension_slope": 2.4,
+    "rear_extension_slope": 2.0,
+    "rebound_relief_m_s": 0.50,
+    "rebound_relief_slope": 0.25,
+    "front_relief_ratio": 0.375,
+    "meaning": "The slopes multiply excess speed within each interval. The front resists initial extension more strongly than the rear. Front rebound relief starts at 0.375 times spring force divided by the native damper coefficient, bounded between 0.12 and 0.50 m/s. Rear relief stays at 0.50 m/s. Net support can reach zero. The compliant hill car uses its own curve.",
+    "evidence": "The first knee follows the hill-car assumption. Other values are Lab tuning estimates selected using heave, pitch, vertical acceleration and per-wheel support on 25, 50 and 75 mm simulated obstacles at 120, 240 and 480 Hz. No measured damper curves were available."
   },
   "reference_geometry": {
     "status": "illustrative_asset_reference_not_verified_real_car",

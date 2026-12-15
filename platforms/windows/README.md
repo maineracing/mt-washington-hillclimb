@@ -105,6 +105,8 @@ The game and editor share the current Windows user's `%LOCALAPPDATA%\CarSim\Save
 
 Use `-Tests rally_brake` to compare the same gravel turn on Dirt tires while coasting and with a 0.30 s pull at each handbrake setting. The report compares rear slip and heading change and checks that rotation settles after release. The simulated wheel test covers handbrake binding, disconnect and loading older profiles.
 
+Use `-Tests brake_turn` to compare both cars in left and right turns on dry soil and packed snow. Each run starts at 14 m/s with Dirt tires, Sport balance, Auto brake bias and both assists off. The test compares coasting with a 0.30 s handbrake pull and a 0.45 s full pedal press. See the [matched runs](../../docs/loose-braking.md) for wheel lock, heading, direction of travel, peak rear slip, left/right symmetry and recovery after release.
+
 Use `-Tests rally_balance` to repeat a 50 km/h turn with lift-off, throttle and a longer 0.65 s handbrake pull on gravel and soil. The test measures peak rear tire slip, heading change, exit speed and residual yaw rate on all three tire types.
 
 Use `-Tests tire_types` to compare braking distances from 10 to 2 m/s on the circuit and Mini Rally opening straights. The test expects Racing to stop shortest on pavement, Dirt on gravel and Street to fall between them on both surfaces. The garage test also checks that an older setup loads Racing tires and that an unknown tire type leaves the current setup intact.

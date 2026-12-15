@@ -268,10 +268,23 @@ static bool CheckTreadTransition(ACarPawn* Car, const FTransform& Grid, bool Rig
         FHitResult Hit;
         if (!Car->GetWorld()->LineTraceSingleByChannel(Hit,A,B,ECC_WorldDynamic,Query) || !Hit.PhysMaterial.IsValid()) continue;
         const float Center=Hit.PhysMaterial->Friction;
-        const float Mu=Center*Midnight2026::SampleTread(*Car->GetWorld(),Hit,A,B,Offset,Query,FCollisionResponseParams::DefaultResponseParam);
+        const auto Blend=Midnight2026::SampleTread(*Car->GetWorld(),Hit,A,B,Offset,Query,FCollisionResponseParams::DefaultResponseParam);
+        const float Mu=Center*Blend.Grip;
         if (!Samples.Num() && Center>.65f) Pavement=Center;
-        if (Pavement>.65f && FMath::IsNearlyEqual(Mu,FMath::Lerp(Pavement,.34f,Samples.Num()/3.f),.001f))
+        const float Fraction=Samples.Num()/3.f;
+        if (Pavement>.65f && FMath::IsNearlyEqual(Mu,FMath::Lerp(Pavement,.34f,Fraction),.001f)) {
+            for (const auto Tire : {ECarTire::Street,ECarTire::Dirt}) {
+                FHitResult Mixed=Hit;
+                const auto Contact=Midnight2026::SampleTread(*Car->GetWorld(),Mixed,A,B,Offset,Query,
+                    FCollisionResponseParams::DefaultResponseParam,Tire);
+                const auto Asphalt=CarTires::Contact(Tire,NAME_None);
+                const auto Gravel=CarTires::Contact(Tire,TEXT("PM_LooseGravel"));
+                if (!FMath::IsNearlyEqual(Contact.Response,FMath::Lerp(Asphalt.Response,Gravel.Response,Fraction),.001f) ||
+                    !FMath::IsNearlyEqual(Center*Contact.Grip,FMath::Lerp(Pavement*Asphalt.Grip,.34f*Gravel.Grip,Fraction),.001f))
+                    return false;
+            }
             Samples.Add(MakeShared<FJsonValueNumber>(Mu));
+        }
     }
     Report.SetArrayField(Right ? TEXT("right_tread_mu") : TEXT("left_tread_mu"),Samples);
     return Samples.Num()==4;

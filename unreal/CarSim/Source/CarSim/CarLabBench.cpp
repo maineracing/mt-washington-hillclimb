@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarMovement.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dom/JsonObject.h"
@@ -164,6 +165,10 @@ TSharedRef<FJsonObject> ACarPawn::CreateExperimentResult(const FString& Protocol
     Result->SetStringField(TEXT("telemetry_csv"),FPaths::ConvertRelativePathToFull(TelemetryPath));
     Result->SetBoolField(TEXT("completed"),Completed);
     Result->SetStringField(TEXT("status"),Reason);
+    // The history comparison requires identical conditions. Old setup files
+    // still describe the same hardware, but old contact results are distinct.
+    Conditions->SetStringField(TEXT("wheel_contact_model"),UCarMovement::ContactModelName());
+    CastChecked<UCarMovement>(Movement())->WriteDamperConditions(*Conditions);
     Result->SetObjectField(TEXT("conditions"),Conditions);
     return Result;
 }

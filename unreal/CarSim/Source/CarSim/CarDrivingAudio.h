@@ -6,6 +6,7 @@
 class UChaosWheeledVehicleMovementComponent;
 struct FCarAudioControls;
 struct FCarTireControls;
+namespace TireAudio { struct FLevels; }
 
 UCLASS()
 class UCarAxleAudio : public USynthComponent
@@ -13,7 +14,7 @@ class UCarAxleAudio : public USynthComponent
     GENERATED_BODY()
 public:
     UCarAxleAudio(const FObjectInitializer& Initializer);
-    void SetInputs(float Slip, float Rolling, float Gravel, float Gain, const FVector& ListenerPosition,
+    void SetInputs(const TireAudio::FLevels& Levels, float Gain, const FVector& ListenerPosition,
         const FVector& ListenerFront, const FVector& ListenerRight);
     void SetFrontAxle(bool bFront) { bFrontAxle = bFront; }
 protected:
@@ -31,7 +32,7 @@ class UCarDrivingAudio : public USynthComponent
 public:
     UCarDrivingAudio(const FObjectInitializer& Initializer);
     void StartVehicleAudio(const UChaosWheeledVehicleMovementComponent& Movement);
-    void UpdateVehicle(UChaosWheeledVehicleMovementComponent& Movement, bool bGarage, float Delta, float EngineGain, float TireGain, const FVector2f& AxleScrub);
+    void UpdateVehicle(UChaosWheeledVehicleMovementComponent& Movement, bool bGarage, float Delta, float EngineGain, float TireGain, uint8 LooseWheels);
     void ChassisImpact(float VelocityChangeCmS);
     void ResetContacts();
 

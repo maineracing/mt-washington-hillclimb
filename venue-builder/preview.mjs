@@ -1,0 +1,76 @@
+// Small orthographic previews of the same flat-shaded faces used by Unreal.
+// Keep a depth buffer so lettering, cutouts and railings remain visible.
+const cache=new Map();
+export function renderProp(item,model,yaw=0,large=false) {
+  if (!large && cache.has(item.id)) return cache.get(item.id);
+  const canvas=document.createElement('canvas');
+  const w=canvas.width=large?520:112, h=canvas.height=large?240:112;
+  const ctx=canvas.getContext('2d'), image=ctx.createImageData(w,h);
+  image.data.set(rasterize(item,model,yaw,w,h));
+  ctx.putImageData(image,0,0);
+  const src=canvas.toDataURL();
+  if(!large) cache.set(item.id,src);
+  return src;
+}
+
+// Both the importer and the live inspector render the same geometry.
+export function rasterize(item,model,yaw,w,h) {
+  const side=item.group==='Boundaries' && item.id!=='rally.hay-bale';
+  const angle=((item.view ?? (side ? 73 : 12))+yaw)*Math.PI/180;
+  const tilt=(side ? .34 : .13), c=Math.cos(angle), s=Math.sin(angle);
+  const ct=Math.cos(tilt), st=Math.sin(tilt);
+  const pixels=new Uint8ClampedArray(w*h*4);
+  const depth=new Float32Array(w*h).fill(-Infinity);
+  let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+  const points=[], polygons=[];
+  function project(x,y,z) {
+    const u=s*x+c*y, away=c*x-s*y, v=-ct*z-st*away;
+    left=Math.min(left,u); right=Math.max(right,u);
+    top=Math.min(top,v); bottom=Math.max(bottom,v);
+    points.push([u,v,-ct*away+st*z]);
+  }
+  if(model instanceof DataView) {
+    const vertices=model.getUint32(4,true), indices=model.getUint32(8,true);
+    for(let i=12;i<12+20*vertices;i+=20)
+      project(model.getFloat32(i,true),model.getFloat32(i+4,true),model.getFloat32(i+8,true));
+    // Reverse Unreal winding for the preview.
+    for(let i=12+20*vertices;i<12+20*vertices+4*indices;i+=12) {
+      const a=model.getUint32(i,true),rgb=model.getUint32(24+20*a)>>>8;
+      polygons.push([a,model.getUint32(i+8,true),model.getUint32(i+4,true),rgb]);
+    }
+  } else for(const row of model.faces) {
+    const a=points.length, rgb=parseInt(row[0],16);
+    for(let i=1;i<row.length;i+=3) project(row[i],row[i+1],row[i+2]);
+    polygons.push([a,a+1,a+2,rgb]);
+    if(row.length===13) polygons.push([a,a+2,a+3,rgb]);
+  }
+  const scale=.92*Math.min(w/(right-left),h/(bottom-top));
+  function triangle([x,y,z],[bx,by,bz],[cx,cy,cz],rgb) {
+    const dx=bx-x, dy=by-y, dz=bz-z, ex=cx-x, ey=cy-y, ez=cz-z;
+    const nx=dy*ez-dz*ey,ny=dz*ex-dx*ez,nz=dx*ey-dy*ex;
+    if(nz<=0) return;
+    const light=.62+.42*Math.max(0,(-.38*nx-.54*ny+.76*nz)/Math.hypot(nx,ny,nz));
+    const xmax=Math.max(x,bx,cx),ymax=Math.max(y,by,cy);
+    for(let j=Math.floor(Math.min(y,by,cy));j<=ymax;j++) {
+      for(let i=Math.floor(Math.min(x,bx,cx));i<=xmax;i++) {
+        const u=((i+.5-x)*ey-(j+.5-y)*ex)/nz;
+        const v=(dx*(j+.5-y)-dy*(i+.5-x))/nz;
+        if(u<0 || v<0 || u+v>1) continue;
+        const d=z+u*dz+v*ez, k=j*w+i;
+        if(d<=depth[k]) continue;
+        depth[k]=d;
+        pixels[4*k]=(rgb>>>16)*light;
+        pixels[4*k+1]=((rgb>>8)&255)*light;
+        pixels[4*k+2]=(rgb&255)*light;
+        pixels[4*k+3]=255;
+      }
+    }
+  }
+  for(const p of points) {
+    p[0]=w/2+(p[0]-(left+right)/2)*scale;
+    p[1]=h/2+(p[1]-(top+bottom)/2)*scale;
+    p[2]*=scale;
+  }
+  for(const [a,b,c,rgb] of polygons) triangle(points[a],points[b],points[c],rgb);
+  return pixels;
+}

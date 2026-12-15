@@ -28,6 +28,26 @@ From the garage, choose **Mount Washington**, then **Chase View** or **Cockpit**
 
 In a build from this checkout, press **Enter** for the paved circuit or **F1** for **Mini Rally**. Both use the same 670 hp car as the hill climb. Select **Car / Lab** in the garage for adjustable engine torque and the original Lab handling. The Dynamics Pad always uses Lab settings.
 
+### Included venues
+
+The desktop base build from this checkout includes **Mount Washington, Circuit, Mini Rally, Dynamics Pad and both summer and winter Dirt Pad layouts**. All six Tracks choices are available offline. No separate venue repositories or add-on downloads are required to play them.
+
+The [venue registry](unreal/CarSim/Content/Data/venues.json) and [shared route specification](docs/venues.md) live in this repo. The Unreal maps and other binary assets still come from the full project ZIP when building from source. Contributors can [validate the base catalog](scripts/Test-Venues.ps1) without downloading the maps.
+
+### Optional Shag Pond rally stage
+
+Install the [Shag Pond stage pack](venue-importers/rally-stage/README.md) from a separate rally-maps checkout with `python venue-importers/rally-stage/build.py ../rally-maps/Shag-Pond`. The desktop simulator loads packs from `~/MaineRacing/Stages/` on startup. Choose **Tracks → Next → Shag Pond → Drive** for the 1.605 km gravel shakedown. The optional RallyKit library adds the original controls, crews and signs. The six base choices remain playable without either import.
+
+### Build a venue and place shared assets
+
+From the repository root, run `node venue-builder/serve.mjs` and open the [local Venue Builder](http://127.0.0.1:8150/). The editor starts with Mini Rally's seven cone pairs. Place objects on Mini Rally, Circuit or Mount Washington, or register an additional baked hill map. Export the manifest to review changes before applying them. The three open pad selections remain in the base game.
+
+- [RallyKit importer](venue-importers/rallykit/README.md) adds optional models from a separate rally-maps checkout. Run `node venue-importers/rallykit/import.mjs ../rally-maps` and reload the builder. RallyKit placements have a separate export.
+- [Vehicle importer proposal](docs/vehicle-import.md) covers the rig, suspension, powertrain and test data needed for driveable cars.
+- [Venue Builder guide](venue-builder/README.md) walks through placing a marker, exporting and testing in Unreal.
+- [Shared assets](shared-assets/README.md) lists the rally signs, barriers, gates and people available in the builder and explains how to contribute a model.
+- [Shared catalog](unreal/CarSim/Content/Data/shared-assets.json) supplies the asset IDs used by both the builder and the native game.
+
 ### Tracks and controls
 
 Press **Esc** or click **Tracks** to pause and pick a venue. Use the arrow keys or D-pad to select a track, then **Enter** or **A** to drive. The picker keeps your current tires. To return to the same run, press **Esc** or **B**.
@@ -73,9 +93,15 @@ In a local build, click **Racing**, **Street** or **Dirt** in the garage, or sel
 
 Each wheel responds to the surface it touches. **Tire grip** scales the chosen set on all surfaces. Older setups and **Restore baseline** use Racing. The tire differences are simulation tuning estimates.
 
+On pavement, listen for a soft scrub as you turn in. A wider slide brings out a higher squeal from the front tires and a lower one from the rear. Wheelspin raises the pitch. Under braking, listen for a rougher, lower sound as the wheels approach lockup. It fades as they roll again or the car stops.
+
+To hear the difference, lower **Engine volume** in the garage and leave **Tire volume** at 100%. On the Dynamics Pad, brake in a straight line from 70 km/h with **ABS** on High, then repeat with it Off. Use **F6** to check the wheels.
+
 ### Dirt Pad
 
 Press **3** for **Summer** or **4** for **Winter**, or choose either Dirt Pad in Tracks. Both share a 480 × 380 m layout. In summer, start on soil with orange cones and cross to the blue cones for gravel. Winter adds a 2 in (5.08 cm) layer of packed snow. The four puddles become ice patches with much lower grip. Try the **Snow & Ice** preset and compare braking across the same patches in both seasons.
+
+Listen for low, uneven rumbling on dirt and sharp stone impacts on gravel. In winter, the snow crunch softens to a faint hiss over ice. Spin the tires to hear material scatter, then pull the handbrake to hear the rear tires scrape. Each wheel follows its own surface, so you can hear both sides of a crossing.
 
 Press **5** or click **Jump** on either pad to line up with the ramp. Accelerate straight through the orange gates. Try approaching the 2.4 m crest at 85–90 km/h with the **Rallycross** preset. The HUD shows time with all four wheels off the ground and keeps the longest flight until reset. Press **5** to repeat or **R** for the main starting gate.
 
@@ -87,6 +113,8 @@ Follow the yellow circle on the far side of the soil area for a 38 m radius bank
 
 Fit **Dirt** tires and compare **Dirt balance** in the garage. **Stable** retains the previous calibration, **Sport** is the new default, and **Loose** sends more drive to the rear. These settings apply to the Dirt Pad and Mini Rally. Try holding the same speed and steering angle on a circle. The bars show the average slip angle at each axle. Use **F6** for individual wheels.
 
+With **Dirt** tires and **Sport** or **Loose**, the rear steps out more readily under the handbrake. With **ABS Off**, firm pedal braking can also bring the rear around as the rear wheels slow relative to the ground. Try the same bend at 50 km/h while coasting, then with a brief handbrake pull, then with a firm pedal press. Release the brake and unwind the steering to let the tires recover. Choose **Stable** to keep the previous response.
+
 ### Mini Rally
 
 Fit **Dirt** in the garage and press **F1**. On a tight bend, ease off the throttle, turn in, briefly hold **Space** or **A** on an Xbox controller, then release and unwind the steering as you accelerate. For a wheel, use **F2 → Wheel buttons → Handbrake → Bind** in the garage and save the profile. The handbrake is a hold control.
@@ -97,7 +125,11 @@ For less rotation, press **/** and set **Rally and Dirt Pad handbrake** to **Gen
 
 The chase camera follows part of the slide so you can see the corner exit. The arrow previews a bend ahead and shows the approximate distance to it. Move the mouse to the top edge or use a controller bumper to bring back the driving menu.
 
-The forest loop starts on gravel. Drive over the ripples on the first straight to compare suspension settings, then try braking and accelerating through the darker dirt bends. The route display marks the dirt section in amber and shows the surface under the tires. Press **F6** to see each wheel’s load, travel and slip.
+The forest loop starts on gravel. Try the same line twice over the opening ripples, then cross the ruts in the darker dirt bends. Loaded, sliding wheels deepen the grooves and push loose material to either side. The softer soil wears faster. **F6** shows wheel load, travel and slip. Use Pro telemetry’s **Road** tab to compare grip and wear by distance.
+
+Select **Mini Rally** in **Esc → Tracks** and click **Road Wear** or press **W** or controller **X**. Leave it on to sweep loose gravel out of the wheel paths and pile it up on either side as you drive. Turn it off to compare car setups on the original, fixed road. The game remembers the setting. Use **Resume** after switching it back on to recover the wear from your current session.
+
+Try driving to one side of the initial grooves, then press **R**. Your darker tire tracks stay visible on the next run. Sliding widens the marks and repeated passes darken them. **F3** rejoins nearby and preserves the tracks and ruts. **F1** selects Mini Rally again and restores the original surface. The verges have more room with the tape and roadside posts removed. Trees, boulders and the start gate supports are solid. Cones can still move. See [Mini Rally surface and collision tests](docs/mini-rally-road.md).
 
 Use **F3** or D-pad Up to rejoin nearby, **R** to restart at the checkered gate and **F4** to show your best clean lap. The paved and rally courses keep separate ghosts for each car.
 
@@ -110,9 +142,17 @@ Use **F3** or D-pad Up to rejoin nearby, **R** to restart at the checkered gate 
 
 The Hill Climb Car is a custom simulation model. See [credits and data sources](CREDITS.md) and [packaged game terms](Runtime-terms.txt).
 
+## Review a drive
+
+Click **Telemetry** in the top bar or press **Esc → Telemetry**. The game pauses and opens your current session in a local browser report. Move the mouse to the top while driving to reveal the bar. On a controller use **LB/RB** on the driving screen and **A** to select. **Page Down** opens the same report.
+
+The desktop game records a **20 Hz** driving log automatically. For high-speed suspension or braking work, press **/**, click **20 Hz / PRO** in Controls until it reads **PRO 120 Hz**, then resume. **Page Up** marks a moment while driving. **Log Folder** opens the recordings.
+
+Try **Braking** to see which wheels locked, then **Driver** to check the yaw response. Pick a second run in **B**, align by the first marker, brake application or landing and drag across the plots to zoom. See the [telemetry guide](docs/telemetry.md) for channels, timing, older logs and repeatable tests.
+
 ## Run the physics tests
 
-You can run both checks without Unreal Engine or game content. They exercise torque distribution across the wheels and the tire response to braking, cornering and wheelspin. Use a C++17 compiler with assertions enabled.
+You can run these checks without Unreal Engine or game content. They exercise torque distribution, tire effects and audio, wheel contact over steps and slopes, suspension support during rebound and persistent Mini Rally tire marks. Use a C++17 compiler with assertions enabled.
 
 **macOS** · From the repository root in Terminal
 
@@ -122,6 +162,12 @@ clang++ -std=c++17 scripts/test_hill_differential.cpp -o builds/tests/differenti
 ./builds/tests/differential
 clang++ -std=c++17 scripts/test_tire_response.cpp -o builds/tests/tires
 ./builds/tests/tires
+clang++ -std=c++17 scripts/test_tire_audio.cpp -o builds/tests/tire_audio
+./builds/tests/tire_audio
+clang++ -std=c++17 scripts/test_tire_contact.cpp -o builds/tests/contact
+./builds/tests/contact
+clang++ -std=c++17 scripts/test_rally_prints.cpp -o builds/tests/prints
+./builds/tests/prints
 ```
 
 **Windows** · From the repository root in an x64 Native Tools Command Prompt for Visual Studio
@@ -132,18 +178,58 @@ cl /nologo /EHsc /std:c++17 scripts\test_hill_differential.cpp /Fobuilds\tests\d
 builds\tests\differential.exe
 cl /nologo /EHsc /std:c++17 scripts\test_tire_response.cpp /Fobuilds\tests\tires.obj /Febuilds\tests\tires.exe
 builds\tests\tires.exe
+cl /nologo /EHsc /std:c++17 scripts\test_tire_audio.cpp /Fobuilds\tests\tire_audio.obj /Febuilds\tests\tire_audio.exe
+builds\tests\tire_audio.exe
+cl /nologo /EHsc /std:c++17 scripts\test_tire_contact.cpp /Fobuilds\tests\contact.obj /Febuilds\tests\contact.exe
+builds\tests\contact.exe
+cl /nologo /EHsc /std:c++17 scripts\test_rally_prints.cpp /Fobuilds\tests\prints.obj /Febuilds\tests\prints.exe
+builds\tests\prints.exe
 ```
 
 Each test exits silently with status zero on success. The [source checks](.github/workflows/source-checks.yml) run on macOS and Windows. They do not build Unreal or test gameplay.
 
+For an Unreal recording, launch the rebuilt editor in game mode with `-CarTest=grip_brake -UseFixedTimeStep -FPS=120 -DeterministicAudio -AllowAudio -ExecCmds="au.nrt.RenderEveryTick 0,au.NeverMuteNonRealtimeAudioDevices 1" -ini:Engine:[Audio]:UnfocusedVolumeMultiplier=1.0`. Check `Saved/Tests/grip_brake_abs.wav` and `grip_brake_lock.wav` for the same stop with High ABS and with ABS Off. The report compares slip, tire level during braking, fade as speed falls and silence at rest. Use `grip_front` or `grip_rear` for a progressive cornering slide on one axle.
+
+Use `-CarTest=grip_loose` with the same audio flags to compare gravel, dirt and packed snow at 14 m/s. Each four-second recording starts with straight rolling, adds a sideways slide, then locks the rear wheels. Compare `grip_loose_gravel.wav`, `grip_loose_dirt.wav` and `grip_loose_snow.wav` at the same playback volume.
+
 ## Work on the simulator
 
 Both platforms use [CarSim.uproject](unreal/CarSim/CarSim.uproject) and the [same runtime module](unreal/CarSim/Source/CarSim). See [vehicle movement](unreal/CarSim/Source/CarSim/CarMovement.cpp), [hill-climb timing](unreal/CarSim/Source/CarSim/CarHillClimb.cpp) and the [baseline assumptions](configs/parameter_provenance.json).
+
+### Compare wheel contact
+
+The Unreal car samples a [circular tread](unreal/CarSim/Source/CarSim/TireContact.h) ahead of and behind each wheel. A center hit is still required. The suspension can unload during rebound without pulling the chassis toward the ground. The model assumes rigid tires and has no separate vertical wheel bodies.
+
+The Lab car keeps the garage damping setting for slow suspension motion. Above 0.12 m/s of **damper speed**, compression force builds more slowly, especially at the rear. The front dampers resist initial rebound more strongly to limit body rise, then ease that resistance earlier as the springs unload. This helps the wheels follow the road after a crest. The rear rebound relief speed stays at 0.50 m/s. The [curve parameters](configs/parameter_provenance.json) are estimates. The hill car retains its own compliant suspension.
+
+For a controlled comparison, run `-CarTest=bump -UseFixedTimeStep -FPS=120` in fresh user directories. Add one of these test-only switches per repeat. The default Lab run records `conditions.damper_model` as `lab_rebound_relief_v3`, with separate front and rear extension slopes. The earlier models retain their original conditions.
+
+| Switch | Lab suspension and contact |
+|---|---|
+| `-CarDamperV2` | Previous load-dependent front relief with the same initial rebound slope on both axles |
+| `-CarFixedRelief` | Previous rebound relief at 0.50 m/s on both axles with rolling tread |
+| `-CarLinearRide` | Previous linear damper with the rebound limit and rolling tread |
+| `-CarPointContact` | Linear damper with the rebound limit and single-point contact |
+| `-CarLegacyContact` | Original linear damper and single-point contact |
+
+For rate sensitivity use `-CarTest=step_bump` or `-CarTest=step_smooth` with `-CarStudyHz=120`, `240` and `480`. Keep the same setup, course and measurement window. Compare body heave, pitch, vertical acceleration, missed contacts and the time each wheel carries less than 1 N, including samples where the center ray still hits the road.
+
+#### Future test — 25 mm smooth bump
+
+- [ ] Reduce the local peak in vertical body acceleration toward the v2 result while preserving the v3 gains in body movement, tire contact and sharp-bump response.
+
+On 14 December 2026, the Lab car crossed the 25 mm smooth bump at 30 km/h with Racing tires and Sport balance. At 120 Hz, peak vertical acceleration at the center of mass (10 Hz filter) rose from **3.39 to 3.45 m/s²** even as peak heave fell from **1.31 to 1.26 cm** (v2 `E60F9E0A` → v3 `F33A1C47`). Measure this bump separately because the peak over the full smooth lane fell.
+
+Compare any change against v3 under the same conditions. Check heave and pitch on both lanes, minimum front tire load on the 50 mm smooth bump (507 N per tire at 120 Hz), missed contacts, time below 1 N and peak acceleration on sharp bumps. Rerun the same 39 Unreal tests and eight additional checks per build, including three repeats per lane at 120, 240 and 480 Hz, mesh density and entry timing variations, skidpad runs and hill climbs. Keep the original 42–83 m window for lane comparisons and report source checks separately.
+
+### Build from a checkout
 
 For a Git checkout, copy `unreal/CarSim/Content/VehicleLab/` and `Mapping/` from the matching full project ZIP to the same paths in your clone. Keep the asset filenames intact so Unreal can resolve references. Use the checkout's source and launchers when testing changes made after the release.
 
 To verify the [asset inventory](content-manifest.json) before editing, run `python3 scripts/check_content.py` on macOS or `py -3 scripts\check_content.py` on Windows with Python 3 installed. The script checks each asset against its SHA-256 digest.
 
 To apply the summer scenery update to the v0.24.0 project, verify the assets first. Open the project in Unreal Editor 5.8 and choose **Tools → Execute Python Script**. Select [summer_terrain.py](unreal/CarSim/Content/Python/summer_terrain.py) from this checkout. It saves new versions of `M_Region`, `M_Highlands` and `M_Horizon`, so those three hashes will differ from the release inventory afterward. Rebuild packaged games to include the update.
+
+To generate Mini Rally's gravel surface from source, run `node scripts/rally_gravel.mjs` at the repository root. In Unreal Editor 5.8, choose **Tools → Execute Python Script** and select [build_rally_material.py](scripts/build_rally_material.py). The generated material and two textures under `VehicleLab/MiniRally` will appear as three extra files in the original release inventory. Repackage to ship them. Older content packs can still run using the original surface material.
 
 Keep local saves, telemetry, editor output and unreviewed binary assets out of commits. The separate Blender design bridge and original modeling files are outside the scope of the simulator downloads.

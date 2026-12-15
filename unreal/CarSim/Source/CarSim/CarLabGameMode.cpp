@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarVenueTests.h"
 #if PLATFORM_WINDOWS
 #include "Windows/WinWheel.h"
 #endif
@@ -45,15 +46,25 @@ void ACarLabGameMode::Tick(float D){
     }
 #endif
     if(TestName.StartsWith(TEXT("hill_spool_")) || TestName.StartsWith(TEXT("hill_ride")) || TestName==TEXT("hill_calibration") || TestName==TEXT("hill_launch") || TestName==TEXT("hill_pace") || TestName==TEXT("hill_line")){TickHillCalibrationTest(C);return;}
+    if(TestName==TEXT("venues")){
+        auto Report=MakeShared<FJsonObject>();
+        const bool Passed=TestCarVenues(*C,*Report);
+        bWroteReport=true;
+        WriteLabTest(TestName,Report,Passed);
+        return;
+    }
+    if(TestName==TEXT("rally_stage")){TickRallyStageTest(C);return;}
     if(TestName==TEXT("hill_climb")){TickHillClimbTest(C);return;}
     if(TestName==TEXT("hill_brake") || TestName==TEXT("hill_brake_half")){TickHillBrakeTest(C);return;}
     if(TestName==TEXT("driver_aids")){TickDriverAidsTest(C);return;}
     if(TestName==TEXT("tire_types")){TickTireTypesTest(C);return;}
     if(TestName==TEXT("circuit_handling")){TickCircuitHandlingTest(C);return;}
     if(TestName==TEXT("rally")){TickRallyTest(C,D);return;}
+    if(TestName==TEXT("rally_ground")){TickRallyGroundTest(C);return;}
     if(TestName==TEXT("seasons")){TickSeasonTest(C);return;}
     if(TestName==TEXT("dirt_pad") || TestName==TEXT("pad_features")){TickDirtPadTest(C);return;}
-    if(TestName==TEXT("rally_brake") || TestName==TEXT("rally_balance") || TestName==TEXT("rear_lock")){TickRallyBrakeTest(C);return;}
+    if(TestName==TEXT("rally_brake") || TestName==TEXT("rally_balance") || TestName==TEXT("rear_lock") ||
+       TestName==TEXT("brake_turn")){TickRallyBrakeTest(C);return;}
     if(TestName==TEXT("hill_response")){TickHillResponseTest(C);return;}
     if(TestName.StartsWith(TEXT("hill_turnaround_"))){TickHillTurnaroundTest(C);return;}
     if(TestName.StartsWith(TEXT("power_turn_"))){TickPowerTurnTest(C);return;}
@@ -69,7 +80,7 @@ void ACarLabGameMode::Tick(float D){
     if(TestName==TEXT("hill_reverse")){TickHillReverseTest(C);return;}
     if(TestName==TEXT("audio")){TickAudioTest(C);return;}
     if(TestName==TEXT("tire_effects")){TickTireEffectsTest(C);return;}
-    if(TestName==TEXT("grip_front")||TestName==TEXT("grip_rear")){TickGripAudioTest(C);return;}
+    if(TestName==TEXT("grip_front")||TestName==TEXT("grip_rear")||TestName==TEXT("grip_brake")||TestName==TEXT("grip_loose")){TickGripAudioTest(C);return;}
     if(TestName==TEXT("ghost_lap") || TestName==TEXT("ghost_reload")){TickGhostTest(C);return;}
     if(TestName==TEXT("preview")){TickPreview(C);return;}
     if(TestName==TEXT("skid_comparison") || TestName==TEXT("wheel_replay")){TickSetupStudyTest(C);return;}

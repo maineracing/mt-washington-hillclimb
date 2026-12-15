@@ -195,9 +195,12 @@ public:
     void OpenGarage();
     void DriveTrack();
     void DriveRally();
+    TSharedPtr<struct FMiniRallyRoad,ESPMode::ThreadSafe> MiniRallyRoad;
+    bool bRoadWear=true;
+    void SetRoadWear(bool Enabled);
     void RecoverRally();
     bool OnRally() const { return bOnCircuit && bRally; }
-    bool OnLooseCourse() const { return OnRally() || bDirtPad; }
+    bool OnLooseCourse() const { return OnRally() || bDirtPad || (HillCourse && HillCourse->IsRallyStage()); }
     bool bDirtPad=false;
     bool bWinterPad=false;
     bool OnSnow() const { return bDirtPad && bWinterPad; }
@@ -210,6 +213,8 @@ public:
     UPROPERTY(Transient) TObjectPtr<AActor> DirtSite;
     class USplineComponent* CircuitRoute() const;
     void DriveHillClimb();
+    void DriveHillRoute(const struct FCarRoute& Route);
+    FString HillRouteKey;
     void DriveHillClimbInView(ECarDriveView View);
     void RecoverHillClimb();
     void HillPracticeOrGhost();
@@ -289,7 +294,7 @@ public:
     void ControllerDown(){if(bControllerMenuOpen)ControllerMenuStep(1);else if(bSetupOpen)SetupDown();else ToggleTransmission();}
     void ControllerLeft(){if(bControllerMenuOpen)ControllerMenuStep(-1);else if(bSetupOpen)SetupLess();}
     void ControllerRight(){if(bControllerMenuOpen)ControllerMenuStep(1);else if(bSetupOpen)SetupMore();}
-    static constexpr int32 ControllerMenuCount=9;
+    static constexpr int32 ControllerMenuCount=10;
     bool bControllerMenuOpen=false,bControllerHandbrakeHeld=false;
     bool bWheelHandbrakeHeld=false;
     int32 ControllerMenuSelection=0;
@@ -373,6 +378,14 @@ public:
     int32 SetupRevision=0;
     float Throttle=0,Brake=0,Steering=0;
     FString TelemetryPath;
+    void MarkTelemetry();
+    void ReviewTelemetry();
+    void ShowTelemetryFolder();
+    bool bLogEveryFrame=false;
+    bool bLogWriteFailed=false;
+    FString LogMessage;
+    int32 LogMarker=0;
+    double LogMarkerTime=-10.;
 private:
     UPROPERTY(Transient) TObjectPtr<UInputComponent> TourInput;
     int32 BrakeLampSlot = INDEX_NONE;
@@ -448,6 +461,12 @@ private:
     bool bHistoryTransient=false,bHistoryPreferencesLoaded=false;
     FTransform StartTransform;
     double LogAccumulator=0;
+    bool bLogMarkPending=false,bLastLogLever=false;
+    double LogLastTime=-1.,LogDistanceM=0.;
+    FVector LogVelocity=FVector::ZeroVector,LogPosition=FVector::ZeroVector;
+    void StartTelemetry();
+    void AppendDrivingChannels();
+    const TCHAR* TelemetryVenue() const;
     FString Telemetry;
     void FlushTelemetry();
     void WriteSetupEvent();
@@ -510,6 +529,8 @@ private:
     void FinishAITest(ACarPawn* Car);
     void TickCircuitHandlingTest(ACarPawn* Car);
     void TickRallyTest(ACarPawn* Car,float Delta);
+    void TickRallyGroundTest(ACarPawn* Car);
+    UFUNCTION() void RecordRallyHit(AActor* Self,AActor* Other,FVector Impulse,const FHitResult& Hit);
     void TickRallyBrakeTest(ACarPawn* Car);
     void TickDirtPadTest(ACarPawn* Car);
     void TickSeasonTest(ACarPawn* Car);
@@ -531,6 +552,7 @@ private:
     bool PlanHillLine(const ACarHillCourse& Course, const FString& PlanPath);
     void TickHillCalibrationTest(ACarPawn* Car);
     void TickHillClimbTest(ACarPawn* Car);
+    void TickRallyStageTest(ACarPawn* Car);
     void TickHillHandlingTest(ACarPawn* Car);
     void TickHillCornerTest(ACarPawn* Car);
     void TickHillResponseTest(ACarPawn* Car);

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Venue Builder · Maine Racing</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header>
+  <svg width="44" height="34" viewBox="0 0 44 34" aria-hidden="true"><path d="M1 29 18 4l6 9 5-7 14 23H27l-3-5h10l-5-8-6 8-5-10-10 15Z" fill="#c5f968"/></svg>
+  <strong>Maine Racing</strong><span class="divider">/</span> Venue Builder
+  <div class="actions"><button id="undo" disabled>↶ Undo</button><button id="kitExport" hidden>↓ Export placements.json</button><button id="export" class="accent" disabled>↓ Export venues.json</button></div>
+</header>
+<main hidden>
+  <div class="toolbar"><label>Route<select id="route"></select></label><button id="new">+ Add hill</button>
+    <span id="meta"></span></div>
+  <div class="workspace">
+    <aside><h2>Shared assets <small id="available"></small></h2>
+      <div class="filters">
+        <input type="search" id="search" placeholder="Search assets" aria-label="Search assets">
+        <select id="collection" aria-label="Asset library" hidden><option value="">All libraries</option><option value="base">Simulator</option><option value="kit">RallyKit</option></select>
+        <select id="group" aria-label="Asset category"><option value="">All categories</option></select>
+      </div>
+      <div id="library"></div>
+      <p id="kitStatus" hidden></p>
+      <p id="empty" hidden>No assets match. Try a different category or name.</p>
+    </aside>
+    <section>
+      <div class="plot">
+        <div class="plot-head"><h2>Route strip</h2><span id="distance"></span>
+          <button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button></div>
+        <div id="strip" aria-label="Road schematic, click to set station and offset"></div>
+        <input id="pan" type="range" min="0" max="1000" value="0" aria-label="Scroll along route">
+        <p>Click to position an asset. Distance increases to the right.</p>
+      </div>
+      <article><h2>Placed objects <small id="count"></small></h2>
+        <div class="row headings"><span>Asset</span><span>Station</span><span>Offset</span></div>
+        <div id="list"></div>
+      </article>
+    </section>
+    <aside>
+      <form id="edit">
+        <h2 id="mode">New placement</h2>
+        <div id="active"></div>
+        <div id="details" hidden>
+          <img id="preview" alt="">
+          <strong id="behavior"></strong>
+          <p id="hint"></p>
+        </div>
+        <label>Station (m)<input id="station" type="number" step="any" required min="0"></label>
+        <label>Offset (m)<input id="offset" type="number" step="any" required min="-100" max="100"></label>
+        <p>Negative is left of the driver. Positive is right.</p>
+        <div class="pair">
+          <label>Height (m)<input id="height" type="number" step="any" min="-20" max="20" required></label>
+          <label>Yaw (°)<input id="yaw" type="number" step="any" min="-180" max="180" required></label>
+        </div>
+        <button class="primary" id="save">Add object</button>
+        <div class="pair" id="editing"><button type="button" id="cancel">Cancel</button><button type="button" id="remove">Remove</button></div>
+      </form>
+      <div class="note"><h3>Using your export</h3><p>Review the downloaded manifest, place it in <code>unreal/CarSim/Content/Data/</code> and restart the game. The builder keeps edits in this tab only.</p>
+        <p id="kitGuide" hidden>RallyKit objects use a separate <b>placements.json</b>. Put that export in <code>unreal/CarSim/Saved/RallyKit/</code> beside the imported catalog. Export both files if you also changed the base venue.</p></div>
+    </aside>
+  </div>
+</main>
+<div id="message" role="status">Loading venue data…</div>
+<dialog id="hill"><form id="hillForm">
+  <h2>Add a hill route</h2><p>Reference a built Unreal level with a hill course. Include the level in MapsToCook before packaging.</p>
+  <label>Venue ID<input name="id" required placeholder="club.pine-ridge" maxlength="64"></label>
+  <label>Venue name<input name="name" required placeholder="Pine Ridge" maxlength="28"></label>
+  <label>Map path<input name="map" required placeholder="/Game/PineRidge/Maps/Ascent"></label>
+  <label>Length (m)<input type="number" step="any" name="length" min="1" max="1000000" required></label>
+  <p role="alert" id="hillError"></p>
+  <div class="pair"><button id="close" type="button">Cancel</button><button class="primary">Add hill</button></div>
+</form></dialog>
+</body></html>
