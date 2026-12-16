@@ -1,5 +1,7 @@
 #include "CarLab.h"
+#include "SurfaceLab.h"
 #include "CarVenueTests.h"
+#include "CarHillFilm.h"
 #if PLATFORM_WINDOWS
 #include "Windows/WinWheel.h"
 #endif
@@ -11,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
+#include "UnrealClient.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "Dom/JsonObject.h"
@@ -35,6 +38,18 @@ void ACarLabGameMode::Tick(float D){
     auto* PC=GetWorld()->GetFirstPlayerController();auto* C=PC?Cast<ACarPawn>(PC->GetPawn()):nullptr;
     if(!C||C->Movement()->Wheels.Num()!=4)return;
     C->bTestMode=true;Elapsed+=D;
+    if(TestName==TEXT("surfaces") || TestName==TEXT("surfacepower") || TestName==TEXT("surfaceturn") || TestName==TEXT("surfacecross")){
+        #include "SurfaceTest.inl"
+        return;
+    }
+    if(TestName==TEXT("note_sweep")){
+        bWroteReport=true;
+        auto Report=MakeShared<FJsonObject>();
+        const FString Dir=FPaths::ProjectSavedDir()/TEXT("Tests");
+        const bool Rendered=FPaths::FileExists(Dir/TEXT("sound.bin")) && FCarHillFilm::Sound(Dir);
+        WriteLabTest(TestName,Report,Rendered);
+        return;
+    }
     if(TestName.StartsWith(TEXT("suite_"))){TickDrivingSuite(C,D);return;}
 #if PLATFORM_WINDOWS
     if (TestName==TEXT("wheel_input")) {

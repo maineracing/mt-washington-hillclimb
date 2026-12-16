@@ -1,5 +1,10 @@
 #include "CarRallyStage.h"
 #include "CarRoadSurface.h"
+#include "CornerRoad.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/SplineComponent.h"
 #include "CarHillClimb.h"
 #include "CarRallyKit.h"
 #include "CarRallyMesh.h"
@@ -274,6 +279,9 @@ static void Dress(ACarHillCourse& Course,const FPack& Pack)
     }
 }
 
+#include "Pond.inl"
+#include "LoopForest.inl"
+
 ACarHillCourse* Spawn(UWorld* World,const FCarRoute& Route)
 {
     FPack Pack;
@@ -297,16 +305,32 @@ ACarHillCourse* Spawn(UWorld* World,const FCarRoute& Route)
         Course->MinElevationCm=FMath::Min(Course->MinElevationCm,P.Z);
         Course->MaxElevationCm=FMath::Max(Course->MaxElevationCm,P.Z);
     }
+    CornerRoad::Site(false).Reset();
+    if(CornerRoad::Enabled() && CornerRoad::Known(Pack.Key)){
+        auto Map=MakeShared<CornerRoad::FMap,ESPMode::ThreadSafe>();
+        Map->Origin=Course->GetActorLocation();
+        for(int J=0;J<Course->Road.Num();++J)Map->Nodes.Add(CornerRoad::FNode{FVector2D(Course->Road[J])*.01,Course->StageHalfWidthCm[J]*.01,0.});
+        Map->Finish(Pack.Length,false,Pack.Length>3000.?2:1);
+        CornerRoad::Site(false)=Map;
+    }
+    Pond::FLook Look;
+    const bool Enhanced=Look.Init(Pack);
+    TArray<float> Margins;
+    if(Enhanced)Margins.Reserve(Pack.Terrain.Num());
     FRallyMesh Floor, Road;
     for (const auto& P : Pack.Terrain) {
         const float Weight=.5f+.28f*FMath::Sin(.39f*P.X+.13f*P.Y)+.2f*FMath::Sin(P.Y*.91f);
         const FLinearColor Turf=FMath::Lerp(FLinearColor(.19f,.16f,.14f),FLinearColor(.13f,.29f,.10f),Weight);
-        Floor.Vertex(FVector(P),Turf.ToFColor(false));
+        if(Enhanced){
+            const double D=Look.Margin(Pack,FVector(P));
+            Margins.Add(float(D));
+            Floor.Vertex(FVector(P),Pond::FLook::Soil(FVector(P),D));
+        } else Floor.Vertex(FVector(P),Turf.ToFColor(false));
     }
     // ENU winding already matches Unreal after the north-axis reflection.
     for (int32 I=0; I<Pack.Faces.Num(); I+=3)
         Floor.Triangle(Pack.Faces[I],Pack.Faces[I+1],Pack.Faces[I+2]);
-    Floor.Install(Course,Gravel,true,Soil);
+    Floor.Install(Course,Enhanced?Look.Bank:Gravel,true,Soil);
     // Darken the compacted wheel paths and shoulders without moving the collision surface.
     for (int32 I=0; I<Pack.Gravel.Num(); ++I) {
         const auto& P=Pack.Gravel[I];
@@ -316,15 +340,30 @@ ACarHillCourse* Spawn(UWorld* World,const FCarRoute& Route)
         const float Shoulder=FMath::SmoothStep(5.f,8.f,float(FMath::Abs(I%17-8)));
         const float Tone=1.f-.32f*Rut-.46f*Shoulder+.055f*FMath::Sin(P.X*1.6f+P.Y);
         Road.Vertex(FVector(P),(FLinearColor(.62f,.68f,.93f)*Tone).ToFColor(false));
+        if(Enhanced)Pond::FLook::Surfacing(Road,Pack,I);
+        const auto& Profile=CornerRoad::Site(false);
+        const int J=I/17-Pack.Start;
+        if(Profile && Profile->Nodes.IsValidIndex(J)){
+            const auto Axis=Profile->Nodes[FMath::Min(J+1,Profile->Nodes.Num()-1)].P-Profile->Nodes[FMath::Max(J-1,0)].P;
+            const FVector2D D(P.X-Center.X,P.Y-Center.Y);
+            const auto Mix=Profile->Row(J,(Axis.X*D.Y-Axis.Y*D.X)<0?-Lateral:Lateral);
+            auto& Color=Road.Colors.Last();
+            Color.R=uint8(Color.R*(1.f-.30f*Mix.Soil-.83f*Mix.Wet-.50f*Mix.Paved));
+            Color.G=uint8(Color.G*(1.f-.58f*Mix.Paved-.42f*Mix.Soil));
+            Color.B=FMath::Max(Color.B,uint8(232.f*Mix.Soil));
+        }
     }
     for (int32 I=0; I<Pack.Gravel.Num()-17; ++I) {
         if (I%17==16) continue;
         Road.Triangle(I,I+17,I+18);
         Road.Triangle(I,I+18,I+1);
     }
-    Road.Install(Course,Gravel,true,Loose);
+    Road.Install(Course,Enhanced?Look.Track:Gravel,true,Loose);
     PlantForest(*Course,Pack);
-    PlantVerge(*Course,Pack);
+    if(Enhanced){
+        Pond::Meadow(*Course,Pack,Look,Margins);
+        Pond::Atmosphere(*Course,Look);
+    } else PlantVerge(*Course,Pack);
     Dress(*Course,Pack);
     return Course;
 }

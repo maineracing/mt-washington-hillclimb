@@ -1,4 +1,6 @@
 #include "CarLab.h"
+#include "MortonRide.h"
+#include "MortonBalance.h"
 #include "CarCone.h"
 #if PLATFORM_WINDOWS
 #include "Windows/WinWheel.h"
@@ -372,6 +374,18 @@ void ACarPawn::ApplySetup(){
     F->SuspensionDampingRatio=FrontDampingRatio;R->SuspensionDampingRatio=RearDampingRatio;
     const bool Compliant=Race && Vehicle->Handling.Compliant;
     if (Compliant) R->SpringRate*=Vehicle->Handling.RearRateScale;
+    if(Compliant && MortonRide::Active(OnRally(),HillRouteKey,OnLooseCourse())){
+        const auto Spec=MortonRide::Read(bTestMode);
+        F->SpringRate*=Spec.Front;
+        R->SpringRate*=Spec.Rear;
+        F->SuspensionDampingRatio*=Spec.FD;
+        R->SuspensionDampingRatio*=Spec.RD;
+        Vehicle->Handling.BarRate*=Spec.Bar;
+        const auto Parts=MortonBalance::Settings();
+        // Optional fixed center differential. Preserve the selected mode in every other setup.
+        if(Parts.RearShare>0.f && DirtBalance==EDirtBalance::Loose)
+            M->DifferentialSetup.FrontRearSplit=Parts.RearShare;
+    }
     F->MaxBrakeTorque=FrontBrakeTorqueNm;
     R->MaxBrakeTorque=RearBrakeTorqueNm * (Road ? .80f : 1.f);
     if (FrontBiasPct>0) {
@@ -573,6 +587,9 @@ void ACarPawn::SetupPlayerInputComponent(UInputComponent* I){
     I->BindKey(EKeys::F5,IE_Pressed,this,&ACarPawn::DriveHillClimb);
     I->BindKey(EKeys::F1,IE_Pressed,this,&ACarPawn::DriveRally);
     I->BindKey(EKeys::Three,IE_Pressed,this,&ACarPawn::DriveDirtPad);
+    I->BindKey(EKeys::Six,IE_Pressed,this,&ACarPawn::NextSurface);
+    I->BindKey(EKeys::Seven,IE_Pressed,this,&ACarPawn::PreviousSurface);
+    I->BindKey(EKeys::Eight,IE_Pressed,this,&ACarPawn::CycleSurfaceTire);
     I->BindKey(EKeys::Four,IE_Pressed,this,&ACarPawn::DriveWinterPad);
     I->BindKey(EKeys::Five,IE_Pressed,this,&ACarPawn::JumpStart);
     I->BindKey(EKeys::Insert,IE_Pressed,this,&ACarPawn::OpenSetups);
@@ -867,6 +884,18 @@ void ACarPawn::WriteSetupEvent(){
             Event->SetNumberField(TEXT("bump_slope"),H.BumpSlope);
             Event->SetNumberField(TEXT("extension_slope"),H.ExtensionSlope);
             Event->SetNumberField(TEXT("rear_rate_scale"),H.RearRateScale);
+            if(MortonRide::Active(OnRally(),HillRouteKey,OnLooseCourse())){
+                auto Spec=MortonRide::Read(bTestMode);
+                const auto Parts=MortonBalance::Settings();
+                Event->SetNumberField(TEXT("compression_scale_front"),Parts.FrontBump);
+                Event->SetNumberField(TEXT("compression_scale_rear"),Parts.RearBump);
+                Event->SetNumberField(TEXT("extension_scale_front"),Parts.FrontRebound);
+                Event->SetNumberField(TEXT("extension_scale_rear"),Parts.RearRebound);
+                Event->SetNumberField(TEXT("wheel_rate_front_n_m"),FrontSpringRate*Spec.Front);
+                Event->SetNumberField(TEXT("wheel_rate_rear_n_m"),RearSpringRate*H.RearRateScale*Spec.Rear);
+                Event->SetNumberField(TEXT("damping_front_ratio"),FrontDampingRatio*Spec.FD);
+                Event->SetNumberField(TEXT("damping_rear_ratio"),RearDampingRatio*Spec.RD);
+            }
         }
         Event->SetNumberField(TEXT("grip_scale"),H.GripScale);
         Event->SetNumberField(TEXT("load_exponent"),H.LoadExponent);

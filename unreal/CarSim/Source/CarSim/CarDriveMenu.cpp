@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CornerRoad.h"
 #include "CarVenues.h"
 #include "CarPresets.h"
 #include "Components/InputComponent.h"
@@ -289,6 +290,24 @@ void ACarPawn::QuickAction(FName Action)
     }
     for(int32 I=0; I<Routes.Num(); ++I)
         if(Action==FName(*FString::Printf(TEXT("QuickVenue%d"),I))) { TrackChoice=I; return; }
+    if (Action==TEXT("QuickSurface")) {
+        CloseQuickMenu();
+        SurfaceLane=0;
+        StartDirtPad(false,true);
+        return;
+    }
+    if(Action==TEXT("QuickStable")){
+        const auto& Selected=Routes[TrackChoice];
+        if(Selected.Source!=ECarRouteSource::Rally && Selected.Source!=ECarRouteSource::RallyStage)return;
+        CloseQuickMenu();
+        TireType=ECarTire::Dirt;
+        DirtBalance=EDirtBalance::Stable;
+        DriverAids.Traction=ECarAssist::High;
+        DriverAids.ABS=ECarAssist::High;
+        if(Selected.Source==ECarRouteSource::Rally)StartCircuit(true);
+        else DriveHillRoute(Selected);
+        return;
+    }
     if (Action==TEXT("QuickDrive")) {
         CloseQuickMenu();
         const auto& Route=Routes[TrackChoice];
@@ -400,10 +419,18 @@ void ACarLabHUD::DrawQuickMenu(ACarPawn& Car)
             Text(TEXT("Tracks unavailable. Check Data/venues.json."),35,145,1.f,Gold);
         } else {
             const auto& SelectedRoute=Routes[Car.TrackChoice];
-            if(SelectedRoute.Source==ECarRouteSource::Rally){
-                Button(TEXT("QuickWear"),Car.bRoadWear ? TEXT("ROAD WEAR   ON    W / X") : TEXT("ROAD WEAR   OFF   W / X"),35,489,240,Car.bRoadWear);
-                Text(Car.bRoadWear ? TEXT("Ruts build each lap") : TEXT("Fixed surface"),287,490,.92f,Ink);
+            if(SelectedRoute.Source==ECarRouteSource::Summer){
+                Button(TEXT("QuickSurface"),TEXT("SURFACE LAB    6"),35,489,240,false);
+                Text(TEXT("13 test lanes"),287,490,.92f,Ink);
                 Text(FString::Printf(TEXT("Tires    %s"),CarTires::Name(Car.TireType)),287,516,.85f,Muted);
+            }else if(SelectedRoute.Source==ECarRouteSource::Rally){
+                Button(TEXT("QuickWear"),Car.bRoadWear ? TEXT("ROAD WEAR   ON    W / X") : TEXT("ROAD WEAR   OFF   W / X"),35,489,240,Car.bRoadWear);
+
+                Button(TEXT("QuickStable"),TEXT("DRIVE STABLE"),287,489,199,false);
+            }else if(SelectedRoute.Source==ECarRouteSource::RallyStage){
+                Text(TEXT("Dirt tires   /   High assists"),35,490,.81f,Mint);
+                Text(TEXT("Stable balance"),35,516,.81f,Muted);
+                Button(TEXT("QuickStable"),TEXT("DRIVE STABLE"),287,489,199,false);
             }else{
                 Text(FString::Printf(TEXT("Fitted tires    %s"),CarTires::Name(Car.TireType)),35,487,1.02f,Ink);
                 Text(SelectedRoute.Source==ECarRouteSource::Winter ? TEXT("Try the Snow & Ice preset. Press 5 on the pad for the jump.") :

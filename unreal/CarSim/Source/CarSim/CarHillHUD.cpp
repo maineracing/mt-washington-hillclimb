@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CornerRoad.h"
 #include "CarVenues.h"
 #include "CarMovement.h"
 #include "CanvasItem.h"
@@ -40,6 +41,11 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
         Item.SlateFontInfo=Font;
         Canvas->DrawItem(Item);
     };
+    if(Course.IsRallyStage() && CornerRoad::Site(false) && !Run.Finished){
+        Box(22,254,242,55,Panel);
+        Label(CornerRoad::Readout(false,Car.GetActorLocation()),35,261,11,Amber);
+        Label(FString::Printf(TEXT("%s  /  %s  /  TC %s  /  ABS %s"),CarTires::Name(Car.TireType),CarTires::BalanceName(Car.DirtBalance),FCarDriverAids::Label(Car.DriverAids.Traction),FCarDriverAids::Label(Car.DriverAids.ABS)),35,283,10,Muted);
+    }
     const double Station=Run.DistanceM;
     const FVector Here=Course.At(Station);
     const FVector Tangent=Course.At(Station+12.)-Course.At(Station-12.);

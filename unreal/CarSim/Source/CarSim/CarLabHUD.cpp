@@ -1,5 +1,7 @@
 #include "CarLab.h"
 #include "CarRoadSurface.h"
+#include "CornerRoad.h"
+#include "SurfaceLab.h"
 #include "CarVenues.h"
 #include "CarDirtGround.h"
 #include "ChaosVehicleWheel.h"
@@ -574,7 +576,9 @@ void ACarLabHUD::DrawHUD(){
         const float X=28,Top=Height-155,Dash=Width-284,Upper=ShowBar?18.f:18.f-MenuBarHeight;
         box(X,Top,274,128,Slate);
         box(X,Top,4,128,Fire);
-        if(C->bDirtPad) {
+        if(C->bDirtPad && C->bSurfaceSite) {
+            #include "SurfaceHUD.inl"
+        } else if(C->bDirtPad) {
             box(X,Upper,322,74,Slate);
             box(X,Upper,4,74,Fire);
             text(C->OnSnow()?TEXT("DIRT PAD / WINTER"):TEXT("DIRT PAD / SUMMER"),X+16,Upper+10,Ink,.96f);
@@ -679,6 +683,11 @@ void ACarLabHUD::DrawHUD(){
         text(TEXT("MINI RALLY"),X+17,Upper+10,Ink,1.13f);
         text(FString::Printf(TEXT("%s   /   LAP %02d"),C->IsAIDriving()?TEXT("AI"):CarTires::Name(C->TireType),C->CompletedLaps+1),X+18,Upper+38,Muted,.79f);
         text(FString::Printf(TEXT("%d:%05.2f"),int(C->CurrentLapTime)/60,FMath::Fmod(C->CurrentLapTime,60.f)),X+153,Upper+17,Ink,1.32f);
+        if(CornerRoad::Site(true) && !C->bWheelTelemetryOpen){
+            box(X,Upper+96,274,51,Slate);
+            text(CornerRoad::Readout(true,C->GetActorLocation()),X+14,Upper+102,Amber,.78f);
+            text(FString::Printf(TEXT("%s  /  TC %s  /  ABS %s"),CarTires::BalanceName(C->DirtBalance),FCarDriverAids::Label(C->DriverAids.Traction),FCarDriverAids::Label(C->DriverAids.ABS)),X+14,Upper+125,Muted,.72f);
+        }
         box(X,Upper+61,274*C->TrackProgress,3,Amber);
         if(C->CompletedLaps) {
             box(X,Upper+65,274,28,Slate);
@@ -733,7 +742,7 @@ void ACarLabHUD::DrawHUD(){
             box(Dash,Top-14,256,34,Slate);
             text(TEXT("SPACE  /  A     HANDBRAKE"),Dash+19,Top-6,Amber,.88f);
         }
-        if (C->bWheelTelemetryOpen) DrawWheelTelemetry(C,Scale,X,MenuBarHeight+Upper+100,388);
+        if (C->bWheelTelemetryOpen) DrawWheelTelemetry(C,Scale,X,MenuBarHeight+Upper+(C->bDirtPad && C->bSurfaceSite?132:100),388);
         return;
     }
     box(22,22,322,102,Panel);box(22,22,4,102,Mint);

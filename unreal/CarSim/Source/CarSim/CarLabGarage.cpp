@@ -630,7 +630,7 @@ void ACarPawn::MenuAction(FName Action){
     if(Action==TEXT("MenuTracks")){OpenTracks();return;}
     if(Action==TEXT("MenuDirt") || Action==TEXT("MenuWinter")){
         const bool Winter=Action==TEXT("MenuWinter");
-        if(!bDirtPad || bWinterPad!=Winter)StartDirtPad(Winter);
+        if(!bDirtPad || bSurfaceSite || bWinterPad!=Winter)StartDirtPad(Winter);
         return;
     }
     if(Action==TEXT("MenuJump")){JumpStart();return;}

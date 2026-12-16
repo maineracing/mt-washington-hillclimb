@@ -1,4 +1,6 @@
 #include "CarHillClimb.h"
+#include "CornerRoad.h"
+#include "Misc/CommandLine.h"
 #include "CarLab.h"
 #include "CarVenues.h"
 #include "CarRallyStage.h"
@@ -62,6 +64,8 @@ static bool ValidHillGeometry(const ACarHillCourse& Course)
 
 static FString HillRecordPath(bool Race, const FString& Key)
 {
+    if(CornerRoad::Known(Key) && CornerRoad::Enabled())
+        return FPaths::ProjectSavedDir()/TEXT("HillClimb")/Key/(FParse::Param(FCommandLine::Get(),TEXT("GravelRide"))?(FParse::Param(FCommandLine::Get(),TEXT("RallyBalance"))?TEXT("RallyBalance1"):TEXT("GravelRide1")):TEXT("CornerMix1"))/(Race?TEXT("Midnight2026.best"):TEXT("Lab.best"));
     if (Key!=FCarVenueRegistry::Get().Base(ECarRouteSource::Hill).Key)
         return FPaths::ProjectSavedDir()/TEXT("HillClimb")/Key/(Race ? TEXT("Midnight2026.best") : TEXT("Lab.best"));
     return FPaths::ProjectSavedDir()/(Race ? TEXT("HillClimb/Midnight2026.best") : TEXT("HillClimb/MountWashington.best"));

@@ -1,5 +1,15 @@
 #include "CarLab.h"
 #include "CarRoadSurface.h"
+#include "CornerRoad.h"
+#include "SurfaceLab.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/PlayerController.h"
+#include "UnrealClient.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
 #include "CarRallyMesh.h"
 #include "MiniRallyRoad.h"
 #include "CarVenues.h"
@@ -14,6 +24,8 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "ProceduralMeshComponent.h"
 #include "Dom/JsonObject.h"
+
+namespace CarRallyStage {bool FinishForest(AActor*,USplineComponent*,FRallyMesh&,UMaterialInterface*);}
 
 namespace
 {
@@ -139,6 +151,20 @@ void DressCourse(AActor* Owner,USplineComponent* Path)
         if(auto* Trees=Cast<UHierarchicalInstancedStaticMeshComponent>(Group))
             Trees->BuildTreeIfOutdated(false,false);
     }
+    if(FParse::Param(FCommandLine::Get(),TEXT("ForestSurvey"))){
+        FString Canopy;
+        for(auto* Group:{Fir,Spruce,Birch}){
+            if(!Group->GetStaticMesh()) continue;
+            for(int32 I=0;I<Group->GetInstanceCount();++I){
+                FTransform Pose;
+                if(!Group->GetInstanceTransform(I,Pose,false))continue;
+                const FVector P=Pose.GetLocation()*.01;
+                const double Height=Group->GetStaticMesh()->GetBoundingBox().GetSize().Z*Pose.GetScale3D().Z*.01;
+                Canopy+=FString::Printf(TEXT("%.3f,%.3f,%.3f,%.3f\n"),P.X,P.Y,P.Z,Height);
+            }
+        }
+        FFileHelper::SaveStringToFile(Canopy,*(FPaths::ProjectSavedDir()/TEXT("forest.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+    }
     // Checkered gantry marks the timing line from either direction.
     for(int Side:{-1,1}){
         Signs.Box(FVector(0,Side*7.65,2),FRotator::ZeroRotator,FVector(.25,.25,4.6),Black);
@@ -181,7 +207,7 @@ USplineComponent* ACarPawn::BuildRallyCourse()
             Floor.Vertex(FVector(X,Y,Terrain(X,Y)-.32),FColor::White);
         Floor.Connect(261);
     }
-    Floor.Install(Site,Earth);
+
 
     // Preserve the gravel grain on the darker soil but use its own contact
     // material. All wheel traces hit the same mesh the driver sees.
@@ -201,6 +227,13 @@ USplineComponent* ACarPawn::BuildRallyCourse()
     MiniRallyRoad=Road;
     MiniRallyRoad->SetWear(bRoadWear);
     DressCourse(Site,Path);
+    if(!CarRallyStage::FinishForest(Site,Path,Floor,Earth))Floor.Install(Site,Earth);
+    else {
+        TArray<UInstancedStaticMeshComponent*> Groups;
+        Site->GetComponents(Groups);
+        auto* Grass=CarSharedAssets::LoadMesh(TEXT("grass.woodland"));
+        for(auto* Group:Groups)if(Grass && Group->GetStaticMesh()==Grass)Group->SetVisibility(false);
+    }
     CarSharedAssets::Place(Site,Route.Objects,Length*.01,[&](double Station, double Offset) {
         const auto Local=ESplineCoordinateSpace::Local;
         const float D=float(Station*100.);
@@ -214,7 +247,7 @@ USplineComponent* ACarPawn::BuildRallyCourse()
 
 void ACarPawn::JumpStart()
 {
-    if(!bDirtPad || !DirtSite)return;
+    if(!bDirtPad || !DirtSite || bSurfaceSite)return;
     const FTransform Grid=StartTransform;
     StartTransform=FTransform(FRotator::ZeroRotator,DirtSite->GetActorLocation()+FVector(-6000,DirtGround::JumpY*100.,15));
     ResetCar();
@@ -222,10 +255,26 @@ void ACarPawn::JumpStart()
     Movement()->SetHandbrakeInput(false);
 }
 
-void ACarPawn::StartDirtPad(bool Winter)
+void ACarPawn::NextSurface()
+{
+    SurfaceLane=bDirtPad && bSurfaceSite?(SurfaceLane+1)%SurfaceLab::Count:0;
+    StartDirtPad(false,true);
+}
+void ACarPawn::PreviousSurface()
+{
+    SurfaceLane=bDirtPad && bSurfaceSite?(SurfaceLane+SurfaceLab::Count-1)%SurfaceLab::Count:SurfaceLab::Count-1;
+    StartDirtPad(false,true);
+}
+void ACarPawn::CycleSurfaceTire()
+{
+    if(!bDirtPad || !bSurfaceSite)return;
+    TireType=ECarTire((int(TireType)+1)%int(ECarTire::Count));
+    StartDirtPad(false,true);
+}
+void ACarPawn::StartDirtPad(bool Winter,bool Lab)
 {
     if (Tour.Active || Study.Active() || SpringComparison.Active) return;
-    if(!IsValid(DirtSite) || Winter!=bWinterPad) {
+    if(!IsValid(DirtSite) || Winter!=bWinterPad || Lab!=bSurfaceSite) {
         // Keep the current venue and season until its replacement is usable.
         if(!GetWorld()){GarageMessage=TEXT("Pad world unavailable.");return;}
         auto* Gravel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Gravel.M_Gravel"));
@@ -237,7 +286,7 @@ void ACarPawn::StartDirtPad(bool Winter)
         auto* Root=NewObject<USceneComponent>(Candidate);
         Candidate->SetRootComponent(Root);
         Root->SetMobility(EComponentMobility::Static);
-        Root->SetWorldLocation(DirtGround::Origin+FVector(0,0,Winter?DirtGround::SnowCm:0.));
+        Root->SetWorldLocation((Lab?SurfaceLab::Origin:DirtGround::Origin)+FVector(0,0,Winter?DirtGround::SnowCm:0.));
         Root->RegisterComponent();
         auto* Clay=UMaterialInstanceDynamic::Create(Gravel,Candidate);
         if (!Clay || !Root->IsRegistered()) {
@@ -255,6 +304,9 @@ void ACarPawn::StartDirtPad(bool Winter)
         auto Cone=[&](FVector P,FColor Color) {
             UCarCone::Place(Candidate,Root->GetComponentLocation()+P*100.,Color);
         };
+        if(Lab){
+            #include "SurfaceLanes.inl"
+        }else{
         // Keep the mirrored flat tests, with a separate bank at the far end.
         for(int Side:{-1,1}) {
             FRallyMesh Ground;
@@ -392,6 +444,7 @@ void ACarPawn::StartDirtPad(bool Winter)
             }
         }
         Water.Install(Candidate,Paint,false);
+        }
         auto* Fir=Instances(Candidate,TEXT("tree.fir"),true);
         auto* Spruce=Instances(Candidate,TEXT("tree.spruce"),true);
         for(int Side:{-1,1}) for(int Axis=0;Axis<2;++Axis) {
@@ -416,13 +469,14 @@ void ACarPawn::StartDirtPad(bool Winter)
         Marks.Install(Candidate,Paint,false);
         auto* Previous=DirtSite.Get();
         DirtSite=Candidate;
+        bSurfaceSite=Lab;
         bWinterPad=Winter;
         if(IsValid(Previous))Previous->Destroy();
     }
     CancelBench();
     bControllerMenuOpen=bHistoryOpen=bTraceOpen=bSetupOpen=bOnCircuit=bReverse=false;
     CircuitDriver=ECarCircuitDriver::Human;
-    ResetToTransform(FTransform(FRotator::ZeroRotator,DirtSite->GetActorLocation()+FVector(-16000,9500,15)),true);
+    ResetToTransform(FTransform(FRotator::ZeroRotator,DirtSite->GetActorLocation()+(Lab?FVector(-20000,SurfaceLab::Center(SurfaceLane)*100.,15):FVector(-16000,9500,15))),true);
     Movement()->SetHandbrakeInput(false);
     ApplyCameraView();
     EnableMenuInput();
@@ -450,6 +504,15 @@ void ACarLabGameMode::TickRallyTest(ACarPawn* C,float Delta)
 {
     if(!WorkflowReference){
         WorkflowReference=MakeShared<FJsonObject>();
+        if(FParse::Param(FCommandLine::Get(),TEXT("CornerTrace"))){
+            C->bRaceHill=true;
+            C->TireType=ECarTire::Dirt;
+            C->DirtBalance=EDirtBalance::Sport;
+            if(FParse::Param(FCommandLine::Get(),TEXT("StableTest"))){
+                C->DirtBalance=EDirtBalance::Stable;
+                C->DriverAids={ECarAssist::High,ECarAssist::High};
+            }
+        }
         C->MenuAction(TEXT("MenuRally"));
         if(!C->OnRally()){
             bWroteReport=true;WriteLabTest(TestName,WorkflowReference.ToSharedRef(),false);return;
@@ -459,6 +522,8 @@ void ACarLabGameMode::TickRallyTest(ACarPawn* C,float Delta)
         Elapsed=0;
         return;
     }
+    #include "MiniSurvey.inl"
+    #include "CornerTrace.inl"
     AITestMaxError=FMath::Max(AITestMaxError,C->CrossTrackErrorM);
     int32 Gravel=0,Dirt=0;
     for(int32 I=0;I<4;++I){

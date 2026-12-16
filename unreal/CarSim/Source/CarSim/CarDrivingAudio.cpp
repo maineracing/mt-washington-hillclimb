@@ -17,6 +17,7 @@
 // The game thread publishes targets. Only the mixer owns oscillators and filters.
 struct FCarAudioControls
 {
+    std::atomic<float> Shift{8050}, MaxRev{9500}, Demand{0};
     std::atomic<float> Rpm{900}, Load{0}, EngineGain{0}, Impact{0};
 };
 
@@ -83,6 +84,11 @@ public:
         const float TargetRpm = Controls->Rpm.load(std::memory_order_relaxed);
         const float TargetLoad = Controls->Load.load(std::memory_order_relaxed);
         const float TargetGain = Controls->EngineGain.load(std::memory_order_relaxed);
+        const float Shift=FMath::Max(1000.f,Controls->Shift.load(std::memory_order_relaxed));
+        const float Ceiling=FMath::Max(Shift,Controls->MaxRev.load(std::memory_order_relaxed));
+        const float Pedal=Controls->Demand.load(std::memory_order_relaxed);
+        // Audio only. Hysteresis rides through solver jitter, never through a lift.
+        Cutting=Pedal>.55f && TargetRpm>=Ceiling*(Cutting?.966f:.989f);
         const float Impact = Controls->Impact.exchange(0.f, std::memory_order_relaxed);
         if (Impact > 0)
         {
@@ -101,7 +107,11 @@ public:
             TreadNoise += TreadFilter * (Noise - TreadNoise);
             const float BandNoise = TreadNoise - LowNoise;
 
-            EnginePhase = FMath::Frac(EnginePhase + Dt * Rpm / 120.f * (1.f + .018f * LowNoise));
+            Demand+=Response*(Pedal-Demand);
+            if(Cutting) CutPhase=FMath::Frac(CutPhase+Dt*11.3f);
+            else CutPhase=0;
+            Cut+=FMath::Min(1.f,Dt*340.f)*((Cutting && CutPhase<.47f?1.f:0.f)-Cut);
+            EnginePhase = FMath::Frac(EnginePhase + Dt * Rpm * (1.f-.023f*Cut) / 120.f * (1.f + .018f * LowNoise));
             const float Pulse = CarSound::Lookup(Exhaust, EnginePhase);
             const float Revs = FMath::Clamp((Rpm - 1550.f) / 3600.f, 0.f, 1.f);
             // Pipe resonances stay at the same frequencies as the firing pulses
@@ -115,15 +125,29 @@ public:
             const float LiftAir = FMath::Max(0.f, Spool - BoostTarget);
             TurboPhase = FMath::Frac(TurboPhase + Dt*(820.f + 1430.f*Spool));
             const float Air = .018f*Spool*Spool*CarSound::Lookup(Sine, TurboPhase) + .36f*LiftAir*BandNoise;
-            const float Engine = Gain * ((.26f+.38f*Load)*Pulse + (.24f+.64f*Load)*ExhaustNote
+            const float Stock =  ((.26f+.38f*Load)*Pulse + (.24f+.64f*Load)*ExhaustNote
                 + (.04f+.92f*Load)*IntakeNote + Air);
 
+            // Add combustion orders, phase-locked to the existing four-stroke cycle.
+            const float Rise=FMath::SmoothStep(.70f*Shift,Shift,Rpm);
+            const float Pull=FMath::SmoothStep(.22f,.80f,Demand);
+            const float Fire=EnginePhase*4.f;
+            const float Body=CarSound::Lookup(Sine,FMath::Frac(Fire+.08f));
+            const float Edge=CarSound::Lookup(Sine,FMath::Frac(2.f*Fire+.15f))
+                           +.48f*CarSound::Lookup(Sine,FMath::Frac(3.f*Fire+.22f))
+                           +.23f*CarSound::Lookup(Sine,FMath::Frac(5.f*Fire+.25f));
+            const float Note=Stock*(1.f+.19f*Pull+.17f*Pull*Rise)
+                            +Pull*((.038f+.065f*Rise)*Body+Rise*.084f*Edge);
+            const float Engine=Gain*(Note*(1.f-.86f*Cut)+Cut*.018f*BandNoise);
             Thump *= ThumpDecay;
             Attack *= AttackDecay;
             ThumpPhase = FMath::Frac(ThumpPhase + Dt * (52.f + 38.f * Thump));
             const float Knock = (Thump - Attack) * (.31f * CarSound::Lookup(Sine, ThumpPhase) + .42f * TreadNoise);
             const float Mix = Engine + Knock;
-            Out[I] = FMath::Clamp(1.8f * Mix, -.98f, .98f);
+            const float Sample=1.8f*Mix;
+            const float Hot=FMath::Max(0.f,FMath::Abs(Sample)-.68f);
+            Out[I]=Hot>0.f && Pull>0.f ? FMath::Sign(Sample)*(.68f+.29f*Hot/(.29f+Hot))
+                                       : FMath::Clamp(Sample,-.98f,.98f);
         }
         return Count;
     }
@@ -134,6 +158,8 @@ private:
     float Exhaust[TableSize + 1], Sine[TableSize + 1];
     Audio::FBiquadFilter ExhaustBody, IntakeBody;
     float Response, SpoolResponse, RoadFilter, TreadFilter, ThumpDecay, AttackDecay;
+    bool Cutting=false;
+    float Demand=0.f,CutPhase=0.f,Cut=0.f;
     float EnginePhase = 0, ThumpPhase = 0;
     float Rpm = 900, Load = 0, Gain = 0;
     float Spool = 0, TurboPhase = 0;
@@ -301,6 +327,10 @@ void UCarDrivingAudio::UpdateVehicle(UChaosWheeledVehicleMovementComponent& Move
         Axles[Axle]->SetInputs(Levels[Axle], TireGain,
             ListenerPosition, ListenerFront, ListenerRight);
     }
+    Controls->Shift.store(float(Movement.TransmissionSetup.ChangeUpRPM),std::memory_order_relaxed);
+    Controls->MaxRev.store(float(Movement.EngineSetup.MaxRPM),std::memory_order_relaxed);
+    Controls->Demand.store(!bGarage && Output && Output->CurrentGear!=0 ?
+        FMath::Clamp(Movement.GetThrottleInput(),0.f,1.f):0.f,std::memory_order_relaxed);
     Controls->Rpm.store(FMath::Clamp(Movement.GetEngineRotationSpeed(), float(Movement.EngineSetup.EngineIdleRPM),
         float(Movement.EngineSetup.MaxRPM)), std::memory_order_relaxed);
     Controls->EngineGain.store(EngineGain * (bGarage ? .6f : 1.f), std::memory_order_relaxed);
@@ -333,12 +363,20 @@ bool FCarHillFilm::Sound(const FString& Directory)
     for (int32 N=0; N<FrameCount; ++N) {
         FMemory::Memcpy(Row,Input.GetData()+N*sizeof(Row),sizeof(Row));
         Engine->Rpm=Row[0]; Engine->Load=Row[1]; Engine->EngineGain=.58f;
+        // Private, reproducible listening fixture. Normal film playback stays unchanged.
+        if(FParse::Param(FCommandLine::Get(),TEXT("NoteSweep"))) {
+            Engine->Demand=Row[2];
+            Engine->Shift=Row[3];
+            Engine->MaxRev=Row[4];
+        }
         // Legacy film tracks contain only one undirected slip value per axle.
         TireAudio::FLevels Levels;
-        Levels.Pavement=Row[2];
-        Levels.Corner=Row[3];
+        const bool Fixture=FParse::Param(FCommandLine::Get(),TEXT("NoteSweep")) ||
+            FParse::Param(FCommandLine::Get(),TEXT("StockSweep"));
+        Levels.Pavement=Fixture?0.f:Row[2];
+        Levels.Corner=Fixture?0.f:Row[3];
         Front->Frames.WriteAndSwap({Levels,.48f,.34f});
-        Levels.Corner=Row[4];
+        Levels.Corner=Fixture?0.f:Row[4];
         Rear->Frames.WriteAndSwap({Levels,.34f,.48f});
         float E[400],F[800],R[800],Mix[1200];
         Motor.OnGenerateAudio(E,400); A.OnGenerateAudio(F,800); B.OnGenerateAudio(R,800);

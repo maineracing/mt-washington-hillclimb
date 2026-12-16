@@ -208,7 +208,12 @@ public:
     bool OnSnow() const { return bDirtPad && bWinterPad; }
     void DriveDirtPad(){StartDirtPad(false);}
     void DriveWinterPad(){StartDirtPad(true);}
-    void StartDirtPad(bool Winter);
+    bool bSurfaceSite=false;
+    int SurfaceLane=0;
+    void StartDirtPad(bool Winter,bool Lab=false);
+    void NextSurface();
+    void PreviousSurface();
+    void CycleSurfaceTire();
     void JumpStart();
     float FlightTime=0,LastFlight=0;
     bool bWasGrounded=false;

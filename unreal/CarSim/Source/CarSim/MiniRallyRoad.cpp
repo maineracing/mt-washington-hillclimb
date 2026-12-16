@@ -1,8 +1,10 @@
 #include "MiniRallyRoad.h"
 #include "MiniRallyGrid.h"
+#include "CornerRoad.h"
 #include "CarLab.h"
 #include "CarTireEffects.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CommandLine.h"
 #include "CarRallyMesh.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SplineComponent.h"
@@ -33,6 +35,11 @@ bool FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
         SoilStartPct<=0 || SoilStartPct>=SoilEndPct || SoilEndPct>=100 || !Rows.IsEmpty()) return false;
     Origin=Path.GetComponentLocation();
     GroundMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/MiniRally/M_RallyRoad.M_RallyRoad"),nullptr,LOAD_NoWarn);
+    if(!FParse::Param(FCommandLine::Get(),TEXT("OriginalForest"))){
+        if(auto* Surface=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Pond/M_LoopTrack.M_LoopTrack"))) GroundMaterial=Surface;
+    }
+    const double Length=Path.GetSplineLength()*.01;
+    const int Steps=FMath::CeilToInt(Length/.32);
     const int Ends[]={0,Steps*SoilStartPct/100,Steps*SoilEndPct/100,Steps};
     Rows.SetNum(Steps+1);
     Prints.SetNum(Steps+1);
@@ -82,6 +89,14 @@ bool FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
         }
     }
     Rows[Steps]=Rows[0];
+    CornerRoad::Site(true).Reset();
+    if(CornerRoad::Enabled()){
+        auto Map=MakeShared<CornerRoad::FMap,ESPMode::ThreadSafe>();
+        Map->Origin=Origin;
+        for(const auto& Row:Rows)Map->Nodes.Add(CornerRoad::FNode{Row.Center,5.6,Row.Soft});
+        Map->Finish(Length,true,0);
+        CornerRoad::Site(true)=Map;
+    }
     // Split exactly at the changes of physical material. Each pair of
     // neighbours uses the same boundary row, including at the timing line.
     for(int K=0;K<3;++K){
@@ -110,8 +125,15 @@ void FMiniRallyRoad::Publish(FPiece& Piece,USplineComponent* Path,UMaterialInter
             const float Cut=WearEnabled ? C.Cut : 0.f;
             const float Heap=WearEnabled ? C.Heap : 0.f;
             const float Shade=FMath::Clamp(C.Shade-10.f*Cut+8.f*Heap,.24f,1.14f);
+            float SoilFraction=R.Soft,SurfaceShade=Shade,StonesOnLine=1.f;
+            if(const auto& Profile=CornerRoad::Site(true)){
+                const auto Mix=Profile->Row(I,Across(J));
+                SoilFraction=Mix.Soil;
+                SurfaceShade*=1.f-.83f*Mix.Wet-.65f*Mix.Paved;
+                StonesOnLine=1.f-Mix.Paved;
+            }
             Mesh.Vertex(FVector(P,C.Z-Cut+Heap),GroundMaterial.IsValid() ?
-                RoadFields(0.f,1.f,R.Soft,Shade) : (Tint*Shade).ToFColor(false));
+                RoadFields(0.f,StonesOnLine,SoilFraction,SurfaceShade) : (Tint*Shade).ToFColor(false));
             // Compaction clears gravel. Looser displaced ridges give less bite.
             Samples.Add(FContact{FMath::Clamp(C.Grip+(R.Soft>.5f ? .9f : 2.8f)*Cut-6.f*Heap,.63f,1.10f),
                 1000.f*(Cut-Heap),C.RutMm});

@@ -1,5 +1,7 @@
 #include "CarLab.h"
 #include "CarRoadSurface.h"
+#include "CornerRoad.h"
+#include "SurfaceLab.h"
 #include "CarDirtGround.h"
 #include "CarMovement.h"
 #include "CarPhysicsLog.h"
@@ -174,6 +176,14 @@ static const TCHAR* LogSurface(const ACarPawn& Car,const FWheelStatus& W)
 {
     if(!W.bIsValid)return TEXT("unknown");
     if(!W.bInContact)return TEXT("air");
+    if(Car.OnRally() || (Car.HillCourse && Car.HillCourse->IsRallyStage())){
+        const auto& Active=CornerRoad::Site(Car.OnRally());
+        if(Active){
+            const auto Sample=Active->Find(W.ContactPoint);
+            if(Sample.Valid)return CornerRoad::Tag(Sample.Mix);
+        }
+    }
+    if(Car.bDirtPad && Car.bSurfaceSite)return SurfaceLab::FromWorld(W.ContactPoint).Label();
     const FName Material=W.PhysMaterial.IsValid()?W.PhysMaterial->GetFName():NAME_None;
     const TCHAR* Dry=CarRoadSurface::Label(Material);
     return Car.bDirtPad?CarRoadSurface::PadLabel(DirtGround::Wetness(W.ContactPoint),Car.OnSnow(),Dry):Dry;

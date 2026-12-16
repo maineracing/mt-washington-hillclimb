@@ -1,5 +1,8 @@
 #include "CarMovement.h"
 #include "CarRoadSurface.h"
+#include "CornerRoad.h"
+#include "MortonBalance.h"
+#include "SurfaceLab.h"
 #include "CarPhysicsLog.h"
 #include "MiniRallyRoad.h"
 #include "CarDirtGround.h"
@@ -145,7 +148,7 @@ class FCarWheelSimulation final : public UChaosWheeledVehicleSimulation
 public:
     FCarWheelSimulation(bool Race, bool Rally, bool Winter, EDirtBalance Balance, const Midnight2026::FHandling& Setup, FCarDriverAids Aids, ECarTire Tires,
         const TSharedPtr<FCarPowerReading,ESPMode::ThreadSafe>& Reading)
-        : bRace(Race), bRally(Rally), bWinter(Winter), DirtBalance(Balance), Handling(Setup), TractionCut(Aids.TorqueCut(Race)), ABS(Aids.ABS), TireType(Tires), PowerReading(Reading) {}
+        : bRace(Race), bRally(Rally), bWinter(Winter), DirtBalance(Balance), Handling(Setup), TractionCut(Aids.TorqueCut(Race)), ABS(Aids.ABS), TireType(Tires), PowerReading(Reading), BendMap(Rally && !Winter?CornerRoad::Site(Reading->MiniRallyRoad.IsValid()):CornerRoad::FPtr{}) {}
 
 private:
     using EContactModel = UCarMovement::EContactModel;
@@ -172,6 +175,8 @@ private:
     bool Handbrake=false;
     const TSharedPtr<FCarPowerReading,ESPMode::ThreadSafe> PowerReading;
     WheelDrive::FTurbo Turbo;
+    const CornerRoad::FPtr BendMap;
+    const MortonBalance::FSetup Valve = BendMap && bRace ? MortonBalance::Settings() : MortonBalance::FSetup{};
     float Pedal = 0.f;
     float Coupling = 0.f;
     float CouplingAlpha = 0.f;
@@ -268,10 +273,23 @@ private:
             for (int32 I=0; I<4; ++I) {
                 const auto& Ground=WheelState.TraceResult[I];
                 if (Ground.bBlockingHit) {
+                    #include "CornerSample.inl"
                     if(PowerReading->MiniRallyRoad){
                         ForestContact[I]=PowerReading->MiniRallyRoad->Contact(Ground.ImpactPoint);
                         SurfaceScale[I]*=ForestContact[I].Grip;
                         TireResponse[I]*=FMath::Sqrt(ForestContact[I].Grip);
+                    }
+                    if(SurfaceLab::Inside(Ground.ImpactPoint) && !bWinter && !PowerReading->MiniRallyRoad){
+                        const auto& Tire=Wheels[I];
+                        const FVector Strip=VehicleState.VehicleWorldTransform.TransformVectorNoScale(
+                            FRotator(0,Tire.SteeringAngle,0).RotateVector(FVector(0,Tire.Setup().WheelWidth/3.f,0)));
+                        const auto Effective=SurfaceLab::Tread(Ground.ImpactPoint,Strip,TireType,float(VehicleState.ForwardSpeed));
+                        const float Ref=Ground.PhysMaterial.IsValid()?Ground.PhysMaterial->Friction:0.f;
+                        if(Ref>0.f){
+                            SurfaceScale[I]=Effective.Grip/Ref;
+                            TireResponse[I]=Effective.Response;
+                            SurfaceName[I]=SurfaceLab::FromWorld(Ground.ImpactPoint).Label();
+                        }
                     }
                     const float Wet=DirtGround::Wetness(Ground.ImpactPoint);
                     SurfaceName[I]=CarRoadSurface::PadLabel(Wet,bWinter,SurfaceName[I]);
@@ -336,6 +354,9 @@ private:
                 float Effective=V-(1.f-Slope)*FMath::Sign(V)*FMath::Max(0.f,FMath::Abs(V)-Knee);
                 // A softer initial spring rate gives extra droop. Above the knee
                 // subtract the entire extra travel, preserving loaded ride height.
+                // The wheel damper dissipates energy on either stroke. Scale only
+                // the main damper, before the tender spring, unilateral clamp and stops.
+                Effective*=Valve.Scale(I<2,V>=0.f);
                 const float Extra=Handling.TenderCm;
                 const float Fraction=FMath::Clamp(X/(Extra+Handling.TransitionCm),0.f,1.f);
                 const float D=Config.CompressionDamping; // both directions equal in this setup

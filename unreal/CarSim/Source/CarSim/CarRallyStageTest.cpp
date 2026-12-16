@@ -1,4 +1,10 @@
 #include "CarLab.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "CornerRoad.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/PlayerController.h"
 #include "CarVenues.h"
 #include "UnrealClient.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -27,11 +33,15 @@ void ACarLabGameMode::TickRallyStageTest(ACarPawn* C)
         C->bRaceHill=!FParse::Param(FCommandLine::Get(),TEXT("StageLab"));
         Report.SetBoolField(TEXT("race_car"),C->bRaceHill);
         C->TireType=ECarTire::Dirt;
+        if(FParse::Param(FCommandLine::Get(),TEXT("LooseTest"))){
+            C->DirtBalance=EDirtBalance::Loose;
+            C->DriverAids={ECarAssist::Low,ECarAssist::Low};
+        }
         C->OpenTracks();
         if (Index==6) C->QuickAction(TEXT("QuickNext"));
         else C->QuickAction(FName(*FString::Printf(TEXT("QuickVenue%d"),Index)));
         if (C->TrackChoice!=Index) { Finish(false); return; }
-        C->QuickAction(TEXT("QuickDrive"));
+        C->QuickAction(FParse::Param(FCommandLine::Get(),TEXT("StableTest"))?TEXT("QuickStable"):TEXT("QuickDrive"));
         if (!C->HillCourse || !C->OnLooseCourse() || !C->HillCourse->IsRallyStage()) { Finish(false); return; }
         Report.SetStringField(TEXT("key"),C->HillRouteKey);
         Report.SetNumberField(TEXT("length_m"),C->HillCourse->DistanceM);
@@ -47,12 +57,23 @@ void ACarLabGameMode::TickRallyStageTest(ACarPawn* C)
         for (auto* Mesh : Meshes)
             if (Mesh->ComponentTags.Num() && Mesh->ComponentTags[0].ToString().StartsWith(TEXT("rallykit."))) ++Props;
         Report.SetNumberField(TEXT("rallykit_models"),Props);
+        if(FParse::Param(FCommandLine::Get(),TEXT("MortonRun"))){
+            if(!C->HillRouteKey.Contains(TEXT("morton-cutoff"))){Finish(false);return;}
+            C->Hill.Started=true;
+            double LaunchM=1016.;
+            FParse::Value(FCommandLine::Get(),TEXT("LaunchM="),LaunchM);
+            C->Hill.RejoinM=FMath::Clamp(LaunchM,900.,1150.);
+            C->RecoverHillClimb();
+        }
         WorkflowStage=1;
         Elapsed=0;
         return;
     }
     if (!C->HillCourse) { Finish(false); return; }
     const auto& Course=*C->HillCourse;
+    #include "PondSurvey.inl"
+    #include "ForestSurvey.inl"
+    #include "CornerTrace.inl"
     const auto& Run=C->Hill;
     const double Station=Run.DistanceM;
     const auto Local=Course.GetActorTransform().InverseTransformPosition(C->GetActorLocation());
@@ -64,6 +85,7 @@ void ACarLabGameMode::TickRallyStageTest(ACarPawn* C)
             Wheel.PhysMaterial->GetFName()==TEXT("PM_LooseGravel")) ++Contacts;
     }
     if (Contacts==4) GravelTime+=GetWorld()->GetDeltaSeconds();
+    #include "MortonRun.inl"
     if (Run.Finished || Elapsed>Course.DistanceM/4.+10 || AITestMaxError>6 || (Elapsed>12 && !Run.Started)) {
         Report.SetNumberField(TEXT("distance_m"),Station);
         Report.SetNumberField(TEXT("time_s"),Run.Time);
@@ -92,6 +114,9 @@ void ACarLabGameMode::TickRallyStageTest(ACarPawn* C)
         if (Elapsed<2.) return;
     }
     if (Elapsed<1.f) return;
+    double Pulse=-1000.;
+    FParse::Value(FCommandLine::Get(),TEXT("BendPulse="),Pulse);
+    if(Pulse>0. && Station>Pulse+52.){Finish(true);return;}
     const double Look=Station+8.;
     FVector Target=Course.At(Look);
     if (Look>Course.DistanceM) Target+=(Look-Course.DistanceM)*100.*(Course.Road.Last()-Course.Road.Last(1)).GetSafeNormal();
@@ -100,6 +125,10 @@ void ACarLabGameMode::TickRallyStageTest(ACarPawn* C)
     const float Scale=C->Movement()->SteeringSetup.SteeringCurve.GetRichCurveConst()->Eval(Speed*2.23694f);
     const float Angle=FMath::RadiansToDegrees(FMath::Atan2(5.35*Aim.Y,FMath::Max(1.,Aim.SizeSquared2D())));
     const float Input=FMath::Clamp(Angle/FMath::Max(1.f,C->MaxSteeringDeg*Scale),-1.f,1.f);
+    if(Pulse>0. && Station>=Pulse && Station<Pulse+4.){
+        C->SetControls(.78f,0.f,.48f);
+        return;
+    }
     C->SetControls(FMath::Clamp((10.f-Speed)*.3f,0.f,.65f),FMath::Clamp((Speed-10.3f)*.4f,0.f,.6f),
         FMath::Sign(Input)*FMath::Sqrt(FMath::Abs(Input)));
 }
