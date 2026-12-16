@@ -46,6 +46,14 @@ class SweepTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             unboosted_grip(data)
 
+    def test_current_movement_source(self):
+        from prepare import PUBLIC
+        movement = (PUBLIC / 'unreal/CarSim/Source/CarSim/CarMovement.cpp').read_text(encoding='utf8')
+        for late in (True, False):
+            result = overlay(movement, late)
+            self.assertIn('Effective*=ReboundFactor', result)
+            self.assertEqual('bAtReversal && bOmitRallyGrip' in result, late)
+
     def test_overlay_fails_closed(self):
         with self.assertRaises(ValueError):
             overlay('new source',late=True)

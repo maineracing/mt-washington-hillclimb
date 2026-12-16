@@ -28,6 +28,17 @@ class SourceTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             check_public.contains_marker(io.BytesIO(b"x"), 2)
 
+    def test_personal_outputs_and_templates(self):
+        for path in ("pairing.json", "Notebook/notes.sqlite3", "vehicle-lab/replay.mp4",
+                     "experiments/session.csv", "experiments/report.html", "experiments/frame.png"):
+            self.assertTrue(check_public.restricted(path), path)
+        self.assertFalse(check_public.restricted("experiments/slide/lab.html"))
+        viewer = "vehicle-lab/web/telemetry.html"
+        self.assertTrue(check_public.contains_marker(io.BytesIO(b"embedded recording"), name=viewer))
+        raw = (check_public.ROOT / viewer).read_bytes()
+        self.assertFalse(check_public.contains_marker(io.BytesIO(raw), name=viewer))
+        self.assertTrue(check_public.contains_marker(io.BytesIO(raw.replace(b"__CAR_CSV__", b"blob")), name=viewer))
+
     def test_content_hashes(self):
         dest = self.root / "Maps"
         dest.mkdir()

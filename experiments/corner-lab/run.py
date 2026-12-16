@@ -14,7 +14,8 @@ for name in names:
     library=out/'stages'
     library.mkdir()
     if stage:
-        shutil.copytree(root/'RallyKit',out/'Saved/RallyKit',ignore=shutil.ignore_patterns('*.png','placements.json'))
+        if (root/'RallyKit').is_dir():
+            shutil.copytree(root/'RallyKit',out/'Saved/RallyKit',ignore=shutil.ignore_patterns('*.png','placements.json'))
         if route=='shag':shutil.copy2(Path.home()/'MaineRacing/Stages/nefr-2021-shag-pond.mrstage',library)
         else:shutil.copy2(Path.home()/'MaineRacing/Stages/nefr-2021-morton-cutoff.mrstage',library)
     report=out/'report.json'

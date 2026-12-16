@@ -23,8 +23,23 @@ SOURCES = {"vehicle-lab/web/telemetry.html", "vehicle-lab/scripts/notebook.py",
            "vehicle-lab/scripts/test_notebook.py", "vehicle-lab/scripts/test_telemetry.mjs"}
 
 
+EXPERIMENT_INPUTS = {
+    "experiments/morton-balance/cases.json",
+    "experiments/morton-balance/compare.html",
+    "experiments/morton-ride/review.html",
+    "experiments/surface-lab/comparison.html",
+    "experiments/corner-lab/review.html",
+    "experiments/slide/lab.html",
+    "experiments/slide/load.html",
+}
+
+
 def restricted(name):
-    return PRIVATE.search(name) or (name.startswith("vehicle-lab/") and name not in SOURCES
+    if name.casefold().startswith("experiments/") and name not in EXPERIMENT_INPUTS:
+        if Path(name).suffix.lower() in {".json", ".jsonl", ".csv", ".html", ".mov", ".mp4",
+                                        ".webm", ".png", ".log", ".zip", ".mrstage", ".rkm"}:
+            return True
+    return PRIVATE.search(name) or (name.casefold().startswith("vehicle-lab/") and name not in SOURCES
         and Path(name).suffix.lower() in {".html", ".csv", ".json", ".jsonl", ".log", ".mov", ".mp4", ".webm"})
 
 

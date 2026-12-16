@@ -25,7 +25,7 @@ report, pass its absolute HTML path to node experiments/surface-lab/test_report.
 
 Morton Cutoff and Shag Pond use separately installed stage packs. Place the
 corresponding .mrstage files under MaineRacing/Stages in your home directory.
-For scripted stage comparisons place the local RallyKit library under
+For scripted stage comparisons you can place the local RallyKit library under
 VehicleLabExperiments/RallyKit. Its models and external stage data have
 separate distribution terms. The optional Pond Unreal material pack provides
 forest lighting, road materials and undergrowth. It is separate from source.
@@ -35,7 +35,8 @@ Use the following launch arguments to compare suspension on the same route
 with the 670 HP car, Dirt tires and matched driver aids. Keep the standard
 setup for the baseline. Add -RallyBalance for the passive damper trial.
 
-    -GravelRide -RideFront=0.90 -RideRear=1.05 -RideFD=0.85 -RideRD=0.80
+    -GravelRide -RideFront=0.90 -RideRear=1.05
+    -GravelRide -RideFront=0.90 -RideRear=1.05 -RideFD=0.85 -RideRD=0.80 -RallyBalance
 
 Use a fresh output name for each case. For example, run a Mini Rally comparison
 with python -B experiments/corner-lab/run.py tour loose mini. The full corner
@@ -70,3 +71,46 @@ and compare the same scenario, setup and units. The reference 1120 kg
 Racing setup in configs/baseline_setup.json differs from the Dirt trials.
 See configs/parameter_provenance.json for the assumptions. These tests can
 detect simulation regressions. Real-world tuning needs matched measurements.
+
+## Optional forest content authoring
+
+Use a separate local authoring copy with the full Unreal content. The scripts
+write materials and meshes under /Game/Pond. Keep editor assets and all source
+images local. Binary import metadata can contain machine-specific paths.
+Use the standard build without this pack to test basic course support.
+
+1. Use the external stage importer for Shag Pond and Morton Cutoff. Put the
+   packs in the home folder under MaineRacing/Stages. Run Mini Rally with
+   -ForestSurvey and copy the generated Saved/forest.csv to
+   VehicleLabExperiments/local/forest-lab/forest.csv in the home folder.
+2. From experiments run node shag-pond/atlas.mjs, node shag-pond/cover.mjs
+   and node forest-lab/cover.mjs. Outputs go to VehicleLabExperiments/local.
+3. Supply licensed gravel.jpg, gravel-normal.jpg, aggregate.jpg,
+   aggregate-normal.jpg and duff.jpg in the local textures subfolder.
+   The original inputs were Gravel Road, Gravel Stones and Leaves Forest
+   Ground from Poly Haven. The optional detail_assets.py downloader uses
+   the Poly Haven manifests for fern_02, pine_sapling_small and
+   stony_dirt_path. See [asset license](https://polyhaven.com/license).
+   Check usage and redistribution terms for external content independently.
+4. Run Blender in background factory mode with auto-execution disabled
+   and shag-pond/detail_meshes.py as the Python script. In UE 5.8 run
+   shag-pond/materials.py, shag-pond/detail_materials.py and then
+   forest-lab/materials.py using the PythonScript commandlet. Inspect the
+   resulting materials and add /Game/Pond to the local cook list only for
+   a build that has the pack. No external packs are included in Git.
+
+## Windows consolidation check
+
+UE 5.8, Win64 Shipping, local game assets. The build used -NoPCH
+-DisableAdaptiveUnity -ForceUnity -NoUBA -MaxParallelActions=1
+-UBADisableWaitOnMem on a memory-constrained workstation. These flags
+are local build options. They do not change the default project settings.
+
+The previous package and the integrated build both completed the scripted
+930.798 m Mini Rally lap in 103.83209 s. Maximum path error was 0.96706 m
+and 0.96336 m respectively. The drive check measured front load fractions
+of 0.58052 and 0.58045. These are single matched runs, not evidence of
+real-world accuracy. Recheck the baseline after changing assets or presets.
+The local content differs from the reference asset manifest in three
+highland materials and three additional Mini Rally assets. Verify asset
+provenance separately before distributing a binary.
