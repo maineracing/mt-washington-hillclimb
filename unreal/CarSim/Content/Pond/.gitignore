@@ -1,0 +1,3 @@
+# Local optional editor assets only. Keep the directory for source-only builds.
+*
+!.gitignore

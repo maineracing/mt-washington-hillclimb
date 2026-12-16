@@ -232,10 +232,26 @@ Compare any change against v3 under the same conditions. Check heave and pitch o
 
 For a Git checkout, copy `unreal/CarSim/Content/VehicleLab/` and `Mapping/` from the matching full project ZIP to the same paths in your clone. Keep the asset filenames intact so Unreal can resolve references. Use the checkout's source and launchers when testing changes made after the release.
 
-To verify the [asset inventory](content-manifest.json) before editing, run `python3 scripts/check_content.py` on macOS or `py -3 scripts\check_content.py` on Windows with Python 3 installed. The script checks each asset against its SHA-256 digest.
+Verify the original [v0.24.0 inventory](content-manifest.json) before editing with
+`python3 -B scripts/check_content.py --profile release` on macOS or
+`py -3 -B scripts/check_content.py --profile release` on Windows.
+The default check also recognizes complete [scenery updates](content-updates.json).
+For the enhanced build, require all 210 files with `--profile full`.
+The manifests contain SHA-256 fingerprints. They do not supply the assets.
 
-To apply the summer scenery update to the v0.24.0 project, verify the assets first. Open the project in Unreal Editor 5.8 and choose **Tools → Execute Python Script**. Select [summer_terrain.py](unreal/CarSim/Content/Python/summer_terrain.py) from this checkout. It saves new versions of `M_Region`, `M_Highlands` and `M_Horizon`, so those three hashes will differ from the release inventory afterward. Rebuild packaged games to include the update.
+- **Summer terrain.** Run [summer_terrain.py](unreal/CarSim/Content/Python/summer_terrain.py)
+  via Unreal Editor 5.8 Tools → Execute Python Script. It replaces M_Region,
+  M_Highlands and M_Horizon using the installed hill textures.
+- **Mini Rally.** Run `node scripts/rally_gravel.mjs` at the repository root and
+  execute [build_rally_material.py](scripts/build_rally_material.py) in the editor.
+  It creates the rally material and two textures in VehicleLab/MiniRally.
+- **Forest.** Install the complete 50-file local asset set in
+  `unreal/CarSim/Content/Pond` for Mini Rally, Morton Cutoff and Shag Pond.
+  Both content folders are on the cook list. See the [authoring guide](experiments/README.md#optional-forest-content-authoring).
 
-To generate Mini Rally's gravel surface from source, run `node scripts/rally_gravel.mjs` at the repository root. In Unreal Editor 5.8, choose **Tools → Execute Python Script** and select [build_rally_material.py](scripts/build_rally_material.py). The generated material and two textures under `VehicleLab/MiniRally` will appear as three extra files in the original release inventory. Repackage to ship them. Older content packs can still run using the original surface material.
+Rebuild the package after installing assets. Regenerating or resaving Unreal
+assets can change their bytes. Investigate any mismatch before updating hashes.
+For an exact match on another machine, use the same approved local editor
+assets and preserve directory names. Keep import metadata out of releases.
 
 Keep local saves, telemetry, editor output and unreviewed binary assets out of commits. The separate Blender design bridge and original modeling files are outside the scope of the simulator downloads.

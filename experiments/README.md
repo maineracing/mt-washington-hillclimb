@@ -96,8 +96,8 @@ Use the standard build without this pack to test basic course support.
    and shag-pond/detail_meshes.py as the Python script. In UE 5.8 run
    shag-pond/materials.py, shag-pond/detail_materials.py and then
    forest-lab/materials.py using the PythonScript commandlet. Inspect the
-   resulting materials and add /Game/Pond to the local cook list only for
-   a build that has the pack. No external packs are included in Git.
+   resulting materials. The project cooks /Game/Pond when installed. No
+   external packs are included in Git.
 
 ## Windows consolidation check
 
@@ -111,6 +111,7 @@ The previous package and the integrated build both completed the scripted
 and 0.96336 m respectively. The drive check measured front load fractions
 of 0.58052 and 0.58045. These are single matched runs, not evidence of
 real-world accuracy. Recheck the baseline after changing assets or presets.
-The local content differs from the reference asset manifest in three
-highland materials and three additional Mini Rally assets. Verify asset
-provenance separately before distributing a binary.
+Use the full content check before comparing the enhanced forest build.
+The original release inventory stays unchanged. The update inventory
+records three replacement summer materials, three Mini Rally assets and
+50 forest assets. A content match does not establish distribution rights.

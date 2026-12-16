@@ -39,6 +39,23 @@ class SourceTests(unittest.TestCase):
         self.assertFalse(check_public.contains_marker(io.BytesIO(raw), name=viewer))
         self.assertTrue(check_public.contains_marker(io.BytesIO(raw.replace(b"__CAR_CSV__", b"blob")), name=viewer))
 
+    def test_content_profiles(self):
+        baseline = {"original": "a", "hill": "b"}
+        updates = {"summer": {"hill": "c"}, "mini_rally": {"road": "d", "slope": "e"},
+                   "forest": {"tree": "f", "bank": "g"}}
+        core = dict(baseline, hill="c", road="d", slope="e")
+        full = {**core, "../Pond/tree": "f", "../Pond/bank": "g"}
+        select = check_content.inventory
+        self.assertEqual(select(baseline, updates, baseline, {}, "auto")[0], baseline)
+        self.assertEqual(select(baseline, updates, core, {}, "auto")[0], core)
+        self.assertEqual(select(baseline, updates, core, updates["forest"], "release")[0], baseline)
+        self.assertEqual(select(baseline, updates, baseline, {}, "full")[0], full)
+        partial = dict(baseline, hill="bad", road="d")
+        expected, _ = select(baseline, updates, partial, {"tree": "f"}, "auto")
+        self.assertEqual(expected, full)
+        self.assertNotEqual(expected["hill"], partial["hill"])
+        self.assertEqual(baseline["hill"], "b")
+
     def test_content_hashes(self):
         dest = self.root / "Maps"
         dest.mkdir()
