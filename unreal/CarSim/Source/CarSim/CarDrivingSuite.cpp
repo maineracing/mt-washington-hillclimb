@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarRoadSurface.h"
 #include "CarDirtGround.h"
 #include "CarSteeringMap.h"
 #include "MiniRallyRoad.h"
@@ -21,7 +22,7 @@ namespace
     {
         UWorld* World=Car->GetWorld();
         auto* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
-        auto* Loose=LoadObject<UPhysicalMaterial>(nullptr,TEXT("/Game/VehicleLab/HillClimb/PM_LooseGravel.PM_LooseGravel"));
+        auto* Loose=LoadObject<UPhysicalMaterial>(nullptr,CarRoadSurface::GravelPath);
         if(!Cube || !Loose)return false;
         // Match the solver material_mu recorded on flat_circle_25m_1.
         auto* Paved=NewObject<UPhysicalMaterial>(Car);

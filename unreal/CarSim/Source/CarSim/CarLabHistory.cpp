@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarSettingsFile.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -226,7 +227,7 @@ void ACarPawn::RefreshBenchHistory(const FString& Directory){
     if(bTraceOpen)RefreshBenchTrace();
 }
 
-void ACarPawn::SaveBenchHistorySelection() const {
+void ACarPawn::SaveBenchHistorySelection() {
     if(bTestMode&&!bHistoryTransient)return;
     auto Object=MakeShared<FJsonObject>();Object->SetNumberField(TEXT("schema_version"),1);
     Object->SetStringField(TEXT("selected_run_id"),HistorySelectedId);
@@ -234,9 +235,10 @@ void ACarPawn::SaveBenchHistorySelection() const {
     Object->SetBoolField(TEXT("include_batch"),bHistoryIncludeBatch);
     FString Text;auto Writer=TJsonWriterFactory<>::Create(&Text);FJsonSerializer::Serialize(Object,Writer);
     const FString Path=bHistoryTransient?HistoryDirectory/TEXT("view_state.json"):PreferencesPath();
-    const FString Temp=Path+TEXT(".tmp");
-    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path),true);
-    if(FFileHelper::SaveStringToFile(Text,*Temp,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))IFileManager::Get().Move(*Path,*Temp,true,true);
+    if(!CarSettings::Save(Path,Text)) {
+        GarageMessage=TEXT("Could not save history selection. Check write access.");
+        UE_LOG(LogTemp,Warning,TEXT("History selection was not saved to %s"),*Path);
+    }
 }
 void ACarPawn::ToggleBenchHistory(){
     if(bHistoryOpen){bHistoryOpen=false;bTraceOpen=false;SaveBenchHistorySelection();return;}

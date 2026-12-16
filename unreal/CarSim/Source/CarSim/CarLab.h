@@ -15,6 +15,7 @@
 #include "CarHillClimb.h"
 #include "CarDriverAids.h"
 #include "CarTires.h"
+#include "CarLogBuffer.h"
 #include "CarLab.generated.h"
 
 UCLASS() class CARSIM_API UCarFrontWheel : public UChaosVehicleWheel {
@@ -249,6 +250,9 @@ public:
     FString SetupTip(int32 Row) const;
     TSharedPtr<class SWidget> RenamePanel;
     TSharedPtr<class SEditableTextBox> NameEditor;
+    void RememberSetup();
+    bool SetupModified() const;
+    TArray<float> SavedSetupValues;
     FString SetupTitle;
     int32 NamedSlot=INDEX_NONE;
     int32 StartupSlot=INDEX_NONE;
@@ -257,6 +261,8 @@ public:
     FString SlotDetails[SlotCount];
     FString SlotMessage;
     bool bConfirmSave=false;
+    int32 ConfirmSlot=INDEX_NONE;
+    FString ConfirmTitle;
     bool SaveSetupFile(const FString& Path) const;
     bool LoadSetupFile(const FString& Path);
     static bool IsSetupJsonValid(const TSharedPtr<class FJsonObject>& Object);
@@ -275,11 +281,14 @@ public:
     void QuickAction(FName Action);
     void CloseQuickMenu();
     UPROPERTY(Transient) TObjectPtr<UInputComponent> QuickInput;
+    UPROPERTY(Transient) TObjectPtr<UInputComponent> WheelMenuInput;
     void OpenPresets();
     void ApplyPreset(int32 Index);
     int32 PresetChoice=0;
     enum class EQuickPage { Closed, Tracks, Controls, Setups, Presets, Help };
     EQuickPage QuickPage=EQuickPage::Closed;
+    TWeakObjectPtr<APlayerController> QuickOwner;
+    bool SelectQuickPage(EQuickPage Page);
     int32 TrackChoice=0;
     void EnableMenuInput();
     void ControllerAccept();
@@ -344,7 +353,7 @@ public:
     void PinBenchReference();
     void ToggleBenchHistoryFilter();
     void LoadSelectedBenchSetup();
-    void SaveBenchHistorySelection() const;
+    void SaveBenchHistorySelection();
     TSharedPtr<class FJsonObject> SelectedBenchResult() const;
     static bool AreBenchResultsComparable(const TSharedPtr<class FJsonObject>& A,const TSharedPtr<class FJsonObject>& B,FString& Reason);
     static bool IsBenchResultValid(const TSharedPtr<class FJsonObject>& Object);
@@ -384,7 +393,8 @@ public:
     void ReviewTelemetry();
     void ShowTelemetryFolder();
     bool bLogEveryFrame=false;
-    bool bLogWriteFailed=false;
+    bool bLogWriteFailed=false, bLogDataLost=false;
+    bool LogMarkerPending() const { return bLogMarkPending || PhysicsMarkerPending!=0; }
     FString LogMessage;
     int32 LogMarker=0;
     double LogMarkerTime=-10.;
@@ -470,7 +480,13 @@ private:
     void AppendDrivingChannels();
     const TCHAR* TelemetryVenue() const;
     FString Telemetry;
-    void FlushTelemetry();
+    friend struct FCarPhysicsLog;
+    CarLog::FStream DriverFile, PhysicsFile, SetupFile;
+    bool bPhysicsHeaderQueued=false;
+    int32 PhysicsMarkerPending=0;
+    void QueueTelemetry(CarLog::FStream& File,const FString& Text);
+    void RetryTelemetry(bool Force=false);
+    void FlushTelemetry(bool Force=false);
     void WriteSetupEvent();
     void ResetToTransform(const FTransform& Transform,bool DirtPad=false);
     void StartCircuit(bool Rally);
@@ -493,6 +509,11 @@ UCLASS() class CARSIM_API ACarLabHUD : public AHUD {
     GENERATED_BODY()
 public:
     static constexpr float MenuBarHeight=44.f;
+    static float LayoutScale(float Width,float Height,bool Garage) {
+        if (Width<=0 || Height<=0) return 0;
+        return Garage ? FMath::Min3(1.5f,Width/1440.f,Height/(900.f+MenuBarHeight))
+                      : FMath::Clamp(Width/1440.f,.65f,1.5f);
+    }
     virtual void DrawHUD() override;
     virtual void NotifyHitBoxClick(FName BoxName) override;
     void DrawSetupStudy(ACarPawn* Car);

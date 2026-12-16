@@ -28,7 +28,7 @@ small{background:#e7efe9;padding:3px 6px;border-radius:4px;color:var(--green);ma
 #empty{padding:12px 16px 20px}
 #library{padding:0 9px 12px;max-height:485px;overflow:auto;scrollbar-width:thin}
 #details{margin-top:9px}
-#preview{display:block;width:100%;height:96px;object-fit:contain;background:#edf2ee;border-radius:8px;margin-bottom:8px}
+#preview,#previewCanvas{display:block;width:100%;height:96px;object-fit:contain;background:#edf2ee;border-radius:8px;margin-bottom:8px}
 #behavior{font:600 11px/1.4 "Segoe UI",sans-serif;letter-spacing:1px;text-transform:uppercase;color:#166552}
 #behavior.solid{color:#ad430c}
 #hint{margin-top:2px}
@@ -58,9 +58,19 @@ background:linear-gradient(#ffffff0c 1px,transparent 1px) 0 0/100% 10%,linear-gr
 .edge,.tick{position:absolute;pointer-events:none;color:#b2cfc3}
 .tick{transform:translateX(-50%)}
 .edge{left:0;bottom:2px}
-.marker{position:absolute;transform:translate(-50%,-50%);border:0;background:none;padding:0;filter:drop-shadow(0 2px 3px #0009)}
+.edge.left{top:2px;bottom:auto}
+#duplicate{grid-column:1/-1}
+#editError,#pending{color:#ffb58d;overflow-wrap:anywhere}
+#editError:empty{display:none}
+.strip-options{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:8px}
+.strip-options label{display:flex;align-items:center;gap:8px}
+#snap{background:#142f2c;color:white;border-color:#53746b;min-width:0;padding:4px 8px}
+#position{color:var(--lime);font-variant-numeric:tabular-nums}
+.marker.dragging{z-index:3;cursor:grabbing;outline:2px solid var(--lime);border-radius:50%}
+.marker{touch-action:none;user-select:none;cursor:grab;position:absolute;transform:translate(-50%,-50%);border:0;background:none;padding:0;filter:drop-shadow(0 2px 3px #0009)}
+.marker>*{pointer-events:none}
 .marker .icon:not(.prop){width:21px;height:21px}
-.marker.draft{outline:2px dashed var(--lime);outline-offset:3px;pointer-events:none;border-radius:50%;z-index:1}
+.marker.draft{outline:2px dashed var(--lime);outline-offset:3px;border-radius:50%;z-index:1}
 #pan{width:100%;padding:0;accent-color:var(--lime);height:10px}
 .plot p{color:#c3ded2;margin-top:6px}
 .row{display:grid;grid-template-columns:1fr 24% 23%;padding:9px 20px;align-items:center;border-top:1px solid var(--line);border-radius:0;font-variant-numeric:tabular-nums}

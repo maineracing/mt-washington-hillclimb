@@ -1,8 +1,10 @@
 #include "CarDrivingAudio.h"
+#include "CarRoadSurface.h"
 #include "CarDirtGround.h"
 #include "CarHillFilm.h"
 #include "CarLab.h"
 #include "TireAudio.h"
+#include "CarSoundBounds.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Containers/TripleBuffer.h"
@@ -37,9 +39,10 @@ constexpr int32 TableSize = 2048;
 class FCarSoundGenerator final : public ISoundGenerator
 {
 public:
-    FCarSoundGenerator(TSharedRef<FCarAudioControls, ESPMode::ThreadSafe> InControls, float SampleRate)
-        : Controls(MoveTemp(InControls)), Dt(1.f / SampleRate)
+    FCarSoundGenerator(TSharedRef<FCarAudioControls, ESPMode::ThreadSafe> InControls, float Rate)
+        : Controls(MoveTemp(InControls)), Dt(1.f / CarSound::SampleRate(Rate))
     {
+        const float SampleRate=CarSound::SampleRate(Rate);
         Response = 1.f - FMath::Exp(-Dt / .022f);
         SpoolResponse = 1.f - FMath::Exp(-Dt / .22f);
         ExhaustBody.Init(SampleRate, 1, Audio::EBiquadFilter::Bandpass, 145.f, 1.35f);
@@ -99,7 +102,7 @@ public:
             const float BandNoise = TreadNoise - LowNoise;
 
             EnginePhase = FMath::Frac(EnginePhase + Dt * Rpm / 120.f * (1.f + .018f * LowNoise));
-            const float Pulse = Lookup(Exhaust, EnginePhase);
+            const float Pulse = CarSound::Lookup(Exhaust, EnginePhase);
             const float Revs = FMath::Clamp((Rpm - 1550.f) / 3600.f, 0.f, 1.f);
             // Pipe resonances stay at the same frequencies as the firing pulses
             // sweep through them. Intake turbulence opens up under engine load.
@@ -111,14 +114,14 @@ public:
             Spool += SpoolResponse * (BoostTarget - Spool);
             const float LiftAir = FMath::Max(0.f, Spool - BoostTarget);
             TurboPhase = FMath::Frac(TurboPhase + Dt*(820.f + 1430.f*Spool));
-            const float Air = .018f*Spool*Spool*Lookup(Sine, TurboPhase) + .36f*LiftAir*BandNoise;
+            const float Air = .018f*Spool*Spool*CarSound::Lookup(Sine, TurboPhase) + .36f*LiftAir*BandNoise;
             const float Engine = Gain * ((.26f+.38f*Load)*Pulse + (.24f+.64f*Load)*ExhaustNote
                 + (.04f+.92f*Load)*IntakeNote + Air);
 
             Thump *= ThumpDecay;
             Attack *= AttackDecay;
             ThumpPhase = FMath::Frac(ThumpPhase + Dt * (52.f + 38.f * Thump));
-            const float Knock = (Thump - Attack) * (.31f * Lookup(Sine, ThumpPhase) + .42f * TreadNoise);
+            const float Knock = (Thump - Attack) * (.31f * CarSound::Lookup(Sine, ThumpPhase) + .42f * TreadNoise);
             const float Mix = Engine + Knock;
             Out[I] = FMath::Clamp(1.8f * Mix, -.98f, .98f);
         }
@@ -126,13 +129,6 @@ public:
     }
 
 private:
-    static float Lookup(const float* Table, float Phase)
-    {
-        const float Position = Phase * TableSize;
-        const int32 Index = int32(Position);
-        return FMath::Lerp(Table[Index], Table[Index + 1], Position - Index);
-    }
-
     TSharedRef<FCarAudioControls, ESPMode::ThreadSafe> Controls;
     const float Dt;
     float Exhaust[TableSize + 1], Sine[TableSize + 1];
@@ -150,7 +146,7 @@ class FCarTireGenerator final : public ISoundGenerator
 {
 public:
     FCarTireGenerator(TSharedRef<FCarTireControls, ESPMode::ThreadSafe> InControls, bool bFront, float Rate)
-        : Controls(MoveTemp(InControls)), Voice(bFront,Rate), Smooth(1.f-FMath::Exp(-1.f/(Rate*.035f)))
+        : Controls(MoveTemp(InControls)), Voice(bFront,Rate), Smooth(1.f-FMath::Exp(-1.f/(CarSound::SampleRate(Rate)*.035f)))
     {
     }
     virtual int32 GetNumChannels() const override { return 2; }
@@ -254,7 +250,6 @@ void UCarDrivingAudio::UpdateVehicle(UChaosWheeledVehicleMovementComponent& Move
     using TireAudio::ESurface;
     const auto* Car = Cast<ACarPawn>(Movement.GetOwner());
     const bool Winter = Car && Car->OnSnow();
-    static const FName GravelMaterial(TEXT("PM_LooseGravel"));
     int32 PavedContacts[2] = {};
     TireAudio::FLevels Levels[2];
     const auto& Output = Movement.PhysicsVehicleOutput();
@@ -268,7 +263,7 @@ void UCarDrivingAudio::UpdateVehicle(UChaosWheeledVehicleMovementComponent& Move
             ESurface Surface = ESurface::Pavement;
             if (Winter) Surface = ESurface::Snow;
             else if (LooseWheels & (1 << I))
-                Surface = Wheel.PhysMaterial.IsValid() && Wheel.PhysMaterial->GetFName()==GravelMaterial
+                Surface = Wheel.PhysMaterial.IsValid() && Wheel.PhysMaterial->GetFName()==CarRoadSurface::Gravel()
                     ? ESurface::Gravel : ESurface::Dirt;
             else ++PavedContacts[Axle];
             if (!bGarage && Output && Movement.Wheels[I])
@@ -321,6 +316,13 @@ bool FCarHillFilm::Sound(const FString& Directory)
     if (!FPaths::FileExists(Directory/TEXT("sound.bin"))) return true;
     TArray<uint8> Input;
     if (!FFileHelper::LoadFileToArray(Input,*(Directory/TEXT("sound.bin"))) || Input.Num()%(5*sizeof(float))) return false;
+    if (Input.IsEmpty()) return false;
+    const int32 FrameCount=Input.Num()/(5*sizeof(float));
+    float Row[5];
+    for (int32 N=0; N<FrameCount; ++N) {
+        FMemory::Memcpy(Row,Input.GetData()+N*sizeof(Row),sizeof(Row));
+        if (!CarSound::ValidFrame(Row)) return false;
+    }
     TUniquePtr<FArchive> Output(IFileManager::Get().CreateFileWriter(*(Directory/TEXT("stems.f32"))));
     if (!Output) return false;
     auto Engine=MakeShared<FCarAudioControls,ESPMode::ThreadSafe>();
@@ -328,8 +330,8 @@ bool FCarHillFilm::Sound(const FString& Directory)
     auto Rear=MakeShared<FCarTireControls,ESPMode::ThreadSafe>();
     FCarSoundGenerator Motor(Engine,48000);
     FCarTireGenerator A(Front,true,48000),B(Rear,false,48000);
-    const float* Row=reinterpret_cast<const float*>(Input.GetData());
-    for (int32 N=0;N<int32(Input.Num()/(5*sizeof(float)));++N,Row+=5) {
+    for (int32 N=0; N<FrameCount; ++N) {
+        FMemory::Memcpy(Row,Input.GetData()+N*sizeof(Row),sizeof(Row));
         Engine->Rpm=Row[0]; Engine->Load=Row[1]; Engine->EngineGain=.58f;
         // Legacy film tracks contain only one undirected slip value per axle.
         TireAudio::FLevels Levels;

@@ -234,15 +234,15 @@ void ACarPawn::BeginPlay(){
     if (!bTestMode || Test==TEXT("wheel_input") || Test==TEXT("preview") || Test==TEXT("menu"))
         WinWheel = MakeShared<FWinWheel>(bTestMode);
 #endif
-    FString SetupFile;
-    const bool ExplicitSetup=FParse::Value(FCommandLine::Get(),TEXT("CarSetupFile="),SetupFile);
+    FString StartupFile;
+    const bool ExplicitSetup=FParse::Value(FCommandLine::Get(),TEXT("CarSetupFile="),StartupFile);
     if(!bTestMode && !ExplicitSetup && !FParse::Param(FCommandLine::Get(),TEXT("CarHillLab")) &&
        !FParse::Param(FCommandLine::Get(),TEXT("CarNoStartupSetup")))
         LoadStartupSetup();
     FParse::Value(FCommandLine::Get(),TEXT("CarMass="),VehicleMassKg);
     FParse::Value(FCommandLine::Get(),TEXT("CarFrontWeight="),FrontWeightFraction);
-    if(ExplicitSetup && !LoadSetupFile(SetupFile)){
-        UE_LOG(LogTemp,Error,TEXT("Rejected startup setup file: %s"),*SetupFile);
+    if(ExplicitSetup && !LoadSetupFile(StartupFile)){
+        UE_LOG(LogTemp,Error,TEXT("Rejected startup setup file: %s"),*StartupFile);
         FPlatformMisc::RequestExitWithStatus(false,2);return;
     }
     AudioPreferencesPath=FPaths::ProjectSavedDir()/(bTestMode ? TEXT("Tests/audio_settings.json") : TEXT("Garage/audio.json"));
@@ -270,6 +270,7 @@ void ACarPawn::BeginPlay(){
     ApplySetup();
     Telemetry=TEXT("time_s,x_m,y_m,z_m,speed_m_s,roll_deg,pitch_deg,yaw_deg,throttle,brake,steer,FL_spring_force_N,FR_spring_force_N,RL_spring_force_N,RR_spring_force_N,FL_travel_cm,FR_travel_cm,RL_travel_cm,RR_travel_cm,setup_revision,driver_ai,lap,target_kmh,cross_track_m,limit_ai,front_slip_deg,rear_slip_deg,pace_scale,grip_backoff,FL_tire_load_N,FR_tire_load_N,RL_tire_load_N,RR_tire_load_N,profile,stage_s,station_m,practice_gate,recoveries,off_road,finished,gear,rpm,vx_m_s,vy_m_s,vz_m_s,downforce_N,race_drag_N,hill_offset_m,FL_contact,FR_contact,RL_contact,RR_contact,com_vz_m_s,road_vertical_curvature_m_inv,FL_brake_Nm,FR_brake_Nm,RL_brake_Nm,RR_brake_Nm,FL_abs,FR_abs,RL_abs,RR_abs,FL_drive_Nm,FR_drive_Nm,RL_drive_Nm,RR_drive_Nm,FL_spin_m_s,FR_spin_m_s,RL_spin_m_s,RR_spin_m_s,turbo_spool,filtered_pedal,engine_torque_Nm,target_gear\n");
     StartTelemetry();
+    RememberSetup();
     EnableMenuInput();
     WriteSetupEvent();
     if(!bTestMode){RefreshBenchHistory();OpenGarage();}
@@ -395,6 +396,10 @@ void ACarPawn::ApplySetup(){
     R->bTractionControlEnabled = AutoTC ? Race : DriverAids.Traction != ECarAssist::Off;
     F->MaxSteerAngle=MaxSteeringDeg;
     M->CreatePhysicsState();
+    // A marker may still have been waiting for its first physics step.
+    const auto& NewReading=CastChecked<UCarMovement>(M)->PowerReading;
+    if(PhysicsMarkerPending && NewReading && NewReading->PhysicsLog)
+        NewReading->PhysicsLog->Marker.Store(PhysicsMarkerPending);
     // Sweep the moving chassis through solid obstacles at stage speeds.
     GetMesh()->SetUseCCD(Road || OnRally());
     M->SetUseAutomaticGears(UseAuto);
@@ -622,6 +627,25 @@ void ACarPawn::SetupPlayerInputComponent(UInputComponent* I){
     I->BindAction("ControllerMenuNext",IE_Pressed,this,&ACarPawn::ControllerMenuNext);
     I->BindAction("ControllerUp",IE_Pressed,this,&ACarPawn::ControllerUp);
     I->BindAction("ControllerDown",IE_Pressed,this,&ACarPawn::ControllerDown);
+    // Rate-limit held adjustments because changing a physical field resets the car.
+    // Leave toggles, bias auto-wrap, audio writes and history navigation single-step.
+    auto RepeatSetup=[this,I](FName Action,int32 Direction){
+        FInputActionBinding Binding(Action,IE_Repeat);
+        Binding.ActionDelegate.GetDelegateForManualSet().BindWeakLambda(this,
+            [this,Direction,Next=0.0]() mutable {
+                if(!bSetupOpen || bHistoryOpen || bControllerMenuOpen || QuickPage!=EQuickPage::Closed ||
+                    SetupRow<0 || SetupRow>=BiasRow)return;
+                const double Now=FPlatformTime::Seconds();
+                if(Now<Next)return;
+                Next=Now+.15;
+                AdjustSetup(Direction);
+            });
+        I->AddActionBinding(MoveTemp(Binding));
+    };
+    RepeatSetup(TEXT("SetupLess"),-1);
+    RepeatSetup(TEXT("SetupMore"),1);
+    RepeatSetup(TEXT("ControllerLeft"),-1);
+    RepeatSetup(TEXT("ControllerRight"),1);
     I->BindAction("ControllerLeft",IE_Pressed,this,&ACarPawn::ControllerLeft);
     I->BindAction("ControllerRight",IE_Pressed,this,&ACarPawn::ControllerRight);
     I->BindAction("Setup",IE_Pressed,this,&ACarPawn::SetupToggle);I->BindAction("SetupUp",IE_Pressed,this,&ACarPawn::SetupUp);I->BindAction("SetupDown",IE_Pressed,this,&ACarPawn::SetupDown);I->BindAction("SetupLess",IE_Pressed,this,&ACarPawn::SetupLess);I->BindAction("SetupMore",IE_Pressed,this,&ACarPawn::SetupMore);
@@ -701,6 +725,7 @@ void ACarPawn::Tick(float D){
         Pro.Race=UsesRaceCar();
         Pro.Enabled.Store(bLogEveryFrame && !bSetupOpen);
     }
+    if(bLogWriteFailed || !PhysicsFile.Pending.empty())RetryTelemetry();
     LogAccumulator+=D;
     if((LogAccumulator>=.05 || CrossedFinish || bLogEveryFrame || bLogMarkPending ||
         bLastLogLever!=M->GetHandbrakeInput() || (bTestMode && RideTrace)) && M->Wheels.Num()==4){
@@ -844,23 +869,36 @@ void ACarPawn::WriteSetupEvent(){
         Event->SetArrayField(TEXT("overall_ratios"),Ratios);
     }
     FString Data;auto Writer=TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Data);FJsonSerializer::Serialize(Event,Writer);
-    if(!FFileHelper::SaveStringToFile(Data+TEXT("\n"),*(TelemetryPath+TEXT(".setups.jsonl")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append))
-        bLogWriteFailed=true;
+    QueueTelemetry(SetupFile,Data+TEXT("\n"));
+    RetryTelemetry();
 }
-void ACarPawn::FlushTelemetry(){
+void ACarPawn::FlushTelemetry(bool Force){
     const auto& Reading=CastChecked<UCarMovement>(Movement())->PowerReading;
     if(Reading && Reading->PhysicsLog)Reading->PhysicsLog->Drain(*this,true);
-    if(TelemetryPath.IsEmpty() || Telemetry.IsEmpty())return;
-    if(!FFileHelper::SaveStringToFile(Telemetry,*TelemetryPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append))
-        bLogWriteFailed=true;
-    Telemetry.Reset();
+    if(TelemetryPath.IsEmpty())return;
+    if(!Telemetry.IsEmpty()) {
+        QueueTelemetry(DriverFile,Telemetry);
+        Telemetry.Reset();
+    }
+    RetryTelemetry(Force);
 }
 void ACarPawn::EndPlay(const EEndPlayReason::Type R){
-    EndRenameSetup();
+    CloseQuickMenu();
 #if PLATFORM_WINDOWS
+    if (WinWheel && WinWheel->Panel && WheelMenuInput && GetController())
+        if (auto* PC=Cast<APlayerController>(GetController())) PC->PopInputComponent(WheelMenuInput);
     WinWheel.Reset();
 #endif
-    if(HillCourse)LeaveHillClimb();if(bBenchRunning)FinishBench(false,TEXT("Session ended before the experiment completed"));RestoreExperimentClock();RestoreSmoothSpatialStudy();FlushTelemetry();Super::EndPlay(R);
+    if(HillCourse)LeaveHillClimb();if(bBenchRunning)FinishBench(false,TEXT("Session ended before the experiment completed"));RestoreExperimentClock();RestoreSmoothSpatialStudy();
+    WaitForVehiclePhysics(GetWorld());
+    // One final attempt per file, without sleeps or a retry loop.
+    FlushTelemetry(true);
+    if(bLogWriteFailed || bLogDataLost || LogMarkerPending())
+        UE_LOG(LogTemp,Error,TEXT("Incomplete telemetry. Unconfirmed bytes driver=%llu physics=%llu setup=%llu, rejected bytes=%llu, pending marker=%d, prior overflow=%d"),
+            uint64(DriverFile.Pending.size()),uint64(PhysicsFile.Pending.size()),uint64(SetupFile.Pending.size()),
+            uint64(DriverFile.RejectedBytes+PhysicsFile.RejectedBytes+SetupFile.RejectedBytes),
+            LogMarkerPending()?LogMarker:0,int32(bLogDataLost));
+    Super::EndPlay(R);
 }
 
 UPhysicsAsset* UCarAssetTools::BuildChassisPhysics(USkeletalMesh* Mesh){

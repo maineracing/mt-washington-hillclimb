@@ -1,4 +1,5 @@
 #include "WinWheel.h"
+#include "../CarSettingsFile.h"
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -102,9 +103,8 @@ bool FWheelProfile::Save(const FString& Path) const
 {
     const auto Data=ToJson();
     FString Json;
-    const FString Temp=Path+TEXT(".tmp");
     return FJsonSerializer::Serialize(Data,TJsonWriterFactory<>::Create(&Json)) &&
-        FFileHelper::SaveStringToFile(Json,*Temp) && IFileManager::Get().Move(*Path,*Temp,true);
+        CarSettings::Save(Path,Json);
 }
 
 bool FWheelProfile::Load(const FString& Path, bool SeparatePedals)

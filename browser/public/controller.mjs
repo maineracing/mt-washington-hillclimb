@@ -15,29 +15,41 @@ export function controls(pads,previous){
   }
 }
 
+// Programmatic focus can inherit mouse modality when a player changes devices.
+function focusFromPad(field){
+  if(!field)return
+  field.focus()
+  if(document.activeElement!==field||field.classList.contains('pad-focus'))return
+  field.classList.add('pad-focus')
+  field.addEventListener('blur',()=>field.classList.remove('pad-focus'),{once:true})
+}
+
 export function navigate(pad,root){
   const fields=Array.from(root.querySelectorAll('button:not(:disabled),input:not(:disabled)'))
   if(!fields.length)return
   const i=fields.indexOf(document.activeElement),target=fields[i]
   if(target?.tagName==='INPUT'&&(pad.hit(14)||pad.hit(15))){
-    // Left and right cycle the active letter. A advances through three slots.
-    const chars=target.value.padEnd(3,'A').split('')
+    // Only create the active letter. Keep a blank third slot optional.
+    const chars=target.value.toUpperCase().split('')
     const at=Math.min(2,target.selectionStart)
-    chars[at]=String.fromCharCode(65+(chars[at].charCodeAt(0)-65+(pad.hit(15)?1:25))%26)
+    chars[at]=String.fromCharCode(65+((chars[at]||'A').charCodeAt(0)-65+(pad.hit(15)?1:25))%26)
     target.value=chars.join('')
     target.setSelectionRange(at,at+1)
     return
   }
   if(pad.hit(0)&&target?.tagName==='INPUT'){
-    if(target.value.length===3&&target.selectionStart<2){
+    if(target.selectionStart>=target.value.length&&target.value.length<2){
+      target.value+='A'
+      target.setSelectionRange(target.value.length-1,target.value.length)
+    }else if(target.selectionStart<2){
       const at=target.selectionStart+1
       target.setSelectionRange(at,at+1)
-    }else fields[i+1]?.focus()
+    }else focusFromPad(fields[i+1])
   }else if(pad.hit(0))target?.click()
   else if(pad.hit(12)||pad.hit(13)||pad.hit(14)||pad.hit(15)){
     const step=pad.hit(12)||pad.hit(14)?-1:1
     const next=fields[i<0?0:(i+step+fields.length)%fields.length]
-    next.focus()
+    focusFromPad(next)
     if(next.tagName==='INPUT')next.select()
   }
 }

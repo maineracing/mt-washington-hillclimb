@@ -22,17 +22,30 @@ def read(path):
 
 def array(archive, name, dtype, tail):
     # The supplied NPZ uses uncompressed C-order arrays inside a ZIP container.
-    entry = archive.getinfo(name + ".npy")
-    require(entry.file_size < 64 * 1024**2, "Array too large")
+    filename = name + ".npy"
+    matches = [item for item in archive.infolist() if item.filename == filename]
+    require(len(matches) == 1, f"Expected one {filename}")
+    entry = matches[0]
+    require(10 <= entry.file_size < 64 * 1024**2, f"Invalid {name} file size")
     raw = archive.read(entry)
-    require(raw[:8] == b"\x93NUMPY\x01\x00", "Expected NPY 1.0")
+    require(raw[:8] == b"\x93NUMPY\x01\x00", f"Expected NPY 1.0 for {name}")
     start = 10 + int.from_bytes(raw[8:10], "little")
-    info = ast.literal_eval(raw[10:start].decode("ascii"))
-    shape = info["shape"]
-    require(info["descr"] == dtype and not info["fortran_order"] and shape[1:] == tail,
+    require(10 < start <= len(raw) and raw[start-1] == 10, f"Invalid {name} header length")
+    try:
+        info = ast.literal_eval(raw[10:start].decode("ascii"))
+    except (ValueError, SyntaxError, RecursionError) as error:
+        raise ValueError(f"Malformed {name} header") from error
+    shape = info.get("shape") if isinstance(info, dict) else None
+    require(isinstance(shape, tuple) and len(shape) == len(tail)+1 and shape[1:] == tail
+            and all(type(n) is int and 0 <= n <= 2_000_000 for n in shape)
+            and info.get("descr") == dtype and info.get("fortran_order") is False,
             f"Unsupported {name} layout")
-    require(len(raw) - start == math.prod(shape)*int(dtype[-1]), f"Truncated {name}")
-    return raw[start:]
+    data = raw[start:]
+    require(len(data) == math.prod(shape)*int(dtype[-1]), f"Invalid {name} byte count")
+    if dtype in ("<f4", "<f8"):
+        values = struct.iter_unpack("<f" if dtype == "<f4" else "<d", data)
+        require(all(math.isfinite(v) for v, in values), f"Nonfinite {name} value")
+    return data
 
 
 def make_pack(layout):
@@ -50,6 +63,15 @@ def make_pack(layout):
         bed = array(archive, "gravel_enu", "<f4", (17, 3))
         stations = [x for x, in struct.iter_unpack("<d", array(archive, "stations", "<f8", ()))]
     rows = len(stations)
+    require(rows >= 2, "Missing road stations")
+    widths = stage.get("half_width_m")
+    centers = line.get("xyz")
+    require(isinstance(centers, list) and all(isinstance(p, list) and len(p) == 3 and
+            all(type(v) in (int, float) and math.isfinite(v) for v in p) for p in centers),
+            "Invalid centerline coordinates")
+    require(isinstance(widths, list) and len(widths) == len(centers) and
+            all(type(w) in (int, float) and math.isfinite(w) and w > 0 for w in widths),
+            "Expected one positive finite half-width per centerline point")
     start = min(range(rows), key=lambda i: abs(stations[i]))
     finish = start + len(line["xyz"]) - 1
     require(1 < start < finish < rows-1 and len(bed) == rows*204 and
@@ -102,9 +124,15 @@ def main():
         require(target.read_bytes() == data, "Installed stage differs from source")
     else:
         args.output.mkdir(exist_ok=True, parents=True)
-        with tempfile.NamedTemporaryFile(dir=args.output, delete=False) as tmp:
-            tmp.write(data)
-        Path(tmp.name).replace(target)
+        temp = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=args.output, delete=False) as tmp:
+                temp = Path(tmp.name)
+                tmp.write(data)
+            temp.replace(target)
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
     print(f"{target} | {info['length_m']:.3f} m | {len(info['props'])} props | {len(info['calls'])} calls | {len(data)} bytes")
 
 

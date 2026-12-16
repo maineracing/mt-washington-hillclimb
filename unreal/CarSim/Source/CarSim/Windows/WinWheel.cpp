@@ -1,8 +1,10 @@
 #include "WinWheel.h"
+#include "../CarSettingsFile.h"
 #include "WinWheelDevices.h"
 #include "../CarLab.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Components/InputComponent.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -88,6 +90,11 @@ void FWinWheel::Scan()
 void FWinWheel::Close()
 {
     Panel=false;
+    Navigation.Reset();
+    Focus=NAME_None;
+    if (PanelOwner.IsValid() && PanelInput.IsValid()) PanelOwner->PopInputComponent(PanelInput.Get());
+    PanelOwner.Reset();
+    PanelInput.Reset();
     // Restore the last explicitly enabled device pair if browsing was cancelled.
     FString Wheel, Pedals;
     if (Preference(Directory).Split(TEXT(":"),&Wheel,&Pedals) && ValidDeviceId(Wheel) &&
@@ -101,8 +108,10 @@ bool FWinWheel::Commit(bool Enable)
         Step!=EStep::Idle || Listening!=-1)) return false;
     IFileManager::Get().MakeDirectory(*Directory,true);
     const FString Path=Directory/TEXT("active.txt");
-    if ((Enable && !Draft.Save(ProfilePath())) ||
-        !FFileHelper::SaveStringToFile(Enable ? WheelId+TEXT(":")+PedalId : FString(TEXT("off")), *Path)) {
+    const FString Next=Enable ? WheelId+TEXT(":")+PedalId : FString(TEXT("off"));
+    FString Current;
+    const bool Unchanged=FFileHelper::LoadFileToString(Current,*Path) && Current==Next;
+    if ((Enable && !Draft.Save(ProfilePath())) || (!Unchanged && !CarSettings::Save(Path,Next))) {
         Message=TEXT("Cannot save calibration. Check write access to the Saved folder.");
         return false;
     }
@@ -114,11 +123,32 @@ bool FWinWheel::Commit(bool Enable)
 
 void ACarPawn::ToggleWheelPanel()
 {
-    if (!WinWheel || bControllerMenuOpen) return;
+    if (!WinWheel || bControllerMenuOpen || RenamePanel) return;
     if ((!bSetupOpen || bHistoryOpen) && QuickPage==EQuickPage::Closed) OpenControls();
     if ((!bSetupOpen || bHistoryOpen) && QuickPage==EQuickPage::Closed) return;
     if (WinWheel->Panel) WinWheel->Close();
     else {
+        auto* PC=Cast<APlayerController>(GetController());
+        if (!PC) return;
+        if (QuickPage==EQuickPage::Closed) {
+            // Keep garage bindings (including Enter to drive) behind the modal panel.
+            if (!WheelMenuInput) {
+                WheelMenuInput=NewObject<UInputComponent>(this);
+                WheelMenuInput->RegisterComponent();
+                WheelMenuInput->Priority=110;
+                WheelMenuInput->bBlockInput=true;
+                for (const FKey& Key : {EKeys::Escape,EKeys::F2,EKeys::Enter,EKeys::Up,EKeys::Down,
+                    EKeys::Left,EKeys::Right,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Down,
+                    EKeys::Gamepad_DPad_Left,EKeys::Gamepad_DPad_Right,EKeys::Gamepad_FaceButton_Bottom,
+                    EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_Special_Right})
+                    WheelMenuInput->BindKey(Key,IE_Pressed,this,&ACarPawn::QuickKey);
+            }
+            PC->PushInputComponent(WheelMenuInput);
+            WinWheel->PanelOwner=PC;
+            WinWheel->PanelInput=WheelMenuInput.Get();
+        }
+        WinWheel->Focus=TEXT("Back");
+        WinWheel->Navigation.Reset();
         WinWheel->Panel=true;
         if (!bTestMode) WinWheel->Scan();
     }
@@ -252,10 +282,33 @@ void FWinWheel::Process(ACarPawn& Car, bool Human, bool Available, const FWheelS
     }
 }
 
+void FWinWheel::Navigate(ACarPawn& Car, FKey Key)
+{
+    if (!Panel) return;
+    if (Key==EKeys::Escape || Key==EKeys::F2 || Key==EKeys::Gamepad_FaceButton_Right ||
+        Key==EKeys::Gamepad_Special_Right) { Close(); return; }
+    const int32 Count=Navigation.Num();
+    if (!Count) return;
+    const int32 Current=Navigation.IndexOfByKey(Focus);
+    if (Current==INDEX_NONE) { Focus=TEXT("Back"); return; }
+    if (Key==EKeys::Enter || Key==EKeys::Gamepad_FaceButton_Bottom) {
+        Click(Car,Focus);
+        return;
+    }
+    const bool Next=Key==EKeys::Down || Key==EKeys::Right ||
+        Key==EKeys::Gamepad_DPad_Down || Key==EKeys::Gamepad_DPad_Right;
+    const bool Prev=Key==EKeys::Up || Key==EKeys::Left ||
+        Key==EKeys::Gamepad_DPad_Up || Key==EKeys::Gamepad_DPad_Left;
+    if (Next || Prev) Focus=Navigation[(Current+(Next ? 1 : Count-1))%Count];
+}
+
 bool FWinWheel::Click(ACarPawn& Car, FName Name)
 {
     if (Name==TEXT("WinWheelOpen")) { Car.ToggleWheelPanel(); return true; }
     if (!Panel) return false;
+    // A click may change the available actions. Require a new draw before another activation.
+    if (Navigation.Contains(Name)) Focus=Name;
+    Navigation.Reset();
     const FString Key=Name.ToString();
     if (Name==TEXT("Back")) Close();
     else if (Name==TEXT("Off")) { if (Commit(false)) { Close(); Car.RecordControlChange(); } }

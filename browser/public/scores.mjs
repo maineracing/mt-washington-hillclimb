@@ -1,11 +1,30 @@
-import {modes,formatPoints} from './difficulty.mjs'
+import {modes,isMode,formatPoints} from './difficulty.mjs'
+const unavailable='Leaderboard unavailable. Please try again.'
+const validation=new Set([
+  'Use the game page to post a time.', 'Entry too large.', 'Unknown difficulty.',
+  'Start limit reached. Try again later.', 'Use two or three letters.',
+  'A timed full climb is required.', 'Check the full climb and split times.',
+  'This run could not be verified. Start another full climb.'
+])
+function validScore(row){
+  return typeof row?.initials==='string'&&/^[A-Z]{2,3}$/.test(row.initials)&&
+    Number.isSafeInteger(row.ms)&&row.ms>0&&Number.isSafeInteger(row.points)&&row.points>=0&&
+    typeof row.difficulty==='string'
+}
+const label=level=>isMode(level)?modes[level].label:'Unknown'
 async function api(route,body){
-  const options={cache:'no-store',signal:AbortSignal.timeout(10000)}
-  if(body)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-  const response=await fetch('/api/'+route,options)
-  if(!response.ok&&response.status!==409)throw Error('Leaderboard unavailable. Please try again.')
-  const data=await response.json()
-  if(data.error)throw Error(data.error)
+  let response,data
+  try{
+    const options={cache:'no-store',signal:AbortSignal.timeout(10000)}
+    if(body)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    response=await fetch('/api/'+route,options)
+    data=await response.json()
+  }catch{throw Error(unavailable)}
+  if(!response.ok)throw Error(response.status<500&&validation.has(data?.error)?data.error:unavailable)
+  if(route==='start'){
+    if(typeof data?.ticket!=='string'||data.ticket.length!==36)throw Error(unavailable)
+  }else if(!Array.isArray(data?.scores)||data.scores.length>10||!data.scores.every(validScore)||
+    (body&&(!validScore(data)||typeof data.improved!=='boolean')))throw Error(unavailable)
   return data
 }
 
@@ -28,7 +47,7 @@ function renderList(container,scores,highlight){
   scores.forEach(({initials,ms,difficulty,points},i)=>{
     const row=document.createElement('div')
     row.className='score'+(initials===highlight?' mine':'')
-    for(const value of [String(i+1).padStart(2,'0'),initials,modes[difficulty].label,clockMS(ms),formatPoints(points)]){
+    for(const value of [String(i+1).padStart(2,'0'),initials,label(difficulty),clockMS(ms),formatPoints(points)]){
       const cell=document.createElement('span')
       cell.textContent=value
       row.append(cell)
@@ -74,7 +93,7 @@ export async function offerScore(panel,run,attempt){
     try{
       const result=await api('scores',{ticket,initials,splits:run.splits.map(t=>Math.floor(t*1000)),penalty:run.penalty*1000})
       const list=document.createElement('div')
-      status.textContent=initials+' · '+(result.improved?'Score saved':'Best score kept')+' · '+formatPoints(result.points)+' pts · '+modes[result.difficulty].label
+      status.textContent=initials+' · '+(result.improved?'Score saved':'Best score kept')+' · '+formatPoints(result.points)+' pts · '+label(result.difficulty)
       form.replaceChildren(status,list)
       renderList(list,result.scores,initials)
     }catch(e){

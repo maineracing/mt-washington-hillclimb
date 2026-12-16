@@ -1,10 +1,13 @@
 #include "CarLab.h"
+#include "CarRoadSurface.h"
 #include "CarDirtGround.h"
 #include "CarMovement.h"
 #include "CarPhysicsLog.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Base64.h"
 #include "Misc/CommandLine.h"
@@ -17,9 +20,13 @@
 
 void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
 {
+    if(Dropped.Load() && !Car.bLogDataLost) {
+        Car.bLogDataLost=true;
+        UE_LOG(LogTemp,Error,TEXT("Physics recording queue overflowed"));
+    }
     if(Car.TelemetryPath.IsEmpty() || (Samples.IsEmpty() && Buffer.IsEmpty()))return;
-    const FString Path=Car.TelemetryPath+TEXT(".physics.csv");
-    if(!HasLast && !IFileManager::Get().FileExists(*Path)) {
+    if(!Car.bPhysicsHeaderQueued) {
+        Car.bPhysicsHeaderQueued=true;
         Buffer=TEXT("time_s,dt_s,step,dropped,setup_revision,venue,lap,recoveries,marker,x_m,y_m,z_m,vx_m_s,vy_m_s,vz_m_s,speed_m_s,roll_deg,pitch_deg,yaw_deg,roll_rate_deg_s,pitch_rate_deg_s,yaw_rate_deg_s,body_slip_deg,long_g,lat_g,vertical_g,throttle,brake,steer,handbrake,lever_level,road_steer_deg,gear,rpm,engine_torque_Nm,turbo_spool,coupling,rear_disconnect");
         for(const TCHAR* W:{TEXT("FL"),TEXT("FR"),TEXT("RL"),TEXT("RR")})
             for(const TCHAR* Channel:{TEXT("wheel_m_s"),TEXT("road_m_s"),TEXT("side_m_s"),TEXT("slip_ratio"),TEXT("slip_deg"),
@@ -84,14 +91,48 @@ void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
             if(S.Wheels[I].PreBarN>=0.f)Buffer.Appendf(TEXT("%.3f"),S.Wheels[I].PreBarN);
         }
         Buffer+=TEXT("\n");
+        if(S.Marker && S.Marker==Car.PhysicsMarkerPending) {
+            Car.PhysicsMarkerPending=0;
+            Flush=true;
+        }
         Last=S;
         HasLast=true;
     }
     if((Flush || Buffer.Len()>=128*1024) && !Buffer.IsEmpty()) {
-        if(!FFileHelper::SaveStringToFile(Buffer,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
-            &IFileManager::Get(),FILEWRITE_Append))Car.bLogWriteFailed=true;
+        Car.QueueTelemetry(Car.PhysicsFile,Buffer);
         Buffer.Reset();
     }
+}
+
+void ACarPawn::QueueTelemetry(CarLog::FStream& File,const FString& Text)
+{
+    FTCHARToUTF8 Bytes(*Text);
+    if(!File.Queue(reinterpret_cast<const uint8*>(Bytes.Get()),Bytes.Length())) {
+        if(!bLogDataLost) UE_LOG(LogTemp,Error,TEXT("Telemetry backlog full. Discarding whole batches"));
+        bLogDataLost=true;
+    }
+}
+
+void ACarPawn::RetryTelemetry(bool Force)
+{
+    const double Now=FPlatformTime::Seconds();
+    auto& Files=FPlatformFileManager::Get().GetPlatformFile();
+    const auto Pump=[&](CarLog::FStream& File,const TCHAR* Suffix) {
+        return File.Pump(Now,Force,[&] {
+            return TUniquePtr<IFileHandle>(Files.OpenWrite(*(TelemetryPath+Suffix),true,true));
+        });
+    };
+    bool Ready=Pump(DriverFile,TEXT(""));
+    Ready&=Pump(PhysicsFile,TEXT(".physics.csv"));
+    Ready&=Pump(SetupFile,TEXT(".setups.jsonl"));
+    if(!Ready && !bLogWriteFailed) {
+        LogMessage.Reset();
+        UE_LOG(LogTemp,Warning,TEXT("Telemetry pending. Retrying %s"),*TelemetryPath);
+    } else if(Ready && bLogWriteFailed) {
+        LogMessage.Reset();
+        UE_LOG(LogTemp,Log,TEXT("Telemetry backlog written for %s"),*TelemetryPath);
+    }
+    bLogWriteFailed=!Ready;
 }
 
 const TCHAR* ACarPawn::TelemetryVenue() const
@@ -115,25 +156,22 @@ void ACarPawn::StartTelemetry()
     bLogEveryFrame=FParse::Param(FCommandLine::Get(),TEXT("CarLogEveryFrame"));
     const FString Dir=FPaths::ProjectSavedDir()/TEXT("Telemetry");
     IFileManager::Get().MakeDirectory(*Dir,true);
-    TelemetryPath=Dir/(FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))+
-        FString::Printf(TEXT("_%u.csv"),FPlatformProcess::GetCurrentProcessId()));
+    const FString Stem=Dir/(FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))+
+        FString::Printf(TEXT("_%u"),FPlatformProcess::GetCurrentProcessId()));
+    TelemetryPath=Stem+TEXT(".csv");
+    for(int32 I=1; FPaths::FileExists(TelemetryPath) || FPaths::FileExists(TelemetryPath+TEXT(".physics.csv")) ||
+        FPaths::FileExists(TelemetryPath+TEXT(".setups.jsonl")); ++I)
+        // Keep the final component numeric for recording readers and sync.
+        TelemetryPath=Stem+FString::Printf(TEXT("%04d.csv"),I);
 }
 
 static const TCHAR* LogSurface(const ACarPawn& Car,const FWheelStatus& W)
 {
     if(!W.bIsValid)return TEXT("unknown");
     if(!W.bInContact)return TEXT("air");
-    if(Car.bDirtPad) {
-        const bool Pool=DirtGround::Wetness(W.ContactPoint)>.5f;
-        if(Car.OnSnow())return Pool?TEXT("ice"):TEXT("snow");
-        if(Pool)return TEXT("water");
-    }
-    if(!W.PhysMaterial.IsValid())return TEXT("unknown");
-    static const FName Gravel(TEXT("PM_LooseGravel")),Soil(TEXT("PM_OffRoad"));
-    const FName Material=W.PhysMaterial->GetFName();
-    if(Material==Gravel)return TEXT("gravel");
-    if(Material==Soil)return TEXT("soil");
-    return TEXT("paved");
+    const FName Material=W.PhysMaterial.IsValid()?W.PhysMaterial->GetFName():NAME_None;
+    const TCHAR* Dry=CarRoadSurface::Label(Material);
+    return Car.bDirtPad?CarRoadSurface::PadLabel(DirtGround::Wetness(W.ContactPoint),Car.OnSnow(),Dry):Dry;
 }
 
 void ACarPawn::AppendDrivingChannels()
@@ -206,12 +244,15 @@ void ACarPawn::AppendDrivingChannels()
 
 void ACarPawn::MarkTelemetry()
 {
-    if(bSetupOpen || bLogMarkPending || bLogWriteFailed)return;
+    if(bSetupOpen || LogMarkerPending())return;
     ++LogMarker;
     LogMarkerTime=GetWorld()->GetTimeSeconds();
     bLogMarkPending=true;
     const auto& Reading=CastChecked<UCarMovement>(Movement())->PowerReading;
-    if(Reading && Reading->PhysicsLog && bLogEveryFrame)Reading->PhysicsLog->Marker.Store(LogMarker);
+    if(Reading && Reading->PhysicsLog && bLogEveryFrame) {
+        PhysicsMarkerPending=LogMarker;
+        Reading->PhysicsLog->Marker.Store(LogMarker);
+    }
 }
 
 void ACarPawn::ShowTelemetryFolder()
@@ -251,9 +292,12 @@ static bool ReadLogWindow(const FString& Path,TArray<uint8>& Bytes,bool& Trimmed
 
 void ACarPawn::ReviewTelemetry()
 {
-    OpenControls();
-    if(QuickPage!=EQuickPage::Controls)return;
-    FlushTelemetry();
+    if(!SelectQuickPage(EQuickPage::Controls))return;
+    FlushTelemetry(true);
+    if(bLogDataLost || bLogWriteFailed || LogMarkerPending()) {
+        LogMessage=bLogDataLost?TEXT("Log incomplete"):TEXT("Log pending");
+        return;
+    }
     const FString Path=FPaths::ConvertRelativePathToFull(TelemetryPath);
     FString Page;
     TArray<uint8> Samples,Setups;
@@ -263,12 +307,20 @@ void ACarPawn::ReviewTelemetry()
         LogMessage=TEXT("Check log folder");
         return;
     }
-    FFileHelper::LoadFileToArray(Setups,*(Path+TEXT(".setups.jsonl")));
+    if(!FFileHelper::LoadFileToArray(Setups,*(Path+TEXT(".setups.jsonl")))) {
+        LogMessage=TEXT("Setup read failed");
+        return;
+    }
     TArray<uint8> Physics;
     bool PhysicsTrimmed=false;
     const FString ProPath=Path+TEXT(".physics.csv");
-    if(IFileManager::Get().FileExists(*ProPath) && ReadLogWindow(ProPath,Physics,PhysicsTrimmed))
+    if(PhysicsFile.Committed) {
+        if(!ReadLogWindow(ProPath,Physics,PhysicsTrimmed)) {
+            LogMessage=TEXT("Physics read failed");
+            return;
+        }
         Page.ReplaceInline(TEXT("__CAR_PHYSICS__"),*FBase64::Encode(Physics));
+    }
     Trimmed|=PhysicsTrimmed;
     Page.ReplaceInline(TEXT("__CAR_NAME__"),*FPaths::GetCleanFilename(Path));
     Page.ReplaceInline(TEXT("__CAR_TRIM__"),Trimmed?TEXT("yes"):TEXT("no"));

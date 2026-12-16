@@ -4,6 +4,19 @@ export function measuredRoutes(manifest) {
     .map(route => ({key:v.id+'/'+route.id, name:[v.name, route.label].filter(Boolean).join(' / '), route})));
 }
 
+// The strip displays offsets at 36% of its height per range unit. Keep the
+// projection fixed during a drag, including at outlying roadside objects.
+export function stripPosition(x,y,start,span,range,length,step) {
+  const ticks=step*10;
+  const snap=n=>Math.round(n*10/ticks)*ticks/10;
+  const station=snap(start+span*x);
+  const offset=snap((y-.5)*range/.36);
+  return {
+    station_m:Math.min(length,Math.max(0,station)),
+    offset_m:Math.min(100,Math.max(-100,offset)) || 0
+  };
+}
+
 export function addHill(manifest, {id, name, map, length}) {
   if (!/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/.test(id) || id.length > 64)
     throw Error('Use a lowercase venue ID such as club.pine-ridge.');
@@ -23,11 +36,14 @@ export function checkObjects(route, objects, assets) {
   const occupied = new Set();
   let kitBytes=0;
   for (const [index, obj] of objects.entries()) {
-    const fail = reason => { throw Error('Object '+(index+1)+' Â· '+reason); };
+    const fail = reason => { throw Error('Object '+(index+1)+' · '+reason); };
     const asset=obj && assets.find(a=>a.id===obj.asset);
     if (!asset) fail('Unknown asset.');
-    if (asset.type==='rallykit' && (kitBytes+=asset.bytes)>64*1024*1024)
-      fail('RallyKit placements exceed 64 MiB on this route.');
+    if (asset.type==='rallykit') {
+      if (!Number.isSafeInteger(asset.bytes) || asset.bytes<=0) fail('Invalid model size in bytes.');
+      if (asset.bytes>64*1024*1024-kitBytes) fail('RallyKit placements exceed 64 MiB on this route.');
+      kitBytes+=asset.bytes;
+    }
     const bounds = {station_m:[0,route.length_m], offset_m:[-100,100], height_m:[-20,20], yaw_deg:[-180,180]};
     for (const key of Object.keys(obj))
       if (key !== 'asset' && !Object.hasOwn(bounds,key)) fail('Unknown field '+key);
@@ -43,7 +59,7 @@ export function checkObjects(route, objects, assets) {
 }
 
 // Keep the base manifest independently usable with all optional models removed.
-const imported=obj=>obj.asset.startsWith('rallykit.');
+const imported=obj=>typeof obj?.asset==='string' && obj.asset.startsWith('rallykit.');
 export function exportDocuments(manifest,assets) {
   const base=structuredClone(manifest);
   const kit={schema_version:1,library:'rallykit',routes:[]};
@@ -64,11 +80,12 @@ export function exportManifest(manifest,assets) {
 }
 
 export function withPlacements(base,assets,kit) {
-  if (kit.schema_version!==1 || kit.library!=='rallykit' || !Array.isArray(kit.routes))
+  if (kit?.schema_version!==1 || kit.library!=='rallykit' || !Array.isArray(kit.routes))
     throw Error('Unsupported RallyKit placements file.');
   const result=structuredClone(base);
   const routes=new Map(measuredRoutes(result).map(({key,route})=>[key,route]));
-  for (const {key,objects} of kit.routes) {
+  for (const entry of kit.routes) {
+    const {key,objects}=entry??{};
     const route=routes.get(key);
     if (!route || !Array.isArray(objects) || !objects.every(imported))
       throw Error('Unknown or duplicate route, or invalid RallyKit placement.');

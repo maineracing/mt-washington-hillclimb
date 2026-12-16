@@ -44,7 +44,7 @@ void ACarPawn::BeginRenameSetup()
 {
     if(RenamePanel || QuickPage!=EQuickPage::Setups)return;
     if(SlotDetails[SetupSlot].IsEmpty()){SlotMessage=TEXT("Save a setup here first.");return;}
-    auto* Viewport=GetWorld()->GetGameViewport();
+    auto* Viewport=GetWorld()?GetWorld()->GetGameViewport():nullptr;
     if(!Viewport || !FSlateApplication::IsInitialized())return;
     const TWeakObjectPtr<ACarPawn> Pawn(this);
     auto Finish=[Pawn](bool Accept){
@@ -95,7 +95,7 @@ void ACarPawn::BeginRenameSetup()
 void ACarPawn::EndRenameSetup()
 {
     if(!RenamePanel)return;
-    if(auto* Viewport=GetWorld()->GetGameViewport())Viewport->RemoveViewportWidgetContent(RenamePanel.ToSharedRef());
+    if(auto* Viewport=GetWorld()?GetWorld()->GetGameViewport():nullptr)Viewport->RemoveViewportWidgetContent(RenamePanel.ToSharedRef());
     RenamePanel.Reset();
     NameEditor.Reset();
     if(FSlateApplication::IsInitialized())FSlateApplication::Get().SetAllUserFocusToGameViewport();

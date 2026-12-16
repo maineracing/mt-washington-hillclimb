@@ -47,7 +47,14 @@ foreach ($venue in $catalog.venues) {
         if ($route.source -eq 'terrain-spline' -and $route.soil_start_pct -ge $route.soil_end_pct) {
             throw "Invalid soil interval in $key"
         }
+        # Match checkObjects in the builder. Rotation does not change position.
+        $occupied = [System.Collections.Generic.HashSet[tuple[string,double,double,double]]]::new()
         foreach ($object in $route.objects) {
+            $location = [Tuple]::Create([string]$object.asset, [double]$object.station_m,
+                [double]$object.offset_m, [double]$object.height_m)
+            if (!$occupied.Add($location)) {
+                throw "Duplicate placement of $($object.asset) in $key at $($object.station_m) m"
+            }
             if (!$assetIds.ContainsKey($object.asset) -or $object.station_m -gt $route.length_m) {
                 throw "Unknown asset or placement past end of $key at $($object.station_m) m"
             }

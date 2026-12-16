@@ -92,7 +92,10 @@ def capture(package, root, workers):
 
 
 def value(row, key):
-    v = float(row[key])
+    try:
+        v = float(row[key])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"Missing or invalid {key} at step {row.get('step')}") from error
     if not math.isfinite(v):
         raise ValueError(f"Invalid {key} at {row.get('time_s')} s")
     return v
@@ -118,6 +121,12 @@ def duration(flags, hz=HZ):
     return longest / hz
 
 
+def marker_index(rows, marker):
+    index = next((i for i, row in enumerate(rows) if row.get("marker") == marker), None)
+    require(index is not None, f"Missing event marker {marker}")
+    return index
+
+
 def slalom(rows, sign):
     gates = []
     for i in range(6):
@@ -137,7 +146,11 @@ def slalom(rows, sign):
             if zero:
                 lag.append((int(zero["step"]) - int(b["step"])) / HZ)
     require(lag, "No measurable slalom reversals")
-    loads = [total(r, "tire_load_N", ("FL", "RL")) / total(r, "tire_load_N") for r in window]
+    loads = []
+    for row in window:
+        load = total(row, "tire_load_N")
+        require(load > 0 and math.isfinite(load), f"Invalid total slalom load at step {row.get('step')}")
+        loads.append(total(row, "tire_load_N", ("FL", "RL")) / load)
     return dict(speed_kmh=3.6*mean(window, "speed_m_s"), gates=sum(y >= 1 for y in gates),
                 min_offset_m=min(gates), max_error_m=max(abs(y - 1.8) for y in gates),
                 peak_g=peak(window, "lat_g"), lag_ms=1000*median(lag), reversals=len(lag),
@@ -146,7 +159,7 @@ def slalom(rows, sign):
 
 
 def split_brake(rows, sign, control):
-    start = next(i for i, r in enumerate(rows) if r["marker"] == "1")
+    start = marker_index(rows, "1")
     window = rows[start:]
     a = window[0]
     require(start >= 50 and all(r[w+"_surface"] == "paved" for w in WHEELS
@@ -159,7 +172,8 @@ def split_brake(rows, sign, control):
     require(len(window) > 24 and all(matches[:24]) and all(
         abs(value(a, w+"_material_mu") - (.34 if material == "gravel" else .70)) < .001
         for w, material in zip(WHEELS, pattern)), "Expected surface split absent at brake onset")
-    stop = next(r for r in window if abs(value(r, "speed_m_s")) < .30)
+    stop = next((r for r in window if abs(value(r, "speed_m_s")) < .30), None)
+    require(stop is not None, "No stop recorded after split braking")
     return dict(speed_kmh=value(a, "speed_m_s")*3.6, stop_m=value(stop, "x_m")-value(a, "x_m"),
                 stop_s=(int(stop["step"])-int(a["step"]))/HZ, offset_to_gravel_m=sign*value(stop, "y_m"),
                 peak_yaw_dps=peak(window, "yaw_rate_deg_s"), end_yaw_deg=sign*value(stop, "yaw_deg"),
@@ -168,7 +182,7 @@ def split_brake(rows, sign, control):
 
 def pedal(rows, driver, run, case, sign, control):
     trail = case == "trail"
-    i = next(i for i, r in enumerate(rows) if r["marker"] == ("1" if trail else "2"))
+    i = marker_index(rows, "1" if trail else "2")
     n = 288 if trail else 144
     win = rows[i:i+n]
     require(len(win) == n, "Pedal response cut short")
@@ -183,7 +197,8 @@ def pedal(rows, driver, run, case, sign, control):
         combined = win[60:108]
     else:
         target = run["hold_pedal"] if control else (0 if case == "lift" else .85)
-        prior = next(r for r in driver if int(r["physics_step"]) == start-1)
+        prior = next((r for r in driver if int(r["physics_step"]) == start-1), None)
+        require(prior is not None, "Missing driver frame before pedal step")
         require(.1 < run["hold_pedal"] < .4 and abs(value(prior, "throttle")
                 - run["hold_pedal"]) < .001, "Invalid hold")
         require(all(abs(value(r, "throttle") - target) < .001 and value(r, "brake") == 0
@@ -207,27 +222,34 @@ def pedal(rows, driver, run, case, sign, control):
     if case == "exit":
         # Time integral of delivered positive torque, including shifts.
         torque = {w: sum(max(value(r, w+"_drive_Nm"), 0) for r in win) for w in WHEELS}
-        out["rear_pct"] = 100*(torque["RL"] + torque["RR"])/sum(torque.values())
+        delivered = sum(torque.values())
+        require(delivered > 0 and math.isfinite(delivered), "Exit split unavailable without positive drive torque")
+        out["rear_pct"] = 100*(torque["RL"] + torque["RR"])/delivered
         outside = "L" if sign > 0 else "R"
-        out["outside_pct"] = 100*sum(torque[a+outside] for a in "FR")/sum(torque.values())
+        out["outside_pct"] = 100*sum(torque[a+outside] for a in "FR")/delivered
         out["rear_diff_Nm"] = max(abs(value(r, "RL_drive_Nm")-value(r, "RR_drive_Nm")) for r in win)
         out["shift_gap_s"] = duration(total(r, "drive_Nm") < 1 for r in win)
     return out
 
 
 def landing(rows, hz=HZ):
-    start = next(i for i, r in enumerate(rows) if r["marker"] == "1")
+    start = marker_index(rows, "1")
     win = rows[start:]
+    require(hz >= 20 and len(win) > hz//6, "Insufficient landing samples")
     require(peak(win, "steer") == 0 and peak(win[hz//6:], "throttle") == 0, "Unexpected input on ramp")
     flight, dwell, smooth = hz//10, hz//4, hz//20
     air = [total(r, "trace_hit") == 0 for r in win]
-    takeoff = next(i for i in range(len(win)-flight+1) if all(air[i:i+flight]))
-    touch = next(i for i in range(takeoff, len(win)) if not air[i])
+    takeoff = next((i for i in range(len(win)-flight+1) if all(air[i:i+flight])), None)
+    require(takeoff is not None, "No sustained takeoff")
+    touch = next((i for i in range(takeoff, len(win)) if not air[i]), None)
+    require(touch is not None, "No touchdown after takeoff")
     after = win[touch:]
+    require(len(after) >= smooth, "Insufficient samples after touchdown")
     loads = [total(r, "tire_load_N") for r in after]
     # Compare to the settled tail at speed. This is a recovery indicator,
     # not a replacement for the production bump benchmark.
     ref = median(loads[-hz//2:])
+    require(ref > 0 and math.isfinite(ref), "Invalid landing reference load")
     settled = [total(r, "contact") == 4 and abs(load/ref - 1) <= .15
                and abs(value(r, "pitch_rate_deg_s")) < 5 and abs(value(r, "vertical_g")) < .2
                for r, load in zip(after, loads)]
@@ -300,10 +322,11 @@ def entry_signature(case, rows):
     # Compare every solver field before the intervention, including the
     # entire first pass for wear. The split starts ahead of the brake marker.
     if case == "gravel":
-        end = next(i for i, r in enumerate(rows) if r["setup_revision"] != rows[0]["setup_revision"])
+        end = next((i for i, r in enumerate(rows) if r.get("setup_revision") != rows[0].get("setup_revision")), None)
+        require(end is not None, "Missing second gravel setup revision")
     else:
         marker = "2" if case in ("lift", "exit") else "1"
-        end = next(i for i, r in enumerate(rows) if r["marker"] == marker)
+        end = marker_index(rows, marker)
         if case == "split":
             end -= 50
     require(end > HZ, "Short approach")

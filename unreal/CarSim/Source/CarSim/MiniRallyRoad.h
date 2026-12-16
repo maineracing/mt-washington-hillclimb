@@ -18,7 +18,7 @@ struct FMiniRallyRoad
         float WearMm=0.f;
         float RutMm=0.f; // original groove depth before wear, negative on a lip
     };
-    void Build(USplineComponent& Path,UMaterialInterface* Gravel,UMaterialInterface* Dirt,
+    bool Build(USplineComponent& Path,UMaterialInterface* Gravel,UMaterialInterface* Dirt,
         int SoilStartPct,int SoilEndPct,double (*Terrain)(double,double));
     void Drive(const ACarPawn& Car);
     void Restore();

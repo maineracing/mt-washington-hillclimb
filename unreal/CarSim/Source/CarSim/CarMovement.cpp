@@ -1,9 +1,13 @@
 #include "CarMovement.h"
+#include "CarRoadSurface.h"
 #include "CarPhysicsLog.h"
 #include "MiniRallyRoad.h"
 #include "CarDirtGround.h"
 #include "Midnight2026.h"
 #include "HillDifferential.h"
+#include "WheelBrakes.h"
+#include "WheelDrive.h"
+#include "RallyTires.h"
 #include "TireContact.h"
 #include "CarJounceStop.h"
 #include "Dom/JsonObject.h"
@@ -151,7 +155,7 @@ private:
     const bool bWinter;
     const EDirtBalance DirtBalance;
     float RearDisconnect=0.f;
-    float LockedTread[2]={};
+    RallyTires::FTread Treads[2];
     bool Recovering[2]={};
     const Midnight2026::FHandling Handling;
     const bool bLabDamper=UseLabDamper(bRace && Handling.Compliant);
@@ -162,19 +166,17 @@ private:
     const float TractionCut;
     const ECarAssist ABS;
     const ECarTire TireType;
-    float ABSHold[4]={};
+    WheelBrakes::FModulator Modulators[4];
     float ServiceBrake=0.f;
     float LogSteer=0.f,LogLever=0.f;
     bool Handbrake=false;
     const TSharedPtr<FCarPowerReading,ESPMode::ThreadSafe> PowerReading;
-    float LiftTime = 0.f;
+    WheelDrive::FTurbo Turbo;
     float Pedal = 0.f;
-    float Boost = 0.f;
     float Coupling = 0.f;
     float CouplingAlpha = 0.f;
     float StepSeconds = 0.f;
-    float SlowResponse = 0.f;
-    float CornerResponse = 0.f;
+    WheelDrive::FCorner Corner;
 
     void ApplyInput(const FControlInputs& Inputs, float Dt) override
     {
@@ -230,9 +232,7 @@ private:
             auto& Hit=WheelState.TraceResult[I];
             const FName Material=Hit.PhysMaterial.IsValid() ? Hit.PhysMaterial->GetFName() : NAME_None;
             const auto Contact=CarTires::Contact(TireType,Material);
-            static const FName Gravel(TEXT("PM_LooseGravel")),Soil(TEXT("PM_OffRoad"));
-            SurfaceName[I]=Material==Gravel?TEXT("gravel"):Material==Soil?TEXT("soil"):
-                Material.IsNone()?TEXT("unknown"):TEXT("paved");
+            SurfaceName[I]=CarRoadSurface::Label(Material);
             SurfaceScale[I]=Contact.Grip;
             TireResponse[I]=Contact.Response;
             if (!Hit.bBlockingHit) continue;
@@ -262,15 +262,9 @@ private:
             const float RearAngle=FMath::RadiansToDegrees(.5f*(FMath::Abs(Wheels[2].GetSlipAngle())+FMath::Abs(Wheels[3].GetSlipAngle())));
             // Fade extra rotation out with increasing rear slip. A lever pull
             // already breaks rear traction, so keep its own pressure curve.
-            const float Steer=FMath::SmoothStep(0.f,6.f,FMath::Abs(float(Wheels[0].SteeringAngle)));
-            const float Bias=DirtBalance==EDirtBalance::Stable ? 0.f :
-                (DirtBalance==EDirtBalance::Loose ? 1.f : .6f)*(1.f-RearDisconnect)*Steer;
-            const float PowerBias=Bias*FMath::SmoothStep(.15f,.52f,Pedal);
-            const float Recovery=FMath::SmoothStep(3.f+PowerBias,9.f+3.f*PowerBias,RearAngle);
-            // The Lab car uses linear tires. Let the unloaded front axle
-            // relax as the driver unwinds lock while the rear is still out.
-            const float Unwind=!bRace && DirtBalance!=EDirtBalance::Stable ?
-                (1.f-Steer)*FMath::SmoothStep(2.f,7.f,RearAngle) : 0.f;
+            const float Setting=DirtBalance==EDirtBalance::Stable ? 0.f : DirtBalance==EDirtBalance::Loose ? 1.f : .6f;
+            const auto Balance=RallyTires::FBalance::From(float(Wheels[0].SteeringAngle),RearAngle,
+                Setting,bRace,RearDisconnect,Pedal);
             for (int32 I=0; I<4; ++I) {
                 const auto& Ground=WheelState.TraceResult[I];
                 if (Ground.bBlockingHit) {
@@ -280,27 +274,12 @@ private:
                         TireResponse[I]*=FMath::Sqrt(ForestContact[I].Grip);
                     }
                     const float Wet=DirtGround::Wetness(Ground.ImpactPoint);
-                    if(bWinter)SurfaceName[I]=Wet>.5f?TEXT("ice"):TEXT("snow");
-                    else if(Wet>.5f)SurfaceName[I]=TEXT("water");
+                    SurfaceName[I]=CarRoadSurface::PadLabel(Wet,bWinter,SurfaceName[I]);
                     // Both the torque limiter and the contact solver see the
                     // reduced grip. A single wet wheel must not slide the axle.
-                    if (bWinter) {
-                        // Packed snow gives way to exposed ice at the same shorelines.
-                        SurfaceScale[I]*=FMath::Lerp(.66f,.16f,Wet);
-                        TireResponse[I]*=FMath::Lerp(.78f,.28f,Wet);
-                    } else {
-                        SurfaceScale[I]*=1.f-Wet*(.25f+.18f*FMath::SmoothStep(400.f,2200.f,FMath::Abs(float(VehicleState.ForwardSpeed))));
-                        TireResponse[I]*=1.f-.23f*Wet;
-                    }
+                    RallyTires::WetContact(bWinter,Wet,float(VehicleState.ForwardSpeed),SurfaceScale[I],TireResponse[I]);
                 }
-                if (I<2) {
-                    SurfaceScale[I]*=FMath::Lerp(bRace ? 1.09f : 1.045f,1.f,Recovery)+Bias*(.22f-.10f*Recovery);
-                    SurfaceScale[I]*=1.f-.13f*Unwind;
-                    TireResponse[I]*=1.08f+.20f*Bias*(1.f-Recovery);
-                } else {
-                    TireResponse[I]*=FMath::Lerp((bRace ? .58f : .85f)-.11f*PowerBias,1.04f,Recovery);
-                    SurfaceScale[I]*=1.f+(bRace ? .04f : .17f)*Recovery+.17f*Bias-.05f*PowerBias*(1.f-Recovery);
-                }
+                Balance.Apply(I<2,bRace,SurfaceScale[I],TireResponse[I]);
             }
         }
     }
@@ -435,22 +414,9 @@ private:
             auto& Box = PVehicle->GetTransmission();
             const float WheelRPM=DrivenRPM();
             if (Handling.RoadShifts && PVehicle->Wheels.Num()==4) PrepareDownshift(WheelRPM);
-            const float Spool = FMath::SmoothStep(2600.f,5200.f,Engine.GetEngineRPM());
-            float Demand = Spool * FMath::Max(.75f,FMath::SmoothStep(.1f,.65f,Pedal));
-            float Tau = Demand>Boost ? .12f : .32f;
-            if (Handling.Response) {
-                // Exhaust energy falls during a long lift. Brief lifts and
-                // ignition cuts keep shaft speed without requesting wheel torque.
-                LiftTime=Pedal<.25f ? LiftTime+Dt : 0.f;
-                const float Hold=1.f-FMath::SmoothStep(.10f,.50f,LiftTime);
-                const float Load=FMath::SmoothStep(.12f,.72f,Pedal);
-                Demand=Spool*(.45f+.55f*Load);
-                if (Box.IsCurrentlyChangingGear()) Demand=FMath::Min(Demand,Boost);
-                Tau=Demand>Boost ? FMath::Lerp(.18f,.085f,Spool) : FMath::Lerp(.30f,1.f,Hold);
-            }
-            Boost = FMath::Lerp(Boost,Demand,1.f-FMath::Exp(-Dt/Tau));
-            PowerReading->Publish(Boost,Pedal);
-            Engine.SetMaxTorque(Midnight2026::TorqueNm * (1.f-.42f*FMath::Max(0.f,Spool-Boost)) *
+            const float Response=Turbo.Step(Engine.GetEngineRPM(),Pedal,Handling.Response,Box.IsCurrentlyChangingGear(),Dt);
+            PowerReading->Publish(Turbo.Boost,Pedal);
+            Engine.SetMaxTorque(Midnight2026::TorqueNm * Response *
                 Midnight2026::TorqueScale(VehicleState.VehicleWorldTransform.GetLocation().Z * .01));
             // During a neutral torque cut, match revs toward the incoming gear.
             const int32 Gear = Box.GetTargetGear();
@@ -487,8 +453,8 @@ private:
         const float Lock=FMath::Abs(Inputs.SteeringInput);
         const bool Turning=PowerAtLock>0.f;
         PowerAtLock=0.f;
-        if (!Power || Gear!=1 || VehicleState.bVehicleInAir || FMath::Min(Lock,Inputs.ThrottleInput)<(Turning ? .70f : .90f) ||
-            Speed>(Turning ? 22.f : 11.f) || Alignment>(Turning ? .98f : .10f)) return false;
+        if (!WheelDrive::Pivot(Turning,Power,Gear,VehicleState.bVehicleInAir,Lock,
+            Inputs.ThrottleInput,Speed,Alignment)) return false;
 
         PowerAtLock=1.f;
         auto& W=PVehicle->Wheels;
@@ -528,16 +494,14 @@ private:
         // The rear can be light well before a large pedal request, especially
         // with engine braking. Blend in the same capped transfer earlier.
         const float Gain=Handling.Proportion*FMath::SmoothStep(Handling.BiasStart,Handling.BiasFull,Inputs.BrakeInput);
-        const float Want=Gain*((F+R)*Front/(Front+Rear)-F);
         const float Room=Chaos::TorqueMToCm(W[0].MaxBrakeTorque*(1.f-Inputs.BrakeInput));
         const float Cap=Chaos::TorqueMToCm(W[2].MaxBrakeTorque*Inputs.BrakeInput*.35f);
-        const float Move=FMath::Max(0.f,FMath::Min3(Want,Room,Cap));
+        const float Move=WheelBrakes::Transfer(Front,Rear,F,R,Gain,Room,Cap);
         // Additional front pressure for firm straight-line stops. Fade it
         // out with steering lock and at parking speed. The rear stays on
         // the normal balance map and Chaos still applies ABS per wheel.
-        const float Assist=Handling.FrontBrakeGain*FMath::SmoothStep(.41f,.60f,Inputs.BrakeInput)*
-            (1.f-FMath::SmoothStep(.10f,.50f,FMath::Abs(Inputs.SteeringInput)))*
-            FMath::SmoothStep(500.f,900.f,VehicleState.ForwardSpeed);
+        const float Assist=WheelBrakes::Assist(Handling.FrontBrakeGain,Inputs.BrakeInput,
+            Inputs.SteeringInput,VehicleState.ForwardSpeed);
         const float Extra=Chaos::TorqueMToCm(W[0].MaxBrakeTorque*Inputs.BrakeInput*Assist);
         if (Move>0.f || Extra>0.f) for (int32 I=0; I<4; ++I)
             W[I].SetBrakeTorque(W[I].GetBrakeTorque()+(I<2 ? Move+Extra : -Move),W[I].bEngineBraking);
@@ -561,28 +525,14 @@ private:
             auto& W=PVehicle->Wheels;
             const float LoadL=W[0].GetWheelLoadForce()+W[2].GetWheelLoadForce();
             const float LoadR=W[1].GetWheelLoadForce()+W[3].GetWheelLoadForce();
-            const float Transfer=FMath::Abs(LoadL-LoadR)/FMath::Max(1.f,LoadL+LoadR);
-            const float Turn=FMath::SmoothStep(.10f,.45f,Transfer);
-            // Blend back to the braking calibration as combined demand rises.
-            // Extra outside grip under heavy trail braking unloads the inside rear.
-            const float Release=1.f-FMath::SmoothStep(.05f,.35f,Inputs.BrakeInput);
-            SlowResponse=Release*(1.f-FMath::SmoothStep(2000.f,3000.f,FMath::Abs(VehicleState.ForwardSpeed)));
-            CornerResponse=SlowResponse*Turn;
-            // Keep the standing launch limit. Ease it between 9 and 17 m/s
-            // in second, and in proportion to lateral load transfer in first.
-            const float Rolling=FMath::SmoothStep(900.f,1700.f,VehicleState.ForwardSpeed);
-            const float DriveCap=1.065f+Handling.RollingDriveGain*Rolling*(Gear==2 ? 1.f : Turn);
+            Corner.Update(LoadL,LoadR,Inputs.BrakeInput,VehicleState.ForwardSpeed,Gear,Handling.RollingDriveGain);
             float Limits[4];
             for (int32 I=0; I<4; ++I) {
                 auto& Wheel=PVehicle->Wheels[I];
                 const float Grip = Wheel.GetWheelLoadForce()*Wheel.GetSurfaceFriction()*Wheel.FrictionMultiplier*SurfaceScale[I]*
-                    Handling.Grip(Wheel.GetWheelLoadForce()*.01f,I<2,CornerResponse);
-                const float Lateral = FMath::Min(.98f*Grip,float(FMath::Abs(Wheel.GetForceFromFriction().Y)));
-                const float Drive = FMath::Sqrt(FMath::Max(0.f,Grip*Grip-Lateral*Lateral));
-                // The combined tire force budget always takes precedence.
-                const float Available = Gear==1 || Gear==2 ?
-                    FMath::Min(Drive,DriveCap*Wheel.GetWheelLoadForce()) : Drive;
-                Limits[I]=Available*Wheel.Setup().WheelRadius*.97f;
+                    Handling.Grip(Wheel.GetWheelLoadForce()*.01f,I<2,Corner.Response);
+                Limits[I]=Corner.Limit(Gear,Wheel.GetWheelLoadForce(),Grip,
+                    Wheel.GetForceFromFriction().Y,Wheel.Setup().WheelRadius);
             }
             const float Front=W[0].GetDriveTorque()+W[1].GetDriveTorque();
             const float Rear=W[2].GetDriveTorque()+W[3].GetDriveTorque();
@@ -591,9 +541,7 @@ private:
             if (TurnAround(Inputs,Power,Gear,Limits)) return;
             // Engage progressively as one side runs out of traction. A symmetric
             // straight launch retains the original nominal split and launch control.
-            const float Left=Limits[0]+Limits[2], Right=Limits[1]+Limits[3];
-            const float Imbalance=FMath::Abs(Left-Right)/FMath::Max(1.f,Left+Right);
-            const float Target=Power ? FMath::SmoothStep(.25f,.65f,Imbalance) : 0.f;
+            const float Target=WheelDrive::CouplingTarget(Limits,Power);
             Coupling=FMath::Lerp(Coupling,Target,CouplingAlpha);
             if (Power && Coupling>.001f &&
                 (Handling.FrontLockNm>0.f || Handling.RearLockNm>0.f || Handling.CenterLockNm>0.f)) {
@@ -615,10 +563,7 @@ private:
             || Inputs.HandbrakeInput || Inputs.ParkingEnabled) return;
 
         const float SpeedKmh=VehicleState.VehicleWorldVelocity.Size2D()*.036f;
-        const float LowSpeed=1.f-FMath::SmoothStep(24.f,40.f,SpeedKmh);
-        const float Lock=FMath::SmoothStep(.72f,.96f,FMath::Abs(Inputs.SteeringInput));
-        const float Power=FMath::SmoothStep(.76f,.98f,Inputs.ThrottleInput);
-        PowerAtLock=LowSpeed*Lock*Power;
+        PowerAtLock=WheelDrive::PadLock(SpeedKmh,Inputs.SteeringInput,Inputs.ThrottleInput);
         if (PowerAtLock<=0.f) return;
 
         // Unload the front drive under power at full lock so it can steer. Each
@@ -672,28 +617,24 @@ private:
                     // rear tire needs additional slip to bring the tail round.
                     LimitDrive(W,I<2 ? .97f*Grip*W.GetEffectiveRadius() : TurnDriveLimit(W));
                 } else {
-                    const float Side=FMath::Min(.98f*Grip,float(FMath::Abs(W.GetForceFromFriction().Y)));
-                    LimitDrive(W,.97f*W.GetEffectiveRadius()*FMath::Sqrt(FMath::Max(0.f,Grip*Grip-Side*Side)));
+                    const float Drive=WheelDrive::AvailableDrive(Grip,W.GetForceFromFriction().Y);
+                    LimitDrive(W,.97f*W.GetEffectiveRadius()*Drive);
                 }
             }
             // The hydraulic lever bypasses the rear service-brake modulator.
             // Chaos checks this flag again inside the contact solver.
             W.ABSEnabled=ABS!=ECarAssist::Off && !(Handbrake && W.HandbrakeEnabled);
-            if (!W.ABSEnabled || ServiceBrake<=0.f || (Handbrake && W.HandbrakeEnabled) ||
-                W.bEngineBraking || !W.InContact() || FMath::Abs(W.GetRoadSpeed())<150.f ||
-                W.GetBrakeTorque()<=FMath::Abs(W.GetDriveTorque())) {
-                ABSHold[I]=0.f;
-                continue;
-            }
+            auto& Modulator=Modulators[I];
+            if (!Modulator.Begin(W.ABSEnabled,ServiceBrake,W.bEngineBraking,W.InContact(),
+                W.GetRoadSpeed(),W.GetBrakeTorque(),W.GetDriveTorque())) continue;
             PreviousOmega[I]=W.GetAngularVelocity();
             Regulate[I]=true;
-            W.ABSEnabled=ABS==ECarAssist::High || ABSHold[I]>0.f;
-            if (ABSHold[I]>0.f) {
+            W.ABSEnabled=ABS==ECarAssist::High || Modulator.Hold>0.f;
+            if (Modulator.Hold>0.f) {
                 // Ease pressure toward the torque the contact actually carried.
                 // Chaos already shares grip between braking and cornering.
                 const float Carried=FMath::Abs(W.GetForceFromFriction().X)*W.GetEffectiveRadius();
-                W.SetBrakeTorque(FMath::Lerp(W.GetBrakeTorque(),FMath::Min(Carried,W.GetBrakeTorque()),.12f));
-                ABSHold[I]=FMath::Max(0.f,ABSHold[I]-Dt);
+                W.SetBrakeTorque(Modulator.Ease(W.GetBrakeTorque(),Carried,Dt));
             }
         }
         if (TightTurn && TractionCut>0.f) {
@@ -709,34 +650,24 @@ private:
         for (int32 I=0; I<4; ++I) {
             auto& W=PVehicle->Wheels[I];
             if (!Regulate[I] || !W.InContact()) continue;
-            if (ABSHold[I]>0.f) W.bABSActivated=true;
+            if (Modulators[I].Hold>0.f) W.bABSActivated=true;
             // Chaos decays wheel speed by 10% on every combined-force clip,
             // even with its straight-line ABS cap engaged. During a release
             // the contact can spin the wheel back up, limited by tire torque
             // and wheel inertia. Leave the solved chassis forces untouched.
             const float Road=W.GetRoadSpeed();
-            if (!W.bClipping || FMath::Abs(Road)<150.f || -W.GetSlipMagnitude()/Road<=Threshold) continue;
-            ABSHold[I]=.065f;
+            if (!Modulators[I].Release(W.bClipping,Road,W.GetSlipMagnitude(),Threshold)) continue;
             W.bABSActivated=true;
-            const float Sign=FMath::Sign(Road);
             const float Radius=W.GetEffectiveRadius();
             const float Recovery=FMath::Abs(W.GetForceFromFriction().X)*Radius*Dt/W.Inertia;
-            const float Target=(1.f-Threshold)*FMath::Abs(Road)/Radius;
-            const float Omega=FMath::Min(Target,Sign*PreviousOmega[I]+Recovery);
-            const float Delta=Sign*FMath::Max(0.f,Omega-Sign*W.GetAngularVelocity());
+            const float Delta=WheelBrakes::FModulator::RecoveryDelta(Road,Threshold,Radius,Recovery,
+                PreviousOmega[I],W.GetAngularVelocity());
             W.SetAngularVelocity(W.GetAngularVelocity()+Delta);
             W.SetAngularPosition(FMath::Fmod(W.GetAngularPosition()+Delta*Dt,2.f*PI));
         }
     }
 
-    struct FRearContact
-    {
-        float Omega=0.f;
-        float Brake=0.f;
-        float Drive=0.f;
-        bool EngineBrake=false;
-        bool Active=false;
-    };
+    using FRearContact=WheelBrakes::FRearContact;
 
     // A locked rear tire skates along its local velocity. Bias the force demand
     // against that motion before Chaos limits combined grip. Keep full lever
@@ -788,13 +719,7 @@ private:
                 W.SetBrakeTorque(Locked ? SnowSkidTorque(W,Velocity,Demand,1.f) : Demand);
             }
         } else if(W.InContact()) {
-            // With the rear still turning slower than the driveline, engine
-            // drag cannot hold it at zero on a low-friction surface.
-            if(Contact.EngineBrake)Contact.Brake=0.f;
-            // Road drag spins a released wheel back up. Send that longitudinal
-            // demand through the same friction circle as the lateral force.
-            // Drive assists the spin-up before it can propel the chassis.
-            const float Needed=Gap*W.Inertia/(Radius*Dt)+Contact.Brake-FMath::Sign(Road)*Contact.Drive;
+            const float Needed=Contact.SpinUp(Gap,W.Inertia,Radius,Dt,Road);
             if(Needed<=0.f){CatchingUp=false;return {};}
             W.SetDriveTorque(0.f);
             const float Demand=FMath::Min(Needed,.97f*Limit);
@@ -811,12 +736,8 @@ private:
         // the wheel, but cannot drive it through zero in the opposite direction.
         const float Radius=W.GetEffectiveRadius();
         const float RoadTorque=-W.GetForceFromFriction().X*Radius;
-        const float Free=Contact.Omega+(RoadTorque+Contact.Drive)*Dt/W.Inertia;
-        float Omega=FMath::Sign(Free)*FMath::Max(0.f,FMath::Abs(Free)-Contact.Brake*Dt/W.Inertia);
-        if(!Handbrake && W.InContact()) {
-            const float Target=W.GetRoadSpeed()/Radius;
-            if((Target-Contact.Omega)*(Target-Omega)<0.f)Omega=Target;
-        }
+        const bool Released=!Handbrake && W.InContact();
+        const float Omega=Contact.Integrate(RoadTorque,Dt,W.Inertia,Released,Released ? W.GetRoadSpeed()/Radius : 0.f);
         W.SetAngularPosition(FMath::Fmod(W.GetAngularPosition()+(Omega-W.GetAngularVelocity())*Dt,2.f*PI));
         W.SetAngularVelocity(Omega);
         W.SetDriveTorque(Contact.Drive);
@@ -858,7 +779,7 @@ private:
         S.Rpm=PVehicle->GetEngine().GetEngineRPM();
         S.Torque=PVehicle->GetEngine().GetEngineTorque();
         S.Gear=PVehicle->GetTransmission().GetCurrentGear();
-        S.Boost=Boost;
+        S.Boost=Turbo.Boost;
         S.Coupling=Coupling;
         S.Disconnect=RearDisconnect;
         for(int32 I=0;I<4;++I) {
@@ -874,7 +795,11 @@ private:
                 Hit && PowerReading->MiniRallyRoad ? ForestContact[I].Grip : 0.f,ForestContact[I].WearMm,
                 bool(WheelState.TraceResult[I].bBlockingHit),PVehicle->Suspension[I].GetLastDisplacement(),I<2?PreBarN[I]:-1.f};
         }
-        if(!Log.Samples.Enqueue(S))++Log.Dropped;
+        if(!Log.Samples.Enqueue(S)) {
+                ++Log.Dropped;
+                // Only one marker may be in flight. Keep it for the next accepted step.
+                if(S.Marker)Log.Marker.Store(S.Marker);
+            }
     }
 
     void ApplyWheelFrictionForces(float DeltaTime) override
@@ -889,10 +814,7 @@ private:
             // Build rear slip only when the tread actually spins under power.
             const float SpinSpeed=FMath::Max(Left.InContact() ? Left.GetSlipMagnitude() : 0.f,
                 Right.InContact() ? Right.GetSlipMagnitude() : 0.f);
-            const float Target=PowerAtLock*FMath::SmoothStep(4.f,55.f,SpinSpeed);
-            const float Time=Target>RearSlide ? .07f : bRace ? .085f : .30f;
-            RearSlide=FMath::Lerp(RearSlide,Target,1.f-FMath::Exp(-DeltaTime/Time));
-            if (Target==0.f && RearSlide<.001f) RearSlide=0.f;
+            RearSlide=WheelDrive::Slide(RearSlide,PowerAtLock,SpinSpeed,bRace,DeltaTime);
         }
         // Match the torque limiter and the contact solver. Restore each
         // multiplier afterwards so no scaling accumulates between steps.
@@ -910,29 +832,18 @@ private:
                 // Require firm service pressure AND measured wheel slowdown.
                 // The lever bypasses ABS and retains its spin-up on release.
                 const bool Dirt=TireType==ECarTire::Dirt && DirtBalance!=EDirtBalance::Stable;
-                const float PedalLock=Dirt && ABS==ECarAssist::Off && !W.bEngineBraking &&
-                    W.GetBrakeTorque()>FMath::Abs(W.GetDriveTorque()) ? FMath::SmoothStep(.25f,.75f,ServiceBrake) : 0.f;
+                const bool PedalEligible=Dirt && ABS==ECarAssist::Off && !W.bEngineBraking &&
+                    W.GetBrakeTorque()>FMath::Abs(W.GetDriveTorque());
                 const float Road=W.GetRoadSpeed();
                 const float Slip=W.InContact() && FMath::Abs(Road)>250.f ? -W.GetSlipMagnitude()/Road : 0.f;
-                const float Target=(Handbrake || Recovering[I-2] ? 1.f : PedalLock)*FMath::SmoothStep(.12f,.88f,Slip);
-                float& Lock=LockedTread[I-2];
-                Lock=FMath::Lerp(Lock,Target,1.f-FMath::Exp(-DeltaTime/(Target>Lock ? .045f : .075f)));
-                // A locked dirt tire initially skates along its path. Restore
-                // lateral resistance progressively as it slides broadside.
-                // Scale demand only, leaving the combined force cap intact.
+                auto& Tread=Treads[I-2];
+                Tread.Update(Handbrake || Recovering[I-2],PedalEligible,ServiceBrake,Slip,DeltaTime);
                 const float Angle=FMath::Abs(FMath::RadiansToDegrees(W.GetSlipAngle()));
-                if (Dirt) {
-                    const float Loss=FMath::Lerp(.94f,.07f,FMath::SmoothStep(2.f,12.f,Angle));
-                    W.LateralSlipGraphMultiplier*=1.f-Loss*Lock;
-                    W.CorneringStiffness*=1.f-Loss*Lock;
-                } else {
-                    W.LateralSlipGraphMultiplier*=1.f-Lock*FMath::Lerp(.47f,.07f,FMath::SmoothStep(4.f,13.f,Angle));
-                    W.CorneringStiffness*=1.f-Lock*FMath::Lerp(.29f,.06f,FMath::SmoothStep(3.f,8.f,Angle));
-                }
+                Tread.Apply(Dirt,Angle,W.LateralSlipGraphMultiplier,W.CorneringStiffness);
             }
             if (bRace) {
-                W.LateralSlipGraphMultiplier*=Handling.LateralResponse(W.GetWheelLoadForce()*.01f,I<2,SlowResponse);
-                W.FrictionMultiplier*=SurfaceScale[I]*Handling.Grip(W.GetWheelLoadForce()*.01f,I<2,CornerResponse);
+                W.LateralSlipGraphMultiplier*=Handling.LateralResponse(W.GetWheelLoadForce()*.01f,I<2,Corner.Slow);
+                W.FrictionMultiplier*=SurfaceScale[I]*Handling.Grip(W.GetWheelLoadForce()*.01f,I<2,Corner.Response);
                 if (I>=2) {
                     const float Spin=FMath::SmoothStep(10.f,100.f,W.GetSlipMagnitude());
                     W.FrictionMultiplier*=1.f-(.12f+.41f*Spin)*RearSlide;

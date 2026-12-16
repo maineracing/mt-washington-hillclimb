@@ -125,6 +125,7 @@ export async function software(canvas,road) {
   const [rear,turn]=await Promise.all([picture('chase'),picture('corner')])
   let sky,forest=[]
   function resize(){
+    if(!(innerWidth>0&&innerHeight>0))return
     const scale=Math.min(devicePixelRatio,1.5,1600/innerWidth)
     canvas.width=innerWidth*scale;canvas.height=innerHeight*scale
     sky=panorama(1800,810,false)

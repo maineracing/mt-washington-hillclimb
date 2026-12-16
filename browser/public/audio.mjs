@@ -2,7 +2,8 @@
 export class Engine{
   start(){
     if(!window.AudioContext)return
-    if(this.ctx){this.ctx.resume();return}
+    clearTimeout(this.timer)
+    if(this.ctx){this.ctx.resume().catch(()=>{});return}
     const ctx=this.ctx=new AudioContext()
     const gain=this.gain=ctx.createGain(),filter=this.filter=ctx.createBiquadFilter()
     filter.type='lowpass';filter.connect(gain);gain.gain.value=0;gain.connect(ctx.destination)
@@ -20,7 +21,10 @@ export class Engine{
     wind.buffer=clip;wind.loop=true;wind.connect(level);level.connect(filter);wind.start()
   }
   silence(){
-    if(this.ctx)this.gain.gain.setTargetAtTime(0,this.ctx.currentTime,.015)
+    if(!this.ctx)return
+    clearTimeout(this.timer)
+    this.gain.gain.setTargetAtTime(0,this.ctx.currentTime,.015)
+    this.timer=setTimeout(()=>this.ctx.suspend().catch(()=>{}),100)
   }
   play(run){
     if(!this.ctx)return

@@ -1,4 +1,5 @@
 #include "CarRallyStage.h"
+#include "CarRoadSurface.h"
 #include "CarHillClimb.h"
 #include "CarRallyKit.h"
 #include "CarRallyMesh.h"
@@ -278,8 +279,8 @@ ACarHillCourse* Spawn(UWorld* World,const FCarRoute& Route)
     FPack Pack;
     if (!Pack.Read(Route.StageFile,true) || Pack.Key!=Route.Key || Pack.Length!=Route.LengthM) return nullptr;
     auto* Gravel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Gravel.M_Gravel"));
-    auto* Loose=LoadObject<UPhysicalMaterial>(nullptr,TEXT("/Game/VehicleLab/HillClimb/PM_LooseGravel.PM_LooseGravel"));
-    auto* Soil=LoadObject<UPhysicalMaterial>(nullptr,TEXT("/Game/VehicleLab/HillClimb/PM_OffRoad.PM_OffRoad"));
+    auto* Loose=LoadObject<UPhysicalMaterial>(nullptr,CarRoadSurface::GravelPath);
+    auto* Soil=LoadObject<UPhysicalMaterial>(nullptr,CarRoadSurface::SoilPath);
     if (!Gravel || !Loose || !Soil) return nullptr;
     auto* Course=World->SpawnActor<ACarHillCourse>(FVector(0,3000000,0),FRotator::ZeroRotator);
     if (!Course) return nullptr;

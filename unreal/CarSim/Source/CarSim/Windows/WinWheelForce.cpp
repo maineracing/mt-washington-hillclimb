@@ -1,4 +1,5 @@
 #include "WinWheelForce.h"
+#include "../CarRoadSurface.h"
 #include "../CarLab.h"
 #include "../CarMovement.h"
 #include "../MiniRallyRoad.h"
@@ -12,7 +13,6 @@ FWheelForceInput FWheelForceInput::Read(const ACarPawn& Car)
     Input.Speed=FMath::Abs(Movement->GetForwardSpeed())*.01f;
     if(Movement->PowerReading) Input.FrontUse=Movement->PowerReading->FrontUse.Load();
     float RearLoad=0;
-    static const FName Gravel(TEXT("PM_LooseGravel")), Dirt(TEXT("PM_OffRoad"));
     for (int32 I=0; I<4; ++I) {
         const auto Corner=Car.ReadCorner(I);
         if (!Corner.Valid || !Corner.InContact || Corner.LoadN<=0.f) continue;
@@ -23,8 +23,8 @@ FWheelForceInput FWheelForceInput::Read(const ACarPawn& Car)
         Tire.StrokeM=.01f*(Wheel->SuspensionMaxRaise+Wheel->SuspensionMaxDrop);
         const auto& State=Movement->GetWheelState(I);
         const auto* Surface=State.PhysMaterial.Get();
-        if (Surface && Surface->GetFName()==Gravel) Tire.Roughness=1.f;
-        else if (Surface && Surface->GetFName()==Dirt) Tire.Roughness=.8f;
+        if (Surface && Surface->GetFName()==CarRoadSurface::Gravel()) Tire.Roughness=1.f;
+        else if (Surface && Surface->GetFName()==CarRoadSurface::Soil()) Tire.Roughness=.8f;
 
         if (Car.OnRally() && Car.MiniRallyRoad) {
             const auto Cell=Car.MiniRallyRoad->Contact(State.ContactPoint);

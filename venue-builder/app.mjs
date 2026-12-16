@@ -1,6 +1,6 @@
-import {measuredRoutes, checkObjects, addHill, exportManifest, exportDocuments, withPlacements} from './model.mjs';
+import {stripPosition, measuredRoutes, checkObjects, addHill, exportManifest, exportDocuments, withPlacements} from './model.mjs';
 
-import {renderProp} from './preview.mjs';
+import {drawPreview,renderProp} from './preview.mjs';
 
 const $ = id => document.getElementById(id);
 function el(tag, cls, text='') {
@@ -10,7 +10,28 @@ function el(tag, cls, text='') {
   return node;
 }
 let manifest, models, assets, route, asset, selected, span, notice;
-const history = [];
+const history = [], future = [];
+let exported;
+const state = () => ({manifest:structuredClone(manifest),key:$('route').value});
+function fingerprints() {
+  const {base,kit}=exportDocuments(manifest,assets);
+  return {base:JSON.stringify(base),kit:JSON.stringify(kit)};
+}
+function syncChanges() {
+  const current=fingerprints();
+  const pending=[];
+  if (current.base!==exported.base) pending.push('venues.json');
+  if (current.kit!==exported.kit) pending.push('placements.json');
+  $('pending').textContent=pending.length ? 'Unexported · '+pending.join(' + ') : '';
+  $('undo').disabled=!history.length;
+  $('redo').disabled=!future.length;
+  if (pending.length) window.addEventListener('beforeunload',warn);
+  else window.removeEventListener('beforeunload',warn);
+}
+function warn(event) {
+  event.preventDefault();
+  event.returnValue=true;
+}
 const objects = () => route.objects ?? [];
 const lookup = id => assets.find(item => item.id === id);
 function message(text) {
@@ -42,9 +63,17 @@ function icon(item) {
   return node;
 }
 function snapshot() {
-  history.push({manifest:structuredClone(manifest), key:$('route').value});
+  history.push(state());
+  future.length=0;
   if (history.length > 40) history.shift();
-  $('undo').disabled = false;
+}
+function restore(from,to) {
+  if (!from.length) return;
+  to.push(state());
+  const prev=from.pop();
+  manifest=prev.manifest;
+  openRoute(prev.key);
+  syncChanges();
 }
 function openRoute(key) {
   const routes = measuredRoutes(manifest);
@@ -68,6 +97,7 @@ function draft() {
   return obj;
 }
 function edit(index, item) {
+  $('editError').textContent='';
   selected = index;
   const current = objects()[index];
   asset = item || lookup(current?.asset) || asset || assets[0];
@@ -96,6 +126,9 @@ function edit(index, item) {
   for (const button of $('library').children)
     button.setAttribute('aria-pressed',button.dataset.id===asset.id);
   draw();
+  renderList();
+}
+function renderList() {
   $('count').textContent = objects().length;
   const rows = objects().map((obj,i) => {
     const item = lookup(obj.asset);
@@ -120,12 +153,35 @@ function zoom(factor) {
   center(Number.isFinite(focus) ? focus : 0);
   draw();
 }
+let drag=null,suppressClick=false;
+$('strip').addEventListener('pointerdown',()=>{if(!drag)suppressClick=false;},true);
+$('strip').addEventListener('click',event=>{
+  if(suppressClick && event.detail>0){
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    suppressClick=false;
+  }
+},true);
+function cancelDrag(consumeClick=true) {
+  if(!drag)return;
+  const {node,id,left,top}=drag;
+  suppressClick=consumeClick;
+  drag=null;
+  node.style.left=left;
+  node.style.top=top;
+  node.classList.remove('dragging');
+  $('position').textContent='';
+  if(node.hasPointerCapture(id))node.releasePointerCapture(id);
+}
+window.addEventListener('blur',()=>cancelDrag());
+
 function draw() {
+  cancelDrag();
   const strip = $('strip'), start = startM(), end = start+span;
   $('distance').textContent = Math.round(start)+' – '+Math.round(end)+' m';
   $('pan').disabled = $('zoomOut').disabled = span===route.length_m;
   $('zoomIn').disabled = span<=20;
-  strip.replaceChildren(el('span','edge','RIGHT  +'));
+  strip.replaceChildren(el('span','edge left','LEFT  −'),el('span','edge','RIGHT  +'));
   for (let i=0;i<=5;i++) {
     const tick=el('span','tick',Math.round(start+i*span/5)+'');
     tick.style.left=i*20+'%';
@@ -133,51 +189,131 @@ function draw() {
   }
   const proposed=draft();
   const range=Math.max(12,Math.abs(proposed.offset_m)||0,...objects().map(o=>Math.abs(o.offset_m)));
+  const step=event=>event.shiftKey ? .1 : Number($('snap').value);
+  function place(node,obj) {
+    node.style.left=(obj.station_m-start)*100/span+'%';
+    node.style.top=(50+Math.max(-1,Math.min(1,obj.offset_m/range))*36)+'%';
+  }
+  function positionDraft(pos) {
+    $('station').value=pos.station_m;
+    $('offset').value=pos.offset_m;
+    $('editError').textContent='';
+    draw();
+  }
   function marker(obj,i) {
     if (!(obj.station_m>=start && obj.station_m<=end && Number.isFinite(obj.offset_m))) return;
     const item=lookup(obj.asset);
     const node=el(i<0?'span':'button', i<0?'marker draft':'marker');
     node.append(icon(item));
-    node.style.left=(obj.station_m-start)*100/span+'%';
-    node.style.top=(50+Math.max(-1,Math.min(1,obj.offset_m/range))*36)+'%';
+    place(node,obj);
     node.title=item.name+' · '+obj.station_m+' m · '+obj.offset_m+' m';
     node.setAttribute('aria-label',node.title);
-    if (i>=0) node.onclick=event=>{event.stopPropagation();edit(i);};
+    node.onclick=event=>{event.stopPropagation();if(i>=0)edit(i);};
+    node.ondragstart=()=>false;
+    node.onpointerdown=event=>{
+      if(event.button!==0 || !event.isPrimary || drag)return;
+      const rect=strip.getBoundingClientRect();
+      if(!rect.width||!rect.height)return;
+      event.preventDefault(); // Suppress the browser's native image drag.
+      node.setPointerCapture(event.pointerId);
+      drag={node,id:event.pointerId,x:event.clientX,y:event.clientY,rect,
+        left:node.style.left,top:node.style.top,moved:false};
+    };
+    const owns=event=>drag?.node===node && drag.id===event.pointerId;
+    function move(event) {
+      if(!owns(event))return;
+      const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+      if(!drag.moved && Math.hypot(dx,dy)<4)return;
+      drag.moved=true;
+      // Retain the original grab point instead of jumping to the pointer.
+      const x=(obj.station_m-start)/span+dx/drag.rect.width;
+      const y=.5+obj.offset_m*.36/range+dy/drag.rect.height;
+      const pos=stripPosition(x,y,start,span,range,route.length_m,step(event));
+      place(node,pos);
+      node.classList.add('dragging');
+      $('position').textContent=pos.station_m+' m · offset '+pos.offset_m+' m';
+      return pos;
+    }
+    node.onpointermove=move;
+    node.onpointercancel=node.onlostpointercapture=event=>{if(owns(event))cancelDrag();};
+    node.onpointerup=event=>{
+      if(!owns(event))return;
+      const pos=move(event);
+      // A pointer release may dispatch a click on the parent after redraw.
+      cancelDrag(Boolean(pos));
+      if(!pos)return;
+      if(pos.station_m===obj.station_m && pos.offset_m===obj.offset_m)return;
+      if(i<0){positionDraft(pos);return;}
+      const next=objects().slice();
+      next[i]={...obj,...pos};
+      commit(next,true);
+    };
     strip.append(node);
   }
   objects().forEach((obj,i)=>{if(i!==selected) marker(obj,i);});
   marker(proposed,-1);
   strip.onclick=event=>{
+    if(suppressClick || drag)return;
     const rect=strip.getBoundingClientRect();
-    $('station').value= Math.min(route.length_m,Math.max(0,Math.round((start+span*(event.clientX-rect.left)/rect.width)*10)/10));
-    $('offset').value=Math.max(-100,Math.min(100,Math.round(((event.clientY-rect.top)/rect.height-.5)*range/.36*10)/10));
-    draw();
+    if(!rect.width||!rect.height)return;
+    positionDraft(stripPosition((event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height,
+      start,span,range,route.length_m,step(event)));
   };
 }
-function commit(next) {
-  try { checkObjects(route,next,assets); } catch(error) {message(error.message);return;}
+function commit(next,keepDraft=false) {
+  try { checkObjects(route,next,assets); } catch(error) {$('editError').textContent=error.message;return;}
   snapshot();
-  route.objects=next;
-  edit(-1);
+  if(next.length) route.objects=next;
+  else delete route.objects;
+  syncChanges();
+  if(keepDraft) {
+    // A drag of another object must not discard unsaved form fields.
+    $('editError').textContent='';
+    draw();
+    renderList();
+  } else edit(-1);
 }
-let previewRequest=0;
-async function updatePreview() {
-  const request=++previewRequest;
-  const yaw=$('yaw').valueAsNumber || 0;
-  if (asset.type==='rally') $('preview').src=renderProp(asset,models[asset.id],yaw,true);
-  if (asset.type!=='rallykit') return;
-  const item=asset;
-  try {
-    if(!models[item.id]) {
-      $('preview').src='/rallykit/'+item.thumbnail+'.png';
-      const response=await fetch('/rallykit/'+item.hash+'.rkm');
+const pendingModels=new Map();
+function loadModel(item) {
+  if(!pendingModels.has(item.id)) {
+    const request=fetch('/rallykit/'+item.hash+'.rkm').then(async response=>{
       if(!response.ok) throw Error();
-      models[item.id]=new DataView(await response.arrayBuffer());
-    }
-    if(request===previewRequest) $('preview').src=renderProp(item,models[item.id],yaw,true);
-  } catch {
-    if(request===previewRequest) message('Unable to preview '+item.name+'. Check the RallyKit import.');
+      return new DataView(await response.arrayBuffer());
+    }).finally(()=>pendingModels.delete(item.id));
+    pendingModels.set(item.id,request);
   }
+  return pendingModels.get(item.id);
+}
+
+let previewRequest=0,previewFrame=null;
+function updatePreview() {
+  const request=++previewRequest;
+  if(previewFrame!==null)cancelAnimationFrame(previewFrame);
+  previewFrame=requestAnimationFrame(async ()=>{
+    previewFrame=null;
+    const canvas=$('previewCanvas'),image=$('preview'),item=asset;
+    if(item.type!=='rally' && item.type!=='rallykit')return;
+    image.hidden=true;
+    const yaw=$('yaw').valueAsNumber || 0;
+    try {
+      if(item.type==='rallykit' && !models[item.id]) {
+        canvas.hidden=true;
+        const thumbnail='/rallykit/'+item.thumbnail+'.png';
+        if(image.getAttribute('src')!==thumbnail)image.src=thumbnail;
+        image.hidden=false;
+        models[item.id]=await loadModel(item);
+      }
+      if(request!==previewRequest)return;
+      drawPreview(canvas,item,models[item.id],yaw);
+      image.hidden=true;
+      canvas.hidden=false;
+    } catch {
+      if(request===previewRequest) {
+        canvas.hidden=true;
+        message('Unable to preview '+item.name+'. Check the model and reselect it.');
+      }
+    }
+  });
 }
 function filterAssets() {
   const query=$('search').value.toLowerCase().trim();
@@ -199,7 +335,16 @@ function filterAssets() {
 $('search').oninput=filterAssets;
 $('group').onchange=filterAssets;
 $('collection').onchange=()=>{ $('group').value=''; filterAssets(); };
-$('edit').oninput=draw;
+$('edit').oninput=()=>{ $('editError').textContent='';draw(); };
+$('edit').addEventListener('invalid',event=>{
+  $('editError').textContent=event.target.validationMessage;
+},true);
+$('duplicate').onclick=()=>{
+  const original=objects()[selected];
+  if(!original)return;
+  const station_m=Math.round((original.station_m+10)*1e9)/1e9;
+  commit([...objects(),{...original,station_m}]);
+};
 $('yaw').oninput=updatePreview;
 $('edit').onsubmit=event=>{
   event.preventDefault();
@@ -213,12 +358,27 @@ $('route').onchange=()=>openRoute($('route').value);
 $('zoomIn').onclick=()=>zoom(.5);
 $('zoomOut').onclick=()=>zoom(2);
 $('pan').oninput=draw;
-$('undo').onclick=()=>{
-  const prev=history.pop();
-  manifest=prev.manifest;
-  openRoute(prev.key);
-  $('undo').disabled=!history.length;
-};
+$('undo').onclick=()=>restore(history,future);
+$('redo').onclick=()=>restore(future,history);
+document.addEventListener('keydown',event=>{
+  if(!route || $('hill').open || event.isComposing || event.altKey || event.defaultPrevented)return;
+  if(drag){
+    if(event.key==='Escape'){event.preventDefault();cancelDrag();}
+    return;
+  }
+  if(event.target.isContentEditable || event.target.closest?.('input,textarea,select'))return;
+  const key=event.key.toLowerCase();
+  if(event.ctrlKey || event.metaKey){
+    if(key!=='z' && key!=='y')return;
+    event.preventDefault();
+    $(key==='y'||event.shiftKey?'redo':'undo').click();
+  }else if(key==='escape'){
+    edit(-1);
+  }else if(key==='delete' && selected>=0 && !event.repeat){
+    event.preventDefault();
+    $('remove').click();
+  }
+});
 $('new').onclick=()=>{$('hillError').textContent=''; $('hill').showModal();};
 $('close').onclick=()=>$('hill').close();
 $('hillForm').onsubmit=event=>{
@@ -229,6 +389,7 @@ $('hillForm').onsubmit=event=>{
     snapshot();
     manifest=next;
     openRoute(key);
+    syncChanges();
     $('hill').close();
     event.target.reset();
   } catch(error) { $('hillError').textContent=error.message; }
@@ -243,17 +404,24 @@ function download(kit) {
     link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
     link.download=kit?'placements.json':'venues.json';
     link.click();
+    exported[kit?'kit':'base']=JSON.stringify(kit?docs.kit:docs.base);
+    syncChanges();
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
     message(kit?'Exported RallyKit placements for all routes.':
       docs.kit.routes.length?'Exported base venues. Export placements.json for RallyKit objects too.':'Exported saved base venues.');
   } catch(error) { message(error.message); }
 };
 try {
-  const load=async path=>(await fetch(path)).json();
+  async function load(path) {
+    const response=await fetch(path);
+    if(!response.ok) throw Error('Cannot load '+path+' (HTTP '+response.status+').');
+    try { return await response.json(); }
+    catch { throw Error('Invalid JSON in '+path+'.'); }
+  }
   const catalog=await load('/shared-assets.json');
   manifest=await load('/venues.json');
   exportManifest(manifest,catalog.assets);
-  const kit=await load('/rallykit.json').catch(()=>({assets:[],warning:'RallyKit unavailable.'}));
+  const kit=await load('/rallykit.json').catch(error=>({assets:[],warning:'RallyKit unavailable. '+error.message}));
   assets=[...catalog.assets,...kit.assets];
   if(kit.assets.length) {
     for(const id of ['kitGuide','collection','kitExport']) $(id).hidden=false;
@@ -261,7 +429,7 @@ try {
       $('collection').add(new Option('RallyKit · '+name,name));
     if(kit.placements) {
       try { manifest=withPlacements(manifest,assets,kit.placements); }
-      catch { kit.warning='Unable to load placements.json. Check the routes and asset IDs before replacing it.'; }
+      catch(error) { kit.warning='Unable to load placements.json. '+error.message; }
     }
   }
   if(kit.warning) {
@@ -292,6 +460,8 @@ try {
   filterAssets();
   asset=lookup('rally.chevron-left');
   openRoute('maineracing.mini-rally/forest');
+  exported=fingerprints();
+  syncChanges();
   $('export').disabled=false;
   $('message').textContent='';
   document.querySelector('main').hidden=false;

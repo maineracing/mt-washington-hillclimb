@@ -1,4 +1,5 @@
 #include "CarTireEffects.h"
+#include "CarRoadSurface.h"
 #include "CarDirtGround.h"
 #include "CarLab.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -17,9 +18,8 @@ namespace
     bool LooseSurface(const ACarPawn& Car, const FWheelStatus& Wheel)
     {
         if (Car.HillCourse || Car.OnLooseCourse()) {
-            static const FName Gravel(TEXT("PM_LooseGravel")), Soil(TEXT("PM_OffRoad"));
             const auto* Surface=Wheel.PhysMaterial.Get();
-            return Surface && (Surface->GetFName()==Gravel || Surface->GetFName()==Soil);
+            return Surface && (Surface->GetFName()==CarRoadSurface::Gravel() || Surface->GetFName()==CarRoadSurface::Soil());
         }
         // The facility's grass and road share the default physical material.
         // Query the surface at the patch without changing the lab's grip calibration.
@@ -275,9 +275,8 @@ void UCarTireEffects::Update(ACarPawn& Car, float Delta, uint8 LooseWheels)
         const bool Trail=Loose && (Car.OnLooseCourse() || Car.HillCourse);
         const float Wet=Car.bDirtPad ? DirtGround::Wetness(W.ContactPoint) : 0.f;
         const bool Water=Wet>.015f && !Car.OnSnow();
-        static const FName Gravel(TEXT("PM_LooseGravel"));
         const ETrace Trace=!Trail ? ETrace::Rubber : Car.OnSnow() ? ETrace::Snow :
-            W.PhysMaterial.IsValid() && W.PhysMaterial->GetFName()==Gravel ? ETrace::Gravel : ETrace::Soil;
+            W.PhysMaterial.IsValid() && W.PhysMaterial->GetFName()==CarRoadSurface::Gravel() ? ETrace::Gravel : ETrace::Soil;
         if(Tire.Trace!=Trace) {
             Tire.Ink=0;
             Tire.Trace=Trace;

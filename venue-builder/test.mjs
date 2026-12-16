@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {measuredRoutes, addHill, checkObjects, exportManifest} from './model.mjs';
+import {stripPosition, measuredRoutes, addHill, checkObjects, exportManifest} from './model.mjs';
+
+// Absolute station grid under zoom, negative offsets, fractional route end and schema bounds.
+assert.deepEqual(stripPosition(.25,.32,101,30,12,200,1),{station_m:109,offset_m:-6});
+assert.deepEqual(stripPosition(.25,.68,101,30,12,200,.5),{station_m:108.5,offset_m:6});
+assert.deepEqual(stripPosition(2,2,0,45,80,45.3,5),{station_m:45.3,offset_m:100});
+assert.deepEqual(stripPosition(-1,-1,0,45,80,45.3,5),{station_m:0,offset_m:-100});
+assert.deepEqual(stripPosition(.125,.5,0,10,12,10,.1),{station_m:1.3,offset_m:0});
+
+assert.deepEqual(stripPosition(.15,.5,0,1,12,1,.1),{station_m:.2,offset_m:0});
 
 const read = async path => JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
 const base = await read('../unreal/CarSim/Content/Data/venues.json');

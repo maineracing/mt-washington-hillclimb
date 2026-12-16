@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
 #include "WinWheelForce.h"
 
 class ACarPawn;
@@ -52,6 +53,8 @@ struct FWinWheel
     bool Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height);
     bool Test(ACarPawn& Car, float Seconds, FJsonObject& Report);
     bool Driving = false;
+    void Navigate(ACarPawn& Car, FKey Key);
+    FName FocusedButton() const { return Focus; }
 
 private:
     enum class EStep { Idle, Rest, Left, Right, Gas, Brake, Clutch };
@@ -68,6 +71,10 @@ private:
     FString WheelId, PedalId, WheelName, PedalName, Message;
     FString Directory;
     bool Panel = false, Connected = false, Enabled = false, Armed = false, TestStarted = false;
+    TArray<FName> Navigation;
+    FName Focus;
+    TWeakObjectPtr<class APlayerController> PanelOwner;
+    TWeakObjectPtr<class UInputComponent> PanelInput;
     int32 Listening = -1;
     double NextScan = 0;
     FString ProfilePath() const;

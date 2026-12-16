@@ -1,4 +1,4 @@
-import {readFile,writeFile,mkdir,rename,realpath,stat} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,rename,unlink,realpath,stat} from 'node:fs/promises';
 import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
@@ -82,8 +82,13 @@ export async function importKit(project,destination=libraryDir) {
   }
   // Only switch catalogs after the entire import succeeds. Never touch user placements.
   const temp=join(destination,randomUUID()+'.tmp');
-  await writeFile(temp,JSON.stringify({schema_version:1,library:'rallykit',assets},null,2)+'\n');
-  await rename(temp,join(destination,'catalog.json'));
+  try {
+    await writeFile(temp,JSON.stringify({schema_version:1,library:'rallykit',assets},null,2)+'\n');
+    await rename(temp,join(destination,'catalog.json'));
+  } catch(error) {
+    await unlink(temp).catch(()=>{});
+    throw error;
+  }
   return assets;
 }
 

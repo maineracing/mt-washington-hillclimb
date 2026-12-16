@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarSettingsFile.h"
 #include "CarVenues.h"
 #include "MiniRallyRoad.h"
 #include "CarPresets.h"
@@ -101,12 +102,7 @@ bool ReadProfile(const FJsonObject& O,EDirtBalance& Balance,bool& Race) {
 bool WriteJson(const FString& Path,TSharedRef<FJsonObject> Object){
     FString Data;auto Writer=TJsonWriterFactory<>::Create(&Data);
     if(!FJsonSerializer::Serialize(Object,Writer))return false;
-    IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path),true);
-    const FString Temp=Path+TEXT(".")+FGuid::NewGuid().ToString(EGuidFormats::Digits)+TEXT(".tmp");
-    if(FFileHelper::SaveStringToFile(Data,*Temp,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-        && IFileManager::Get().Move(*Path,*Temp,true,true))return true;
-    IFileManager::Get().Delete(*Temp);
-    return false;
+    return CarSettings::Save(Path,Data);
 }
 bool ParseSetup(const TSharedPtr<FJsonObject>& O,TArray<float>& Parsed,FCarDriverAids& Aids,ECarTire& Tires){
     EDirtBalance Balance;bool Race=true;
@@ -196,6 +192,28 @@ float ACarPawn::EstimatedAxleFrequencyHz(bool Front) const {
     const float CornerMass=VehicleMassKg*(Front?FrontWeightFraction:1-FrontWeightFraction)/2;
     return FMath::Sqrt((Front?FrontSpringRate:RearSpringRate)/CornerMass)/(2*PI);
 }
+// Only fields persisted by SetupJson count. Audio preferences are saved separately.
+void ACarPawn::RememberSetup(){
+    SavedSetupValues.Reset(SetupCount+5);
+    for(const auto& Field:Fields)SavedSetupValues.Add(this->*Field.Value);
+    SavedSetupValues.Add(float(TireType));
+    SavedSetupValues.Add(float(DirtBalance));
+    SavedSetupValues.Add(float(DriverAids.Traction));
+    SavedSetupValues.Add(float(DriverAids.ABS));
+    SavedSetupValues.Add(float(bRaceHill));
+}
+
+bool ACarPawn::SetupModified() const {
+    if(SavedSetupValues.Num()!=SetupCount+5)return false;
+    for(int I=0;I<SetupCount;++I)
+        if(!FMath::IsNearlyEqual(this->*Fields[I].Value,SavedSetupValues[I],1.e-5f))return true;
+    return SavedSetupValues[SetupCount]!=float(TireType) ||
+        SavedSetupValues[SetupCount+1]!=float(DirtBalance) ||
+        SavedSetupValues[SetupCount+2]!=float(DriverAids.Traction) ||
+        SavedSetupValues[SetupCount+3]!=float(DriverAids.ABS) ||
+        SavedSetupValues[SetupCount+4]!=float(bRaceHill);
+}
+
 void ACarPawn::AdjustSetup(int Direction){
     if(!bSetupOpen)return;
     if (SetupRow<0 || SetupRow>=GarageRowCount) return;
@@ -247,7 +265,13 @@ void ACarPawn::AdjustSetup(int Direction){
         return;
     }
     const auto& F=Fields[FMath::Clamp(SetupRow,0,SetupCount-1)];
-    this->*F.Value=FMath::Clamp(this->*F.Value+Direction*F.Step,F.Min,F.Max);
+    if(F.Value==&ACarPawn::VehicleMassKg || F.Value==&ACarPawn::FrontSpringRate || F.Value==&ACarPawn::RearSpringRate){
+        const auto* PC=Cast<APlayerController>(GetController());
+        if(PC && (PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift)))Direction*=5;
+    }
+    const float Next=FMath::Clamp(this->*F.Value+Direction*F.Step,F.Min,F.Max);
+    if(Next==this->*F.Value)return;
+    this->*F.Value=Next;
     ResetCar();GarageMessage=TEXT("Setup changed. Save the slot to keep this configuration.");
 }
 TSharedRef<FJsonObject> ACarPawn::SetupJson() const {
@@ -392,19 +416,27 @@ void ACarPawn::RefreshSlots(){
 void ACarPawn::SaveSetup(){
     if(bHistoryOpen || bBenchRunning)return;
     const FString Path=SlotPath(SetupSlot);
-    if(!bConfirmSave && IFileManager::Get().FileExists(*Path)) {
+    const bool Occupied=IFileManager::Get().FileExists(*Path);
+    const auto Destination=Occupied ? ReadJson(Path) : TSharedPtr<FJsonObject>();
+    FString Name=Destination.IsValid() ? SavedName(*Destination) : FString();
+    if(Name.IsEmpty()) {
+        const bool Preset=NamedSlot==INDEX_NONE && !SetupTitle.IsEmpty();
+        Name=Preset ? SetupTitle : DefaultTitle(bRaceHill,TireType,DirtBalance);
+    }
+    if(Occupied && (!bConfirmSave || ConfirmSlot!=SetupSlot || ConfirmTitle!=Name)) {
         if(QuickPage!=EQuickPage::Setups) OpenSetups();
         if(QuickPage==EQuickPage::Setups) {
             bConfirmSave=true;
-            SlotMessage=FString::Printf(TEXT("Replace setup %d? Press Save again to confirm."),SetupSlot+1);
+            ConfirmSlot=SetupSlot;
+            ConfirmTitle=Name;
+            SlotMessage=FString::Printf(TEXT("Replace %d / %s? Press Save again."),SetupSlot+1,*Name);
         }
         return;
     }
     const auto Saved=SetupJson();
-    const FString Name=SetupTitle.IsEmpty()?DefaultTitle(bRaceHill,TireType,DirtBalance):SetupTitle;
     Saved->SetStringField(TEXT("setup_name"),Name);
     const bool Written=WriteJson(SlotPath(SetupSlot,true),Saved);
-    if(Written)NamedSlot=SetupSlot;
+    if(Written){NamedSlot=SetupSlot;SetupTitle=Name;RememberSetup();}
     SlotMessage=GarageMessage=Written?
         FString::Printf(TEXT("Saved slot %d    %s"),SetupSlot+1,*Name):TEXT("Could not save the setup.");
     RefreshSlots();
@@ -413,7 +445,7 @@ void ACarPawn::LoadSetup(){
     if(bHistoryOpen || bBenchRunning)return;
     bConfirmSave=false;
     const bool Loaded=LoadSetupFile(SlotPath(SetupSlot));
-    if(Loaded)NamedSlot=SetupSlot;
+    if(Loaded){NamedSlot=SetupSlot;RememberSetup();}
     SlotMessage=GarageMessage=Loaded?FString::Printf(TEXT("Loaded setup %d."),SetupSlot+1):TEXT("Slot empty or incompatible. Current setup was kept.");
 }
 void ACarPawn::ApplyPreset(int32 Index){

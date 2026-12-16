@@ -1,16 +1,20 @@
 // Small orthographic previews of the same flat-shaded faces used by Unreal.
 // Keep a depth buffer so lettering, cutouts and railings remain visible.
 const cache=new Map();
-export function renderProp(item,model,yaw=0,large=false) {
-  if (!large && cache.has(item.id)) return cache.get(item.id);
-  const canvas=document.createElement('canvas');
-  const w=canvas.width=large?520:112, h=canvas.height=large?240:112;
-  const ctx=canvas.getContext('2d'), image=ctx.createImageData(w,h);
-  image.data.set(rasterize(item,model,yaw,w,h));
-  ctx.putImageData(image,0,0);
-  const src=canvas.toDataURL();
-  if(!large) cache.set(item.id,src);
-  return src;
+export function renderProp(item,model) {
+  if(!cache.has(item.id)) {
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=112;
+    drawPreview(canvas,item,model,0);
+    cache.set(item.id,canvas.toDataURL());
+  }
+  return cache.get(item.id);
+}
+
+export function drawPreview(canvas,item,model,yaw) {
+  const {width,height}=canvas;
+  const pixels=rasterize(item,model,yaw,width,height);
+  canvas.getContext('2d').putImageData(new ImageData(pixels,width,height),0,0);
 }
 
 // Both the importer and the live inspector render the same geometry.

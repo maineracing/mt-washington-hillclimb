@@ -1,4 +1,5 @@
 #include "MiniRallyRoad.h"
+#include "MiniRallyGrid.h"
 #include "CarLab.h"
 #include "CarTireEffects.h"
 #include "Misc/ConfigCacheIni.h"
@@ -23,13 +24,15 @@ double FMiniRallyRoad::Across(int Col)
     return FMath::Sign(I)*(FMath::Abs(I)==24 ? 6.6 : FMath::Abs(I)==23 ? 5.4 : .20*FMath::Abs(I));
 }
 
-void FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMaterialInterface* Dirt,
+bool FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMaterialInterface* Dirt,
     int SoilStartPct,int SoilEndPct,double (*Terrain)(double,double))
 {
+    const double Length=Path.GetSplineLength()*.01;
+    const int Steps=MiniRallyGrid::Steps(Length);
+    if (!Steps || !Path.IsClosedLoop() || !Gravel || !Dirt || !Terrain ||
+        SoilStartPct<=0 || SoilStartPct>=SoilEndPct || SoilEndPct>=100 || !Rows.IsEmpty()) return false;
     Origin=Path.GetComponentLocation();
     GroundMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/MiniRally/M_RallyRoad.M_RallyRoad"),nullptr,LOAD_NoWarn);
-    const double Length=Path.GetSplineLength()*.01;
-    const int Steps=FMath::CeilToInt(Length/.32);
     const int Ends[]={0,Steps*SoilStartPct/100,Steps*SoilEndPct/100,Steps};
     Rows.SetNum(Steps+1);
     Prints.SetNum(Steps+1);
@@ -40,6 +43,7 @@ void FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
         auto& R=Rows[I];
         R.Center=FVector2D(Path.GetLocationAtDistanceAlongSpline(S*100,Local))*.01;
         const FVector2D Forward=FVector2D(Path.GetDirectionAtDistanceAlongSpline(S*100,Local)).GetSafeNormal();
+        if (R.Center.ContainsNaN() || Forward.ContainsNaN() || Forward.IsNearlyZero()) return false;
         R.Right=FVector2D(-Forward.Y,Forward.X);
         R.Fade=FMath::SmoothStep(6.,15.,FMath::Min(S,Length-S));
         R.Soft=FMath::SmoothStep(-5.,5.,Length*FMath::Min(I-Ends[1],Ends[2]-I)/Steps);
@@ -72,6 +76,7 @@ void FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
             C.RutMm=1000.*(1.-Shoulder)*R.Fade*Depth*(Rut-.26*Lip);
             const double Grade=-.002*A*A-.018*Bend*Y;
             C.Z=Terrain(P.X,P.Y)+FMath::Lerp(R.Fade*(Relief+Grade),-.38,Shoulder);
+            if (!FMath::IsFinite(C.Z)) return false;
             C.Shade=1.-.18*Shoulder+R.Fade*(-.44*Rut+.09*Lip-.27*Pocket+.052*Grain);
             C.Grip=1.+R.Fade*(.04*Rut-.07*Lip-.15*Loose-.14*Pocket-.035*Broken);
         }
@@ -88,6 +93,7 @@ void FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
             Publish(Piece,&Path,Piece.Soil ? Dirt : Gravel);
         }
     }
+    return true;
 }
 
 void FMiniRallyRoad::Publish(FPiece& Piece,USplineComponent* Path,UMaterialInterface* Material)
@@ -340,20 +346,10 @@ void FMiniRallyRoad::Print(int Row,double From,double To,double TireWidth,float 
 
 FMiniRallyRoad::FTrack FMiniRallyRoad::Locate(const FVector& WorldCm) const
 {
+    if (Rows.Num()<2) return {};
     const FVector2D P=FVector2D(WorldCm-Origin)*.01;
-    int Best=0;
-    double Distance=1.e12;
-    auto Try=[&](int I){
-        const double D=(P-Rows[I].Center).SizeSquared();
-        if(D<Distance){Distance=D;Best=I;}
-    };
-    // The last row repeats the first. Search across that seam as well.
-    const int N=Rows.Num()-1;
-    constexpr int Stride=16;
-    for(int I=0;I<N;I+=Stride)Try(I);
-    const int Near=Best;
-    for(int I=Near-Stride;I<=Near+Stride;++I)Try((I+N)%N);
-    if(Distance>6.5*6.5)return {};
+    const int Best=MiniRallyGrid::Nearest(Rows.Num(),[&](int I){return (P-Rows[I].Center).SizeSquared();});
+    if (Best==INDEX_NONE) return {};
     return {Best,FVector2D::DotProduct(P-Rows[Best].Center,Rows[Best].Right)};
 }
 

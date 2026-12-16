@@ -2,7 +2,8 @@
 // Generate at the repository root before running build_rally_material.py.
 import {mkdirSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
-const dest=resolve('unreal/CarSim/Saved/RallyGravel')
+import {fileURLToPath} from 'node:url'
+const dest=fileURLToPath(new URL('../unreal/CarSim/Saved/RallyGravel/',import.meta.url))
 mkdirSync(dest,{recursive:true})
 const N=2048, count=N*N
 let seed=48721

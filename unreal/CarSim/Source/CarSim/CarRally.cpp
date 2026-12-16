@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarRoadSurface.h"
 #include "CarRallyMesh.h"
 #include "MiniRallyRoad.h"
 #include "CarVenues.h"
@@ -159,7 +160,7 @@ USplineComponent* ACarPawn::BuildRallyCourse()
     if (Route.ControlPointsM.IsEmpty()) return nullptr;
     auto* Gravel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Gravel.M_Gravel"));
     auto* Earth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Highlands.M_Highlands"));
-    auto* Soil=LoadObject<UPhysicalMaterial>(nullptr,TEXT("/Game/VehicleLab/HillClimb/PM_OffRoad.PM_OffRoad"));
+    auto* Soil=LoadObject<UPhysicalMaterial>(nullptr,CarRoadSurface::SoilPath);
     if(!Gravel || !Earth || !Soil)return nullptr;
     auto* Site=GetWorld()->SpawnActor<AActor>();
     if(!Site)return nullptr;
@@ -185,11 +186,19 @@ USplineComponent* ACarPawn::BuildRallyCourse()
     // Preserve the gravel grain on the darker soil but use its own contact
     // material. All wheel traces hit the same mesh the driver sees.
     auto* Dirt=UMaterialInstanceDynamic::Create(Gravel,Site);
+    if (!Dirt) {
+        Site->Destroy();
+        return nullptr;
+    }
     Dirt->PhysMaterial=Soil;
     Dirt->bOverridePhysMaterial=true;
     const float Length=Path->GetSplineLength();
-    MiniRallyRoad=MakeShared<FMiniRallyRoad,ESPMode::ThreadSafe>();
-    MiniRallyRoad->Build(*Path,Gravel,Dirt,Route.SoilStartPct,Route.SoilEndPct,Terrain);
+    auto Road=MakeShared<FMiniRallyRoad,ESPMode::ThreadSafe>();
+    if (!Road->Build(*Path,Gravel,Dirt,Route.SoilStartPct,Route.SoilEndPct,Terrain)) {
+        Site->Destroy();
+        return nullptr;
+    }
+    MiniRallyRoad=Road;
     MiniRallyRoad->SetWear(bRoadWear);
     DressCourse(Site,Path);
     CarSharedAssets::Place(Site,Route.Objects,Length*.01,[&](double Station, double Offset) {
@@ -216,24 +225,26 @@ void ACarPawn::JumpStart()
 void ACarPawn::StartDirtPad(bool Winter)
 {
     if (Tour.Active || Study.Active() || SpringComparison.Active) return;
-    if(DirtSite && Winter!=bWinterPad) {
-        DirtSite->Destroy();
-        DirtSite=nullptr;
-    }
-    if (!DirtSite) {
+    if(!IsValid(DirtSite) || Winter!=bWinterPad) {
+        // Keep the current venue and season until its replacement is usable.
+        if(!GetWorld()){GarageMessage=TEXT("Pad world unavailable.");return;}
         auto* Gravel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Gravel.M_Gravel"));
-        auto* Soil=LoadObject<UPhysicalMaterial>(nullptr,TEXT("/Game/VehicleLab/HillClimb/PM_OffRoad.PM_OffRoad"));
+        auto* Soil=LoadObject<UPhysicalMaterial>(nullptr,CarRoadSurface::SoilPath);
         auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/VehicleLab/HillClimb/M_Color.M_Color"));
         if (!Gravel || !Soil || !Paint) { GarageMessage=TEXT("Dirt pad materials unavailable."); return; }
-        DirtSite=GetWorld()->SpawnActor<AActor>();
-        if (!DirtSite) return;
-        auto* Root=NewObject<USceneComponent>(DirtSite);
-        DirtSite->SetRootComponent(Root);
+        auto* Candidate=GetWorld()->SpawnActor<AActor>();
+        if (!Candidate) { GarageMessage=TEXT("Cannot create the new pad."); return; }
+        auto* Root=NewObject<USceneComponent>(Candidate);
+        Candidate->SetRootComponent(Root);
         Root->SetMobility(EComponentMobility::Static);
-        bWinterPad=Winter;
         Root->SetWorldLocation(DirtGround::Origin+FVector(0,0,Winter?DirtGround::SnowCm:0.));
         Root->RegisterComponent();
-        auto* Clay=UMaterialInstanceDynamic::Create(Gravel,DirtSite);
+        auto* Clay=UMaterialInstanceDynamic::Create(Gravel,Candidate);
+        if (!Clay || !Root->IsRegistered()) {
+            Candidate->Destroy();
+            GarageMessage=TEXT("Cannot initialize the new pad.");
+            return;
+        }
         Clay->PhysMaterial=Soil;
         Clay->bOverridePhysMaterial=true;
 
@@ -242,7 +253,7 @@ void ACarPawn::StartDirtPad(bool Winter)
         const FColor Chalk=Winter ? FColor(31,75,109) : FColor(236,221,168);
         const FColor Orange(255,66,8),Black(20,24,25);
         auto Cone=[&](FVector P,FColor Color) {
-            UCarCone::Place(DirtSite,Root->GetComponentLocation()+P*100.,Color);
+            UCarCone::Place(Candidate,Root->GetComponentLocation()+P*100.,Color);
         };
         // Keep the mirrored flat tests, with a separate bank at the far end.
         for(int Side:{-1,1}) {
@@ -270,7 +281,12 @@ void ACarPawn::StartDirtPad(bool Winter)
                 }
                 Ground.Connect(111);
             }
-            Ground.Install(DirtSite,Finish,true,Base->GetPhysicalMaterial());
+            const auto* Surface=Ground.Install(Candidate,Finish,true,Base->GetPhysicalMaterial());
+            if(!Surface || !Surface->IsRegistered()) {
+                Candidate->Destroy();
+                GarageMessage=TEXT("Cannot install the pad surface.");
+                return;
+            }
             for(int Edge:{-1,1}) {
                 FRallyMesh Ruts;
                 for(int X=-173;X<=-79;++X) {
@@ -281,7 +297,7 @@ void ACarPawn::StartDirtPad(bool Winter)
                     }
                     Ruts.Connect(9);
                 }
-                Ruts.Install(DirtSite,Finish,false);
+                Ruts.Install(Candidate,Finish,false);
             }
             const FColor Color=Side>0?Orange:FColor(20,150,218);
             const int Y=95*Side;
@@ -375,9 +391,9 @@ void ACarPawn::StartDirtPad(bool Winter)
                 }
             }
         }
-        Water.Install(DirtSite,Paint,false);
-        auto* Fir=Instances(DirtSite,TEXT("tree.fir"),true);
-        auto* Spruce=Instances(DirtSite,TEXT("tree.spruce"),true);
+        Water.Install(Candidate,Paint,false);
+        auto* Fir=Instances(Candidate,TEXT("tree.fir"),true);
+        auto* Spruce=Instances(Candidate,TEXT("tree.spruce"),true);
         for(int Side:{-1,1}) for(int Axis=0;Axis<2;++Axis) {
             const int Half=Axis?190:240;
             auto Edge=[&](double Along,double Out) {
@@ -397,7 +413,11 @@ void ACarPawn::StartDirtPad(bool Winter)
         }
         Fir->RegisterComponent();
         Spruce->RegisterComponent();
-        Marks.Install(DirtSite,Paint,false);
+        Marks.Install(Candidate,Paint,false);
+        auto* Previous=DirtSite.Get();
+        DirtSite=Candidate;
+        bWinterPad=Winter;
+        if(IsValid(Previous))Previous->Destroy();
     }
     CancelBench();
     bControllerMenuOpen=bHistoryOpen=bTraceOpen=bSetupOpen=bOnCircuit=bReverse=false;
@@ -445,8 +465,8 @@ void ACarLabGameMode::TickRallyTest(ACarPawn* C,float Delta)
         const auto& W=C->Movement()->GetWheelState(I);
         if(!W.bInContact || !W.PhysMaterial.IsValid())continue;
         const FName Name=W.PhysMaterial->GetFName();
-        if(Name==TEXT("PM_LooseGravel"))++Gravel;
-        if(Name==TEXT("PM_OffRoad"))++Dirt;
+        if(Name==CarRoadSurface::Gravel())++Gravel;
+        if(Name==CarRoadSurface::Soil())++Dirt;
     }
     if(Gravel==4)GravelTime+=Delta;
     if(Dirt==4)DirtTime+=Delta;

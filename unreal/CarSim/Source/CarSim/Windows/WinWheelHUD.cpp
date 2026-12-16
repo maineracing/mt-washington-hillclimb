@@ -19,7 +19,13 @@ bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
     auto Text=[&](const FString& Value,float L,float T,float Size,FLinearColor Color) {
         HUD.DrawText(Value,Color,X+L*S,Y+T*S,GEngine->GetMediumFont(),Size*S);
     };
+    Navigation.Reset();
     auto Button=[&](const FString& Key,const FString& Label,float L,float T,float W,bool Primary=false,bool Active=true) {
+        if (Active) {
+            const FName Id(*Key);
+            Navigation.Add(Id);
+            if (Focus==Id) Box(L-2,T-2,W+4,40,Gold);
+        }
         Box(L,T,W,36,Active ? (Primary ? Accent : Track) : FLinearColor(.042f,.069f,.084f));
         Text(Label,L+12,T+9,.85f,!Active ? Dim : Primary ? Mint : Ink);
         if (Active) HUD.AddHitBox(FVector2D(X+L*S,Y+T*S),FVector2D(W*S,36*S),FName(*Key),true);
@@ -32,6 +38,7 @@ bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
     Text(TEXT("Wheel & pedals"),38,43,1.9f,Ink);
     Text(!Connected ? TEXT("WAITING FOR DEVICE") : Enabled ? TEXT("WHEEL ENABLED") : TEXT("CONNECTED"),
         832,52,.9f,Connected ? Mint : Gold);
+    Text(TEXT("Arrows / D-pad: move    Enter / A: select    Esc / B: back"),375,52,.75f,Muted);
     Button(TEXT("Back"),TEXT("BACK  /  F2"),1080,40,160);
 
     Box(40,100,1200,88,Tile);
@@ -150,5 +157,6 @@ bool FWinWheel::Draw(ACarLabHUD& HUD, ACarPawn& Car, float Width, float Height)
     if (!Message.IsEmpty()) Text(Message,282,827,.76f,Gold);
     else Text(TEXT("Q selects reverse at rest. Clutch trims throttle in manual mode."),287,827,.82f,Muted);
     Button(TEXT("Save"),TEXT("SAVE & ENABLE"),1020,818,220,true,Editable && Complete && Listening<0);
+    if (!Navigation.Contains(Focus)) Focus=TEXT("Back");
     return true;
 }

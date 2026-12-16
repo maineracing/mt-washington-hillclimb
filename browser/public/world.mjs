@@ -128,7 +128,7 @@ function pine(){
   const tree=mesh(p,colors,null,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}))
   return tree
 }
-function batch(group,source,list,shadow=true){
+function batch(group,source,list,shadow=true,receive=true){
   if(!list.length)return
   const inst=new T.InstancedMesh(source.geometry,source.material,list.length)
   const dummy=new T.Object3D()
@@ -138,7 +138,7 @@ function batch(group,source,list,shadow=true){
     inst.setMatrixAt(i,dummy.matrix)
     if(tint)inst.setColorAt(i,new T.Color(tint))
   })
-  inst.castShadow=shadow;inst.receiveShadow=true;group.add(inst)
+  inst.castShadow=shadow;inst.receiveShadow=receive;group.add(inst)
 }
 function course(scene,road) {
   // Anchor the verge to the displayed terrain, including the diagonal of its triangle.
@@ -251,21 +251,20 @@ function barriers(scene,road,gate){
   }
 }
 function timing(scene,road){
-  const box=new T.BoxGeometry()
-  function block(parent,x,y,z,w,h,d,col){
-    const o=new T.Mesh(box,new T.MeshLambertMaterial({color:col}))
-    o.position.set(x,y,z);o.scale.set(w,h,d);o.castShadow=true;parent.add(o)
-  }
+  // Keep each gate independently culled, including its original shadow geometry.
+  const box={geometry:new T.BoxGeometry(),material:new T.MeshLambertMaterial()}
   for(const [n,s] of gates.entries()){
     const p=road.point(s),gate=new T.Group(),big=n===0||n===5
+    const blocks=[]
+    const block=(x,y,z,w,h,d,color)=>blocks.push([x,y,z,w,h,d,0,color])
     gate.position.set(p.x,p.h,p.z)
     gate.rotation.set(Math.atan(p.grade),-p.yaw,0,'YXZ')
     const w=p.w+(big?gateOffset:.39)
     for(const sign of [-1,1]){
       const x=sign*w
-      block(gate,x,1.95,0,.46,4.6,.48,0x141d28)
-      block(gate,x,.57,0,.49,1.25,.5,0xff530e)
-      for(let i=0;i<3;i++)block(gate,x,3+i*.21,0,.48,.105,.5,0xff530e)
+      block(x,1.95,0,.46,4.6,.48,0x141d28)
+      block(x,.57,0,.49,1.25,.5,0xff530e)
+      for(let i=0;i<3;i++)block(x,3+i*.21,0,.48,.105,.5,0xff530e)
     }
     const map=texture(1024,128,(g,w,h)=>{
       g.fillStyle='#141922';g.fillRect(0,0,w,h)
@@ -277,7 +276,8 @@ function timing(scene,road){
     const sign=new T.Mesh(new T.PlaneGeometry(w*2+.48,.94),new T.MeshBasicMaterial({map,side:T.DoubleSide}))
     sign.position.y=4.18;gate.add(sign)
     for(let j=0;j<2;j++)for(let i=0;i<24;i++)
-      block(gate,p.w*((i+.5)/12-1),.016, .24*j,p.w/12,.01,.245,(i+j)%2?0xffffff:0x1e2530)
+      block(p.w*((i+.5)/12-1),.016, .24*j,p.w/12,.01,.245,(i+j)%2?0xffffff:0x1e2530)
+    batch(gate,box,blocks,true,false)
     if(big)barriers(scene,road,s)
     scene.add(gate)
   }
@@ -285,46 +285,67 @@ function timing(scene,road){
 
 export function world(canvas,road,carData,mapData){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'})
-  renderer.shadowMap.enabled=true
-  renderer.shadowMap.type=T.PCFShadowMap
-  const scene=new T.Scene(),cam=new T.PerspectiveCamera(55,1,.12,14000)
-  const light=atmosphere(scene)
-  scene.userData.heights=new Uint16Array(mapData)
-  terrain(scene,scene.userData.heights)
-  const select=course(scene,road)
-  timing(scene,road)
-  const car=carModel(carData);scene.add(car)
-  function resize(){
-    cam.aspect=innerWidth/innerHeight
-    renderer.setPixelRatio(Math.min(devicePixelRatio,1.75,Math.sqrt(2450000/(innerWidth*innerHeight))))
-    renderer.setSize(innerWidth,innerHeight,false)
+  const scene=new T.Scene()
+  function dispose(){
+    const resources=new Set()
+    scene.traverse(obj=>{
+      if(obj.isInstancedMesh)resources.add(obj)
+      if(obj.geometry)resources.add(obj.geometry)
+      if(obj.shadow)resources.add(obj.shadow)
+      for(const material of [obj.material].flat())if(material){
+        resources.add(material)
+        for(const value of Object.values(material))if(value?.isTexture)resources.add(value)
+      }
+    })
+    for(const resource of resources)resource.dispose?.()
+    renderer.dispose()
   }
-  resize()
-  function render(run,view,brake){
-    const {s,d}=run
-    select(s)
-    const p=road.point(s,d),a=p.yaw
-    const right=vec(Math.cos(a),0,Math.sin(a)),ahead=vec(Math.sin(a),p.grade,-Math.cos(a))
-    car.position.set(p.x,p.h-.015*Math.abs(d)+.014,p.z)
-    car.rotation.set(Math.atan(p.grade),-a-run.heading,0,'YXZ')
-    car.visible=view!=='bumper'
-    car.animate(run,brake)
-    const relative=(long,wide,up)=>car.position.clone().addScaledVector(ahead,long).addScaledVector(right,wide).add(vec(0,up,0))
-    const hood=view==='bumper',far=view==='far'
-    const portrait=clamp(1/cam.aspect-1,0,1.5)
-    cam.fov=(hood?69:far?64:59)+run.v*.09+portrait*18
-    const offset=hood?1.85:far?-9.3:-7.05
-    const height=hood?1.12:far?4.2:2.67
-    cam.position.copy(relative(offset,0,height))
-    const look=road.point(s+12+run.v*.15,d*.5)
-    const turn=Math.atan2(look.x-p.x,p.z-look.z)-a
-    // Clamp the preview angle at hairpins so the car stays in the frame.
-    const peek=clamp(Math.atan2(Math.sin(turn),Math.cos(turn))*(hood?.68:.5),-.17,.17)
-    cam.rotation.set(Math.atan(p.grade)-(hood?.038:far?.22:.147),
-      -a-peek-run.heading*.28,0,'YXZ')
-    cam.updateProjectionMatrix()
-    light(cam,car)
-    renderer.render(scene,cam)
+  try{
+    renderer.shadowMap.enabled=true
+    renderer.shadowMap.type=T.PCFShadowMap
+    const cam=new T.PerspectiveCamera(55,1,.12,14000)
+    const light=atmosphere(scene)
+    scene.userData.heights=new Uint16Array(mapData)
+    terrain(scene,scene.userData.heights)
+    const select=course(scene,road)
+    timing(scene,road)
+    const car=carModel(carData);scene.add(car)
+    function resize(){
+      if(!(innerWidth>0&&innerHeight>0))return
+      cam.aspect=innerWidth/innerHeight
+      renderer.setPixelRatio(Math.min(devicePixelRatio,1.75,Math.sqrt(2450000/(innerWidth*innerHeight))))
+      renderer.setSize(innerWidth,innerHeight,false)
+    }
+    resize()
+    function render(run,view,brake){
+      const {s,d}=run
+      select(s)
+      const p=road.point(s,d),a=p.yaw
+      const right=vec(Math.cos(a),0,Math.sin(a)),ahead=vec(Math.sin(a),p.grade,-Math.cos(a))
+      car.position.set(p.x,p.h-.015*Math.abs(d)+.014,p.z)
+      car.rotation.set(Math.atan(p.grade),-a-run.heading,0,'YXZ')
+      car.visible=view!=='bumper'
+      car.animate(run,brake)
+      const relative=(long,wide,up)=>car.position.clone().addScaledVector(ahead,long).addScaledVector(right,wide).add(vec(0,up,0))
+      const hood=view==='bumper',far=view==='far'
+      const portrait=clamp(1/cam.aspect-1,0,1.5)
+      cam.fov=(hood?69:far?64:59)+run.v*.09+portrait*18
+      const offset=hood?1.85:far?-9.3:-7.05
+      const height=hood?1.12:far?4.2:2.67
+      cam.position.copy(relative(offset,0,height))
+      const look=road.point(s+12+run.v*.15,d*.5)
+      const turn=Math.atan2(look.x-p.x,p.z-look.z)-a
+      // Clamp the preview angle at hairpins so the car stays in the frame.
+      const peek=clamp(Math.atan2(Math.sin(turn),Math.cos(turn))*(hood?.68:.5),-.17,.17)
+      cam.rotation.set(Math.atan(p.grade)-(hood?.038:far?.22:.147),
+        -a-peek-run.heading*.28,0,'YXZ')
+      cam.updateProjectionMatrix()
+      light(cam,car)
+      renderer.render(scene,cam)
+    }
+    return {render,resize,dispose}
+  }catch(error){
+    dispose()
+    throw error
   }
-  return {render,resize}
 }

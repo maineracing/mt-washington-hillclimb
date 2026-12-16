@@ -2,17 +2,24 @@ import {DatabaseSync} from 'node:sqlite'
 import {readFileSync,readdirSync} from 'node:fs'
 
 // Minimal D1 interface for local development and tests.
-export function localDB(file=':memory:'){
+export function localDB(file=':memory:',folder=new URL('./drizzle/',import.meta.url)){
   const db=new DatabaseSync(file)
-  db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)')
-  const folder=new URL('./drizzle/',import.meta.url)
-  for(const name of readdirSync(folder).filter(f=>f.endsWith('.sql')).sort()){
-    if(db.prepare('SELECT 1 FROM migrations WHERE name=?').get(name))continue
-    db.exec('BEGIN IMMEDIATE')
-    db.exec(readFileSync(new URL(name,folder),'utf8'))
-    db.prepare('INSERT INTO migrations VALUES (?)').run(name)
-    db.exec('COMMIT')
-  }
+  try{
+    db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)')
+    for(const name of readdirSync(folder).filter(f=>f.endsWith('.sql')).sort()){
+      db.exec('BEGIN IMMEDIATE')
+      try{
+        if(!db.prepare('SELECT 1 FROM migrations WHERE name=?').get(name)){
+          db.exec(readFileSync(new URL(name,folder),'utf8'))
+          db.prepare('INSERT INTO migrations VALUES (?)').run(name)
+        }
+        db.exec('COMMIT')
+      }catch(e){
+        if(db.isTransaction)db.exec('ROLLBACK')
+        throw e
+      }
+    }
+  }catch(e){db.close();throw e}
   return {
     prepare(sql){
       const stmt=db.prepare(sql)

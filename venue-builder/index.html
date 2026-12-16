@@ -11,11 +11,11 @@
 <header>
   <svg width="44" height="34" viewBox="0 0 44 34" aria-hidden="true"><path d="M1 29 18 4l6 9 5-7 14 23H27l-3-5h10l-5-8-6 8-5-10-10 15Z" fill="#c5f968"/></svg>
   <strong>Maine Racing</strong><span class="divider">/</span> Venue Builder
-  <div class="actions"><button id="undo" disabled>↶ Undo</button><button id="kitExport" hidden>↓ Export placements.json</button><button id="export" class="accent" disabled>↓ Export venues.json</button></div>
+  <div class="actions"><button id="undo" disabled>↶ Undo</button><button id="redo" disabled>↷ Redo</button><button id="kitExport" hidden>↓ Export placements.json</button><button id="export" class="accent" disabled>↓ Export venues.json</button></div>
 </header>
 <main hidden>
   <div class="toolbar"><label>Route<select id="route"></select></label><button id="new">+ Add hill</button>
-    <span id="meta"></span></div>
+    <span id="meta"></span><strong id="pending" role="status"></strong></div>
   <div class="workspace">
     <aside><h2>Shared assets <small id="available"></small></h2>
       <div class="filters">
@@ -33,7 +33,15 @@
           <button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button></div>
         <div id="strip" aria-label="Road schematic, click to set station and offset"></div>
         <input id="pan" type="range" min="0" max="1000" value="0" aria-label="Scroll along route">
-        <p>Click to position an asset. Distance increases to the right.</p>
+        <div class="strip-options">
+          <label>Snap<select id="snap">
+            <option value="0.1">0.1 m</option><option value="0.5">0.5 m</option>
+            <option value="1">1 m</option><option value="5">5 m</option>
+          </select></label>
+          <output id="position" aria-live="off"></output>
+        </div>
+        <p>Click to position a draft. Drag a placed object to move it, or drag the dashed preview to adjust the form. Hold Shift for 0.1 m precision. Escape cancels a drag.</p>
+        <p>Road width is schematic. Distance increases to the right.</p>
       </div>
       <article><h2>Placed objects <small id="count"></small></h2>
         <div class="row headings"><span>Asset</span><span>Station</span><span>Offset</span></div>
@@ -45,7 +53,8 @@
         <h2 id="mode">New placement</h2>
         <div id="active"></div>
         <div id="details" hidden>
-          <img id="preview" alt="">
+          <img id="preview" alt="" hidden>
+          <canvas id="previewCanvas" width="520" height="240" aria-label="Asset preview" hidden></canvas>
           <strong id="behavior"></strong>
           <p id="hint"></p>
         </div>
@@ -57,7 +66,8 @@
           <label>Yaw (°)<input id="yaw" type="number" step="any" min="-180" max="180" required></label>
         </div>
         <button class="primary" id="save">Add object</button>
-        <div class="pair" id="editing"><button type="button" id="cancel">Cancel</button><button type="button" id="remove">Remove</button></div>
+        <p id="editError" role="alert"></p>
+        <div class="pair" id="editing"><button type="button" id="duplicate">Duplicate +10 m</button><button type="button" id="cancel">Cancel</button><button type="button" id="remove">Remove</button></div>
       </form>
       <div class="note"><h3>Using your export</h3><p>Review the downloaded manifest, place it in <code>unreal/CarSim/Content/Data/</code> and restart the game. The builder keeps edits in this tab only.</p>
         <p id="kitGuide" hidden>RallyKit objects use a separate <b>placements.json</b>. Put that export in <code>unreal/CarSim/Saved/RallyKit/</code> beside the imported catalog. Export both files if you also changed the base venue.</p></div>

@@ -1,21 +1,20 @@
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
-import {leaderboard} from './leaderboard.mjs'
+import {localAPI,localURL} from './local-api.mjs'
 import {localDB} from './local-db.mjs'
 
 const types={html:'text/html',mjs:'text/javascript',js:'text/javascript',css:'text/css',json:'application/json',png:'image/png',woff2:'font/woff2',bin:'application/octet-stream'}
-const port=Number(process.env.PORT||8148)
+const port=Number(process.env.PORT??8148)
+if(!Number.isInteger(port)||port<1||port>65535)throw Error('Port must be 1 to 65535.')
 const db=localDB(new URL('./scores.sqlite',import.meta.url))
 createServer(async(req,res)=>{
   try{
-    const url=new URL(req.url,'http://'+req.headers.host)
+    const url=localURL(req)
+    if(!url){res.writeHead(400).end();return}
+    const allow=url.pathname.startsWith('/api/')?['GET','POST']:['GET','HEAD']
+    if(!allow.includes(req.method)){res.writeHead(405,{Allow:allow.join(', ')}).end();return}
     if(url.pathname.startsWith('/api/')){
-      let body=''
-      for await(const chunk of req){
-        body+=chunk
-        if(body.length>1024){res.writeHead(413).end();return}
-      }
-      const result=await leaderboard(new Request(url,{headers:req.headers,method:req.method,body:body||undefined}),db)
+      const result=await localAPI(req,res,url,db)
       res.writeHead(result.status,Object.fromEntries(result.headers)).end(await result.text())
       return
     }

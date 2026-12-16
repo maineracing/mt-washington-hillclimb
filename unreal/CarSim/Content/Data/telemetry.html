@@ -28,6 +28,7 @@ small,.sub,.caption,footer{color:var(--muted);font-size:12px}
 .caption{font-weight:640;text-transform:uppercase;letter-spacing:.09em;font-size:11px}
 .a{color:var(--a)}.b{color:var(--b)}.blue{color:var(--blue)}
 .panel,details,.metrics{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+#sessions{flex-wrap:wrap;margin-bottom:8px}#sessions button{max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .runs{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border-radius:10px;overflow:hidden;border:1px solid var(--line)}
 .run{background:var(--panel);padding:14px 18px;min-width:0}
 .run .row{flex-wrap:nowrap}
@@ -100,6 +101,7 @@ footer{padding:18px 0 26px}
   <span class="sub">Files stay on this device.</span>
 </section>
 <div id="review" hidden>
+  <div id="sessions" class="row" aria-label="Loaded logs"></div>
   <div class="runs">
     <div class="run"><div class="row"><label class="caption a" for="first">A &nbsp; Run</label><select id="first"></select></div><div class="sub" id="firstInfo"></div></div>
     <div class="run"><div class="row"><label class="caption b" for="second">B &nbsp; Compare</label><select id="second"></select><button id="swap" title="Swap runs" aria-label="Swap runs">⇄</button></div><div class="sub" id="secondInfo"></div></div>
@@ -121,7 +123,7 @@ footer{padding:18px 0 26px}
       </div>
       <div id="custom" hidden></div>
       <canvas id="plot" tabindex="0" aria-label="Synchronized traces. Use arrow keys to move through samples."></canvas>
-      <div class="row foot"><span id="position"></span><span class="sub">Move to inspect · Click to pin · Drag to zoom · Double-click to reset</span></div>
+      <div class="row foot"><span id="position"></span><span class="sub">Move to inspect · Click to pin · Wheel or drag to zoom · Shift+drag to pan · Double-click to reset</span></div>
       <div id="events"></div>
     </section>
     <aside>
@@ -189,6 +191,41 @@ function lower(x,v){
   let l=0,h=x.length;
   while(l<h){const m=(l+h)>>1;if(x[m]<v)l=m+1;else h=m}
   return l;
+}
+// Use the first recorded arrival at an exact station, including the start.
+function referenceTime(r,x){
+  const j=lower(r.x,x);
+  if(j===r.n)return NaN;
+  if(r.x[j]===x)return r.c.time[j];
+  if(!j)return NaN;
+  const dt=r.c.time[j]-r.c.time[j-1],span=r.x[j]-r.x[j-1];
+  if(!(dt>0 && dt<=.25 && span>0))return NaN;
+  return r.c.time[j-1]+(x-r.x[j-1])/span*dt;
+}
+// Keep time order and both extrema within each physical pixel. Breaks
+// terminate a bucket even when both sides project to the same column.
+function tracePath(g,x,time,values,first,last,project,yAt,density){
+  const point=i=>g.lineTo(project(x[i]),yAt(values[i]));
+  let start=true;
+  for(let i=first;i<=last;){
+    if(!finite(values[i])){start=true;i++;continue}
+    const px=project(x[i]),column=Math.floor(px*density);
+    if(start || time[i]-time[i-1]>.25)g.moveTo(px,yAt(values[i]));
+    else g.lineTo(px,yAt(values[i]));
+    start=false;
+    let low=i,high=i,j=i+1;
+    while(j<=last && finite(values[j]) && time[j]-time[j-1]<=.25 &&
+          Math.floor(project(x[j])*density)===column){
+      if(values[j]<values[low])low=j;
+      if(values[j]>values[high])high=j;
+      j++;
+    }
+    const a=Math.min(low,high),b=Math.max(low,high);
+    if(a>i && a<j-1)point(a);
+    if(b>a && b<j-1)point(b);
+    if(j-1>i)point(j-1);
+    i=j;
+  }
 }
 function nearest(x,v){
   const i=lower(x,v);
@@ -357,7 +394,7 @@ function prepare(r){
 const $=id=>document.getElementById(id);
 const colors=['#56e3c2','#79b9ff','#ff8d80','#d2a1ff'],amber='#ffbc68',grid='#2a3943',muted='#a3b4c0';
 const sessions=new Map(),metadata=new Map();
-let runs=[],A,B,group='Driver',spatial='Path',unit='s',lo=0,hi=1,cursor=0,pinned=false,drag=null,hoverEvent=-1;
+let runs=[],A,B,group='Driver',spatial='Path',unit='s',lo=0,hi=1,cursor=0,pinned=false,drag=null,pan=null,hoverEvent=-1;
 const speed=['Speed','km/h',['kmh','Car']];
 const wheelGroup=(title,unit,key)=>[title,unit,...wheels.map(w=>[w+key,w])];
 const channels={
@@ -418,6 +455,19 @@ function tabs(parent,items,selected,action){
     b.onclick=()=>{action(name);tabs(parent,items,name,action)};return b;
   }));
 }
+function removeSession(name){
+  sessions.delete(name);
+  if(![...sessions.keys()].some(key=>metadataName(key)===metadataName(name)))metadata.delete(metadataName(name));
+  if(runs.some(r=>sessions.get(r.session.name)===r.session)){
+    refresh(A.session.name===name?B:A,B);
+    return;
+  }
+  sessions.clear();metadata.clear();runs=[];A=B=drag=pan=pickPoint=backdrop=mapImage=null;
+  pinned=false;lanes=[];projections=[];
+  for(const id of ['sessions','first','second','event','events'])$(id).replaceChildren();
+  $('review').hidden=true;$('empty').hidden=false;
+  $('source').textContent='Offline review';$('notice').textContent='';
+}
 function refresh(preferred,compare=B){
   runs=[];
   const prev=compare;
@@ -426,6 +476,12 @@ function refresh(preferred,compare=B){
     runs.push(...(moving.length?moving:s.runs.filter(r=>r.n>=3 && r.end>0)));
   }
   if(!runs.length)throw Error('No driving samples yet. Drive a run, then press Page Down again.');
+  $('sessions').replaceChildren(...[...sessions.keys()].map(name=>{
+    const button=row('button',name+'  ×');
+    button.setAttribute('aria-label','Remove '+name);
+    button.onclick=()=>removeSession(name);
+    return button;
+  }));
   $('review').hidden=false;$('empty').hidden=true;
   for(const name of ['first','second']){
     const select=$(name);
@@ -443,6 +499,7 @@ function refresh(preferred,compare=B){
   choose();
 }
 function choose(){
+  drag=pan=null;
   A=runs[+$('first').value];
   if($('first').value===$('second').value)$('second').value='';
   B=$('second').value===''?null:runs[+$('second').value];
@@ -469,6 +526,7 @@ function choose(){
     const b=row('button',e.label+'  '+fmt(A.c.time[e.i],1)+' s',e.type==='mark'?'b':'');
     b.onclick=()=>jump(i);return b;
   }));
+  if(A.events.length>160)$('events').append(row('span','+'+(A.events.length-160)+' more in dropdown'));
   if(!A.events.length)$('events').append(row('span','No braking, jump or marker events in this run.','sub'));
   $('prev').disabled=$('next').disabled=!A.events.length;
   $('info').textContent=[A,B].filter(Boolean).map(r=>r.session.name+' · '+r.n+' samples · longest interval '+fmt(r.maxGap*1000,1)+' ms'+(r.pro?' · '+(r.c.dropped?.at(-1)||0)+' dropped steps':'')).join('   /   ')+
@@ -503,10 +561,7 @@ function setAxis(){
   }
   A.c.delta.fill(NaN);
   if(B && unit==='m')for(let i=0;i<A.n;i++){
-    const x=A.x[i],j=lower(B.x,x);
-    if(j<1||j>=B.n||B.x[j]===B.x[j-1])continue;
-    const f=(x-B.x[j-1])/(B.x[j]-B.x[j-1]);
-    A.c.delta[i]=A.c.time[i]-(B.c.time[j-1]+f*(B.c.time[j]-B.c.time[j-1]));
+    A.c.delta[i]=A.c.time[i]-referenceTime(B,A.x[i]);
   }
   reset(true);
 }
@@ -533,7 +588,7 @@ function update(){
     const box=row('div','','metric');box.append(row('div',caption,'caption'),row('strong',measure(A)),row('small',u));
     if(B)box.append(row('div','B  '+measure(B)+' '+u,'b'));return box;
   }));
-  for(const [i,b] of [...$('events').children].entries())b.classList.toggle('active',hoverEvent===i);
+  for(const [i,b] of [...$('events').children].entries())b.classList.toggle('active',i<160 && hoverEvent===i);
   draw();
 }
 function zoom(left,right){
@@ -564,7 +619,7 @@ $('save').onclick=()=>{
   const [i,j]=visible(A);
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([[A.session.header,...A.raw.slice(i,j+1)].join('\n')+'\n'],{type:'text/csv'}));
-  link.download=A.session.name.replace(/\.csv$/,'')+'-run-'+A.rev+'-slice.csv';link.click();
+  link.download=A.session.name.replace(/\.csv$/i,'')+'-run-'+A.rev+'-slice.csv';link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
 const plot=$('plot'),xy=$('xy');
@@ -589,14 +644,29 @@ function sample(r){
   if(!r||cursor<r.x[0]||cursor>r.x.at(-1))return -1;
   return nearest(r.x,cursor);
 }
-function atX(x){return X0+(plot.clientWidth-X0-margin)*(x-lo)/(hi-lo)}
-function xAt(px){return clamp(lo+(hi-lo)*(px-X0)/(plot.clientWidth-X0-margin),lo,hi)}
+function atX(x){
+  const width=plot.clientWidth-X0-margin;
+  return width>0 && hi>lo ? X0+width*(x-lo)/(hi-lo) : X0;
+}
+function xAt(px){
+  const width=plot.clientWidth-X0-margin;
+  return width>0 && hi>lo ? clamp(lo+(hi-lo)*(px-X0)/width,lo,hi) : lo;
+}
 function scaleTop(v){
   if(!finite(v)||v<.05)return 1;
   const step=10**Math.floor(Math.log10(v));
   return Math.ceil(v/step*2)*step/2;
 }
-let backdrop,lanes=[],xyPoints=[],mapImage,projections=[];
+let backdrop,lanes=[],pickPoint,mapImage,projections=[];
+// Copy transparent pixels as well, so a redrawn plot cannot retain old lines.
+function snapshot(source,canvas=document.createElement('canvas')){
+  if(canvas.width!==source.width)canvas.width=source.width;
+  if(canvas.height!==source.height)canvas.height=source.height;
+  const g=canvas.getContext('2d');
+  g.globalCompositeOperation='copy';
+  g.drawImage(source,0,0);
+  return canvas;
+}
 function traces(){
   const [g,w,h]=ctx(plot),bottom=h-27;
   const project=x=>X0+(w-X0-margin)*(x-lo)/(hi-lo);
@@ -635,7 +705,8 @@ function traces(){
     g.fillStyle='#131c23';g.fillRect(0,y,w,top-y-3);
     g.font='600 12px system-ui';
     text(g,title,13,y+14,'#e9f1f5');
-    g.font='11px system-ui';text(g,u,20+g.measureText(title).width*1.18,y+14,muted);
+    const unitX=20+g.measureText(title).width;
+    g.font='11px system-ui';text(g,u,unitX,y+14,muted);
     if(!valid){
       const hint=title==='Time A − B'?'Select B and a distance axis':A.pro?'No data in range':'Unavailable in this log';
       text(g,hint,(X0+w)/2,(top+base)/2,muted,'center');return;
@@ -651,23 +722,15 @@ function traces(){
       g.globalAlpha=r===B?.85:1;
       series.forEach(([k],p)=>{
         const c=r.c[k];if(!c||(k==='delta'&&r!==A))return;
-        g.strokeStyle=r===A?colors[p]:['#ffbc68','#ffde99','#efa567','#ffe2c3'][p];
-        let start=true;
+        g.strokeStyle=colors[p];
         g.beginPath();
-        for(let i=i0;i<=i1;i++){
-          if(!finite(c[i])){start=true;continue}
-          if(i>i0 && r.c.time[i]-r.c.time[i-1]>.25)start=true;
-          const x=project(r.x[i]),Y=yAt(c[i]);
-          if(start)g.moveTo(x,Y);else g.lineTo(x,Y);
-          start=false;
-        }
+        tracePath(g,r.x,r.c.time,c,i0,i1,project,yAt,plot.width/w);
         g.stroke();
       });
     }
     g.setLineDash([]);g.globalAlpha=1;g.lineWidth=1;
   });
-  backdrop=document.createElement('canvas');backdrop.width=plot.width;backdrop.height=plot.height;
-  backdrop.getContext('2d').drawImage(plot,0,0);
+  backdrop=snapshot(plot,backdrop);
 }
 function cursorLayer(){
   if(!backdrop?.width||!backdrop.height||!plot.clientWidth||!plot.clientHeight)return;
@@ -691,7 +754,9 @@ function cursorLayer(){
       text(g,s,xx,yy,colors[p]);
       if(finite(ref) && spacing>106)text(g,' / '+fmt(ref,n),xx+g.measureText(s).width+2,yy,amber);
       if(finite(val))dot(g,x,yAt(val),colors[p],3.1);
-      if(finite(ref))dot(g,x,yAt(ref),amber,2.3);
+      if(finite(ref)){
+        g.beginPath();g.arc(x,yAt(ref),4,0,2*Math.PI);g.strokeStyle=colors[p];g.stroke();
+      }
     });
   }
   $('position').textContent=(pinned?'Pinned   ':'')+fmt(A.c.time[a],2)+' s   /   '+fmt(A.c.distance[a],1)+' m   /   '+fmt(A.c.kmh[a],1)+' km/h';
@@ -723,9 +788,35 @@ function mapCursor(){
     if(finite(x)&&finite(y)){dot(g,x,y,'#10171d',7);dot(g,x,y,r===A?'white':amber,4.5)}
   }
 }
+// Stroke consecutive segments of the same color together. A gap ends a
+// subpath. The reference trace and the selected window keep their own colors.
+function drawPath(g,r,pt,l,u,reference){
+  const c=r.c;
+  let lastX,lastY,ink,resume=true;
+  g.lineWidth=reference?1.6:2.5;
+  g.lineJoin='round';
+  for(let i=0;i<r.n;i++){
+    const [x,y]=pt(i);
+    if(!finite(x)||!finite(y)){lastX=undefined;continue}
+    if(lastX!==undefined && c.time[i]-c.time[i-1]<=.25){
+      const color=i<l||i>u?'#344753':reference?amber:c.lever[i]>0?'#d2a1ff':c.pedal[i]>10?'#ff8d80':colors[0];
+      if(color!==ink){
+        if(ink)g.stroke();
+        ink=g.strokeStyle=color;
+        g.beginPath();
+        g.moveTo(lastX,lastY);
+      }else if(resume)g.moveTo(lastX,lastY);
+      g.lineTo(x,y);
+      resume=false;
+    }else resume=true;
+    lastX=x;lastY=y;
+  }
+  if(ink)g.stroke();
+  g.lineJoin='miter';
+}
 function mapPlot(){
   if(!xy.clientWidth||!xy.clientHeight)return;
-  const [g,w,h]=ctx(xy);xyPoints=[];projections=[];mapImage=null;
+  const [g,w,h]=ctx(xy);pickPoint=null;projections=[];
   const gg=spatial==='G–G';
   $('mapTitle').textContent=gg?'Acceleration':'Driven path';
   const axisX=gg?'lat_g':'x_m',axisY=gg?'long_g':'y_m';
@@ -745,7 +836,7 @@ function mapPlot(){
       bounds[2]=Math.min(bounds[2],y-dy);bounds[3]=Math.max(bounds[3],y-dy);
     }
   }
-  if(!bounds.length){text(g,'No data',w/2,h/2,muted,'center');$('mapFoot').textContent='';return}
+  if(!bounds.length){mapImage=undefined;text(g,'No data',w/2,h/2,muted,'center');$('mapFoot').textContent='';return}
   if(gg){
     const m=clamp(Math.ceil(Math.max(...bounds.map(Math.abs))*2)/2,1,4);
     bounds=[-m,m,-m,m];
@@ -768,24 +859,29 @@ function mapPlot(){
     const [dx,dy]=offset(r);
     const [l,u]=visible(r);
     const pt=i=>[toX(r.c[axisX]?.[i]-dx),toY(r.c[axisY]?.[i]-dy)];
-    const [start,stop]=gg?[l,u]:[0,r.n-1];
-    let last;
-    for(let i=start;i<=stop;i++){
+    // Map selection is infrequent. Search the original samples on click,
+    // without storing a second array of projected triples on every redraw.
+    if(r===A){
+      const xs=r.c[axisX],ys=r.c[axisY],first=gg?l:0,last=gg?u:r.n-1;
+      pickPoint=(px,py)=>{
+        let best=Infinity,idx=-1;
+        if(xs && ys)for(let i=first;i<=last;i++){
+          const d=(toX(xs[i]-dx)-px)**2+(toY(ys[i]-dy)-py)**2;
+          if(d<best){best=d;idx=i}
+        }
+        return idx;
+      };
+    }
+    if(!gg)drawPath(g,r,pt,l,u,r===B);
+    else for(let i=l;i<=u;i++){
       const [x,y]=pt(i);
       if(!finite(x)||!finite(y))continue;
-      if(r===A)xyPoints.push([x,y,i]);
       const color=r===B?amber:r.c.lever[i]>0?'#d2a1ff':r.c.pedal[i]>10?'#ff8d80':colors[0];
-      if(gg)dot(g,x,y,color+'7a',1.6);
-      else if(last && r.c.time[i]-r.c.time[i-1]<=.25){
-        g.lineWidth=r===B?1.6:2.5;
-        line(g,...last,x,y,i>=l&&i<=u?color:'#344753');
-      }
-      last=[x,y];
+      dot(g,x,y,color+'7a',1.6);
     }
     projections.push([r,pt]);
   }
-  mapImage=document.createElement('canvas');mapImage.width=xy.width;mapImage.height=xy.height;
-  mapImage.getContext('2d').drawImage(xy,0,0);
+  mapImage=snapshot(xy,mapImage);
   $('mapFoot').textContent=gg?'Right →   ·   Acceleration ↑   ·   Braking ↓   ·   Up to 4 g':'Mint  ·  driving      Coral  ·  brake      Violet  ·  lever';
 }
 function draw(){if(!A||!plot.clientWidth||!plot.clientHeight)return;traces();mapPlot();cursorLayer()}
@@ -795,15 +891,37 @@ function inspect(v){
   if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;cursorLayer()})}
 }
 function point(e){return xAt(e.clientX-plot.getBoundingClientRect().left)}
-plot.onpointerdown=e=>{drag=point(e);plot.setPointerCapture(e.pointerId)};
-plot.onpointermove=e=>{if(!pinned||drag!==null)inspect(point(e))};
+plot.onwheel=e=>{
+  if(!A||drag!==null||pan||e.ctrlKey||e.metaKey||!e.deltaY||hi<=lo)return;
+  e.preventDefault();
+  const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?plot.clientHeight:1);
+  const span=hi-lo,total=A.x.at(-1)-A.x[0];
+  const next=Math.min(total,Math.max(unit==='s'?.2:2,span*Math.exp(clamp(pixels*.002,-1,1))));
+  const anchor=point(e),left=anchor-(anchor-lo)*next/span;
+  zoom(left,left+next);
+};
+plot.onpointerdown=e=>{
+  if(e.button!==0||pan||drag!==null)return;
+  plot.setPointerCapture(e.pointerId);
+  if(e.shiftKey)pan={x:e.clientX,lo,hi,pixels:Math.max(1,atX(hi)-atX(lo))};
+  else drag=point(e);
+};
+function movePan(e){
+  const dx=(pan.x-e.clientX)*(pan.hi-pan.lo)/pan.pixels;
+  zoom(pan.lo+dx,pan.hi+dx);
+}
+plot.onpointermove=e=>{
+  if(pan)movePan(e);
+  else if(!pinned||drag!==null)inspect(point(e));
+};
 plot.onpointerup=e=>{
+  if(pan){movePan(e);pan=null;return}
   if(drag===null)return;
   const a=drag,b=point(e);drag=null;
   if(Math.abs(atX(a)-atX(b))>7)zoom(Math.min(a,b),Math.max(a,b));
   else{pinned=!pinned;inspect(b)}
 };
-plot.onpointercancel=()=>{drag=null;cursorLayer()};
+plot.onpointercancel=()=>{pan=drag=null;cursorLayer()};
 plot.ondblclick=()=>reset();
 plot.onkeydown=e=>{
   if(!['ArrowLeft','ArrowRight','Escape'].includes(e.key))return;
@@ -812,11 +930,7 @@ plot.onkeydown=e=>{
   pinned=true;inspect(A.x[clamp(sample(A)+(e.key==='ArrowRight'?1:-1),0,A.n-1)]);
 };
 xy.onclick=e=>{
-  let best=Infinity,idx=-1;
-  for(const [x,y,i] of xyPoints){
-    const d=(x-e.offsetX)**2+(y-e.offsetY)**2;
-    if(d<best){idx=i;best=d}
-  }
+  const idx=pickPoint?.(e.offsetX,e.offsetY)??-1;
   if(idx<0)return;
   pinned=true;
   if(A.x[idx]<lo||A.x[idx]>hi)zoom(A.x[idx]-(hi-lo)/2,A.x[idx]+(hi-lo)/2);
@@ -824,14 +938,14 @@ xy.onclick=e=>{
 };
 tabs('mapTabs',['Path','G–G'],spatial,k=>{spatial=k;mapPlot();mapCursor()});
 window.addEventListener('resize',draw);
-const metadataName=name=>name.replace(/\.physics\.csv$/i,'')+'.setups.jsonl';
+const metadataName=name=>name.toLowerCase().replace(/\.physics\.csv$/,'')+'.setups.jsonl';
 async function loadFiles(files){
   const list=Array.from(files);let count=0;
   try{
-    for(const f of list.filter(f=>f.name.endsWith('.jsonl'))){
-      const s=await f.text();readSetups(s);metadata.set(f.name,s);count++;
+    for(const f of list.filter(f=>f.name.toLowerCase().endsWith('.jsonl'))){
+      const s=await f.text();readSetups(s);metadata.set(f.name.toLowerCase(),s);count++;
     }
-    for(const f of list.filter(f=>f.name.endsWith('.csv'))){
+    for(const f of list.filter(f=>f.name.toLowerCase().endsWith('.csv'))){
       if(f.size>128*1024*1024)throw Error('Select an export under 128 MiB or use Page Down for a recent snapshot.');
       const s=parseSession(f.name,await f.text(),metadata.get(metadataName(f.name)));
       if(!s.runs.length)throw Error('No driving samples found in '+f.name);

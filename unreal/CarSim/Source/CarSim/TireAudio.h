@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TireResponse.h"
+#include "CarSoundBounds.h"
 #include <cstdint>
 
 // Audio only. Speeds are signed m/s in the steered wheel frame, load is in N.
@@ -86,7 +87,7 @@ namespace TireAudio
     {
     public:
         FVoice(bool Front, float Rate)
-            : Dt(1.f/Rate), BaseHz(Front ? 940.f : 475.f), Random(Front ? 31337u : 71317u)
+            : Dt(1.f/CarSound::SampleRate(Rate)), BaseHz(Front ? 940.f : 475.f), Random(Front ? 31337u : 71317u)
         {
             RoadFilter=1.f-std::exp(-Tau*270.f*Dt);
             TireFilter=1.f-std::exp(-Tau*(Front ? 2500.f : 1400.f)*Dt);

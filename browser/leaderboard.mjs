@@ -1,6 +1,21 @@
 import {modes,isMode,scoreBase,recoveryLimit,recoverySeconds} from './public/difficulty.mjs'
 // Hosted on D1. The local server uses the same SQL against SQLite.
 const expiry=24*60*60*1000
+export const entryBytes=1024
+// Global admission bounds for this casual board. No client identifiers are retained.
+export const maxRecentStarts=120, maxOutstanding=10000
+
+// Count octets before decoding. A multibyte character may span two chunks.
+export async function readEntry(stream){
+  const bytes=new Uint8Array(entryBytes)
+  let used=0
+  if(stream)for await(const chunk of stream){
+    if(chunk.byteLength>entryBytes-used)return null
+    bytes.set(chunk,used)
+    used+=chunk.byteLength
+  }
+  return bytes.subarray(0,used)
+}
 const recoveryMS=recoverySeconds*1000
 const distances=[3020,3190,1880,2202,1616]
 // Generate SQL from the same fixed multipliers the finish screen uses.
@@ -25,19 +40,28 @@ export async function leaderboard(request,db){
   if(request.method!=='POST')return fail('Unknown route.',404)
   const origin=request.headers.get('origin')
   if(origin&&origin!==url.origin)return fail('Use the game page to post a time.',403)
-  if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return fail('JSON required.',415)
-  if(Number(request.headers.get('content-length'))>1024)return fail('Entry too large.',413)
-  const body=await request.json().catch(()=>null)
+  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return fail('JSON required.',415)
+  if(Number(request.headers.get('content-length'))>entryBytes)return fail('Entry too large.',413)
+  let body
+  try{
+    const bytes=await readEntry(request.body)
+    if(!bytes)return fail('Entry too large.',413)
+    body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
+  }catch{return fail('Invalid JSON.')}
   if(url.pathname==='/api/start'){
     if(!body||typeof body!=='object'||Array.isArray(body))return fail('Invalid start.')
     const level=body.difficulty===undefined?'easy':body.difficulty
     if(!isMode(level))return fail('Unknown difficulty.')
     const ticket=crypto.randomUUID()
-    await db.batch([
+    // Expire and conditionally insert in the same transaction. Never evict a live ticket.
+    const [,insert]=await db.batch([
       db.prepare('DELETE FROM attempts WHERE started_ms < ?').bind(now-expiry),
-      db.prepare('INSERT INTO attempts (ticket,started_ms,difficulty) VALUES (?,?,?)').bind(ticket,now,level)
+      db.prepare('INSERT INTO attempts (ticket,started_ms,difficulty) SELECT ?,?,? '+
+        'WHERE (SELECT COUNT(*) FROM attempts WHERE started_ms>?) < ? '+
+        'AND (SELECT COUNT(*) FROM attempts) < ? RETURNING ticket')
+        .bind(ticket,now,level,now-60000,maxRecentStarts,maxOutstanding)
     ])
-    return json({ticket})
+    return insert.results.length?json({ticket}):fail('Start limit reached. Try again later.',429)
   }
   if(url.pathname!=='/api/scores')return fail('Unknown route.',404)
   if(typeof body?.initials!=='string'||!/^[A-Za-z]{2,3}$/.test(body.initials))

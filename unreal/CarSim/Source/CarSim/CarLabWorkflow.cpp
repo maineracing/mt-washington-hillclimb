@@ -1,4 +1,8 @@
 #include "CarLab.h"
+#include "CarRoadSurface.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WinWheel.h"
+#endif
 #include "CarGamepadTest.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -180,6 +184,18 @@ void ACarLabGameMode::FinishControllerTest(ACarPawn* C){
     C->QuickAction(TEXT("QuickRate"));
     C->CloseQuickMenu();
     const float Mass=C->VehicleMassKg;C->SetupRow=0;Tap(EKeys::Gamepad_DPad_Right);Check(TEXT("controller_adjusts_setup"),C->VehicleMassKg>Mass);Tap(EKeys::Gamepad_DPad_Left);Check(TEXT("controller_restores_setup_value"),C->VehicleMassKg==Mass);
+    Key(EKeys::LeftShift,IE_Pressed);
+    Tap(EKeys::Right);
+    Check(TEXT("setup_shift_mass_step"),C->VehicleMassKg==Mass+100);
+    Tap(EKeys::Left);
+    Key(EKeys::LeftShift,IE_Released);
+    Key(EKeys::Right,IE_Pressed);
+    Key(EKeys::Right,IE_Repeat);
+    Key(EKeys::Right,IE_Repeat);
+    Key(EKeys::Right,IE_Released);
+    Check(TEXT("setup_bounded_repeat"),C->VehicleMassKg==Mass+40);
+    Tap(EKeys::Left);Tap(EKeys::Left);
+    Check(TEXT("setup_repeat_restored"),C->VehicleMassKg==Mass);
     C->SetupRow=ACarPawn::TireTypeRow;
     Tap(EKeys::Gamepad_DPad_Right);
     Check(TEXT("controller_selects_street"),C->TireType==ECarTire::Street);
@@ -312,7 +328,7 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
     if(Elapsed<2)return;
     if((WorkflowStage==9||WorkflowStage==11)&&GetWorld()->GetTimeSeconds()<TimingWait)return;
     int32 W=0,H=0;PC->GetViewportSize(W,H);
-    const float Scale=FMath::Clamp(W/1440.f,.65f,1.5f);
+    const float Scale=ACarLabHUD::LayoutScale(W,H,C->bSetupOpen);
     auto Click=[&](const TCHAR* Name,float X){
         const bool Registered=HUD->GetHitBoxWithName(FName(Name))!=nullptr;
         const float Fit=FName(Name)==TEXT("MenuExit")?1.f:FMath::Min(1.f,(W/Scale-110.f)/1424.f);
@@ -351,6 +367,46 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
                 &&FMath::Abs(S.CompressionCm-100*S.LoadN/Rate)<.35f;
         }
         Check(TEXT("measured_corner_loads_and_compressions_match_static_setup"),Settled);
+        // Button centers can be clickable even when adjacent rows overlap.
+        // Scan the registered targets down all three columns of the right panel.
+        TArray<const FHUDHitBox*> Hits;
+        TSet<FName> Buttons;
+        int32 Ambiguous=0;
+        for (int32 Offset : {55,150,262}) {
+            const double X=W-(342-Offset)*Scale;
+            for (int32 Y=FMath::CeilToInt(ACarLabHUD::MenuBarHeight*Scale);Y<H;++Y) {
+                HUD->GetHitBoxesAtCoordinates(FVector2D(X,Y+.5),Hits);
+                if (Hits.Num()>1) ++Ambiguous;
+                for (const auto* Hit : Hits) Buttons.Add(Hit->GetName());
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("Garage targets at %dx%d: %d buttons, %d ambiguous pixels"),
+            W,H,Buttons.Num(),Ambiguous);
+        Check(TEXT("garage_targets_separate"),Buttons.Num()>=19 && Ambiguous==0);
+        {
+            using namespace CarRoadSurface;
+            const TCHAR* Dry=Label(FName(TEXT("PM_OffRoad")));
+            Check(TEXT("surface_material_labels"),FString(Dry)==TEXT("soil") &&
+                FString(Label(FName(TEXT("PM_LooseGravel"))))==TEXT("gravel") &&
+                FString(Label(FName(TEXT("PM_Asphalt"))))==TEXT("paved") &&
+                FString(Label(NAME_None))==TEXT("unknown"));
+            Check(TEXT("surface_pad_boundary"),FString(PadLabel(.5f,false,Dry))==TEXT("soil") &&
+                FString(PadLabel(.5001f,false,Dry))==TEXT("water") &&
+                FString(PadLabel(.5f,true,Dry))==TEXT("snow") &&
+                FString(PadLabel(.5001f,true,Dry))==TEXT("ice"));
+        }
+        Check(TEXT("garage_setup_clean"),!C->SetupModified());
+        const auto InitialTire=C->TireType;
+        C->TireType=InitialTire==ECarTire::Street ? ECarTire::Dirt : ECarTire::Street;
+        Check(TEXT("garage_setup_dirty"),C->SetupModified());
+        C->TireType=InitialTire;
+        Check(TEXT("garage_setup_reverted"),!C->SetupModified());
+#if PLATFORM_WINDOWS
+        C->ToggleWheelPanel();
+        Check(TEXT("garage_wheel_modal"),C->WinWheel && C->WinWheel->FocusedButton()==TEXT("Back") && C->WheelMenuInput);
+        C->QuickKey(EKeys::Escape);
+        Check(TEXT("garage_wheel_cancel"),C->WinWheel && C->WinWheel->FocusedButton().IsNone() && C->bSetupOpen);
+#endif
         // Telemetry replaces the estimates panel containing the three quick choices.
         if (W/Scale>=1350) {
             const float TireY=(ACarLabHUD::MenuBarHeight+99)*Scale;
@@ -530,7 +586,11 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
         WorkflowStage=-15;break;
     case -15:
         Check(TEXT("wheel_panel_drawn"),HUD->GetHitBoxWithName(TEXT("Back"))!=nullptr);
-        C->QuickKey(EKeys::F2);
+        C->QuickKey(EKeys::Down);
+        Check(TEXT("wheel_keyboard_next"),C->WinWheel && C->WinWheel->FocusedButton()==TEXT("Wheel"));
+        C->QuickKey(EKeys::Gamepad_DPad_Up);
+        Check(TEXT("wheel_controller_previous"),C->WinWheel && C->WinWheel->FocusedButton()==TEXT("Back"));
+        C->QuickKey(EKeys::Gamepad_FaceButton_Bottom);
         WorkflowStage=-16;break;
     case -16:
         Check(TEXT("wheel_back_to_controls"),HUD->GetHitBoxWithName(TEXT("QuickWheel"))!=nullptr && GetWorld()->IsPaused());

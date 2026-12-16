@@ -48,31 +48,73 @@ async function load(file,json=false){
   if(!response.ok)throw new Error(file+' could not load')
   return json?response.json():response.arrayBuffer()
 }
+let lost=false
+const visible=()=>innerWidth>0&&innerHeight>0
+function waitForSize(){
+  if(visible())return
+  return new Promise(resolve=>{
+    const check=()=>{
+      if(!visible())return
+      window.removeEventListener('resize',check)
+      resolve()
+    }
+    window.addEventListener('resize',check)
+  })
+}
+function monitorGraphics(canvas){
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault()
+    lost=true
+    if(mode==='race')pause()
+    $('loading').textContent='Graphics interrupted. Waiting for the display to return.'
+    $('loading').hidden=false
+  })
+  canvas.addEventListener('webglcontextrestored',()=>{
+    lost=false
+    resize()
+    $('loading').hidden=true
+    // Never restart a paused climb without the driver's confirmation.
+  })
+}
 async function init(){
+  $('loading').textContent='Loading Auto Road…'
+  await waitForSize()
   const [points,img]=await Promise.all([load('road.json',true),picture('midnight'),document.fonts.ready])
   road=makeRoad(points);hero=img
-  resize();updateSound()
-  $('loading').hidden=true
-  let canvas=$('view')
-  const gl=canvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'})
-  if(gl){
-    try{
+  updateSound()
+  await waitForSize()
+  let canvas=$('view'),candidate
+  try{
+    if(canvas.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'})){
       const [{world},car,map]=await Promise.all([import('./world.mjs'),load('midnight.bin'),load('terrain.bin')])
-      scene=world(canvas,road,car,map)
-      scene.render(new Run(road),'chase',false)
-    }catch(err){
-      console.warn('Switching to Canvas',err)
-      const copy=canvas.cloneNode(false);canvas.replaceWith(copy);canvas=copy
+      await waitForSize()
+      candidate=world(canvas,road,car,map)
+      candidate.render(new Run(road),'chase',false)
+      scene=candidate
+      monitorGraphics(canvas)
     }
+  }catch(err){
+    console.warn('Switching to Canvas',err)
+    try{candidate?.dispose()}catch(cleanup){console.warn(cleanup)}
+    const copy=canvas.cloneNode(false)
+    canvas.replaceWith(copy)
+    canvas=copy
   }
-  if(!scene)scene=await software(canvas,road)
+  if(!scene){
+    await waitForSize()
+    const fallback=await software(canvas,road)
+    await waitForSize()
+    fallback.render(new Run(road),'chase',false)
+    scene=fallback
+  }
   $('start').disabled=$('practice').disabled=false
   $('start').onclick=()=>start(0)
   $('practice').onclick=practice
   window.addEventListener('resize',resize)
-  menu();requestAnimationFrame(frame)
+  menu();$('loading').hidden=true;requestAnimationFrame(frame)
 }
 function resize(){
+  if(!visible()||lost)return
   if(mode==='menu'){
     const scale=Math.min(2,devicePixelRatio,2300/innerWidth)
     $('title').width=innerWidth*scale;$('title').height=innerHeight*scale
@@ -92,14 +134,19 @@ function menu(){
   resize()
 }
 function start(n){
+  if(lost||!visible())return
   panel.close();clearControls()
-  attempt=n?null:beginAttempt(level)
+  $('timing').textContent=''
+  const current=attempt=n?null:beginAttempt(level)
+  current?.then(ticket=>{
+    if(attempt===current&&!ticket)$('timing').textContent='Local timing only · Shared scores unavailable'
+  })
   run=new Run(road,n,level);mode='race';accum=previous=until=lastHUD=0
   document.body.className='race';$('hud').hidden=false
   $('stage').textContent=n?'Practice · '+names[n]:'Toll House'
   $('raceLevel').textContent=n?modes[run.level].label:modeTitle(run.level)
   $('note').textContent=''
-  if(sound)engine.start()
+  if(sound)enableSound()
   updateHUD(1)
   document.activeElement?.blur()
 }
@@ -122,7 +169,7 @@ function guide(){
     ['Accelerate / brake','W / S  ·  ↑ / ↓'],['Steer','A / D  ·  ← / →'],['Camera','C'],['Rejoin ('+penaltyLabel+')','E'],['Restart','R'],['Pause','Esc / P'],['Sound','M']
   ].map(([name,bind])=>'<div class="row">'+name+'<span>'+bind+'</span></div>').join('')+
     '<p><strong>'+rule+'.</strong> Only using Rejoin after the clock starts counts. Drive back onto the road yourself to avoid a penalty.</p>'+
-    '<p>Select difficulty on the title screen with left and right or the bumpers. Medium halves steering help. Hard gives you almost full control and removes automatic centering. If you hit the edge, steer back and accelerate or rejoin.</p><p><strong id="padState">Connect a controller and press a button.</strong></p><p>Steer with the left stick. Accelerate with RT / R2 and brake with LT / L2. Y / △ changes cameras, D-pad up rejoins, X / □ restarts and Menu / Options pauses.</p><p>Use the D-pad and A / × in menus. For initials, cycle letters with left and right, then advance with A / ×.</p>',
+    '<p>Select difficulty on the title screen with left and right or the bumpers. Medium halves steering help. Hard gives you almost full control and removes automatic centering. If you hit the edge, steer back and accelerate or rejoin.</p><p><strong id="padState">Connect a controller and press a button.</strong></p><p>Steer with the left stick. Accelerate with RT / R2 and brake with LT / L2. Y / △ changes cameras, D-pad up rejoins, X / □ restarts and Menu / Options pauses.</p><p>Use the D-pad and A / × in menus. For initials, cycle letters with left and right. A / × advances. Skip the optional third letter with A / ×, then confirm Post score.</p>',
     [['Back',mode==='paused'?pause:close,'primary']])
 }
 function pause(){
@@ -132,8 +179,9 @@ function pause(){
     [['Resume',resume,'primary'],['Restart',()=>start(run.start)],['Controls',guide],['Main menu',menu]])
 }
 function resume(){
+  if(lost||!visible())return
   close();mode='race';previous=0;clearControls()
-  if(sound)engine.start()
+  if(sound)enableSound()
 }
 function finish(){
   mode='done';engine.silence();clearControls()
@@ -182,10 +230,25 @@ function updateSound(){
   $('sound').title=sound?'Mute (M)':'Unmute (M)'
   $('sound').setAttribute('aria-label',sound?'Mute':'Unmute')
 }
+function audioHint(){
+  $('audioHint').textContent=sound&&mode==='race'&&engine.ctx?.state==='suspended'
+    ?'Tap or press a key for sound':''
+}
+function enableSound(){
+  try{
+    engine.start()
+    if(engine.ctx)engine.ctx.onstatechange=audioHint
+  }catch{sound=false;updateSound()}
+  audioHint()
+}
+for(const event of ['pointerdown','keydown'])window.addEventListener(event,()=>{
+  if(mode==='race'&&sound&&engine.ctx?.state==='suspended')enableSound()
+})
 function toggleSound(){
   sound=!sound;updateSound()
   if(!sound)engine.silence()
-  else if(mode==='race')engine.start()
+  else if(mode==='race')enableSound()
+  audioHint()
   try{localStorage.setItem('mw.sound',sound?'on':'off')}catch{}
 }
 async function fullscreen(){
@@ -244,10 +307,15 @@ window.addEventListener('keyup',e=>keys.delete(e.code))
 for(const b of document.querySelectorAll('[data-drive]')){
   b.oncontextmenu=e=>e.preventDefault()
   b.onpointerdown=e=>{
+    if(mode!=='race')return
     b.setPointerCapture(e.pointerId);touch.set(e.pointerId,b.dataset.drive)
     b.classList.add('held');e.preventDefault()
   }
-  b.onlostpointercapture=e=>{touch.delete(e.pointerId);b.classList.remove('held')}
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{
+    if(touch.get(e.pointerId)!==b.dataset.drive)return
+    touch.delete(e.pointerId)
+    if(![...touch.values()].includes(b.dataset.drive))b.classList.remove('held')
+  }
 }
 function input(){
   const held=new Set([...touch.values(),...[...keys].map(k=>driveKeys[k])])
@@ -342,6 +410,7 @@ function updateHUD(now){
 }
 function frame(now){
   requestAnimationFrame(frame)
+  if(!visible()||lost){previous=0;return}
   const [gas,brake,steer]=input()
   if(mode!=='race')return
   accum+=previous?clamp((now-previous)*.001,0,.2):0
@@ -355,8 +424,9 @@ function frame(now){
     else{
       $('stage').textContent=names[next]
       const high=bests[run.level]
-      const diff=run.elapsed-high[next-1]
-      tell(names[next]+'  '+(high.length&&!run.start?(diff>0?'+':'')+diff.toFixed(2)+' s':time(run.elapsed)))
+      const crossing=run.splits.at(-1)
+      const diff=crossing-high[next-1]
+      tell(names[next]+'  '+(high.length&&!run.start?(diff>0?'+':'')+diff.toFixed(2)+' s':time(crossing)))
     }
   }
   scene.render(run,views[camera],brake)
@@ -364,7 +434,19 @@ function frame(now){
   if(sound)engine.play(run)
   if(run.finished)finish()
 }
-init().catch(err=>{
-  $('loading').hidden=false;$('loading').textContent='Could not load the climb. Reload to try again.'
-  console.error(err)
-})
+function launch(){
+  init().catch(err=>{
+    console.error(err)
+    scene?.dispose?.()
+    scene=null
+    const retry=document.createElement('button')
+    retry.textContent='Try again'
+    retry.className='primary'
+    retry.onclick=launch
+    const loading=$('loading')
+    loading.hidden=false
+    loading.replaceChildren('Could not load the climb.',retry)
+    retry.focus()
+  })
+}
+launch()

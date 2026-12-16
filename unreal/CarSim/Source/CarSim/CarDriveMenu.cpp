@@ -3,6 +3,8 @@
 #include "CarPresets.h"
 #include "Components/InputComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
+#include "GameFramework/PlayerState.h"
 #include "CarMovement.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Engine/World.h"
@@ -68,18 +70,25 @@ namespace
     constexpr int32 TopicCount=UE_ARRAY_COUNT(Topics);
 }
 
-void ACarPawn::OpenTracks()
+bool ACarPawn::SelectQuickPage(EQuickPage Page)
 {
-    if (Tour.Active || Study.Active() || SpringComparison.Active) return;
+    if (RenamePanel || Tour.Active || Study.Active() || SpringComparison.Active || !GetWorld()) return false;
 #if PLATFORM_WINDOWS
-    if (WinWheel && WinWheel->Panel) { WinWheel->Close(); return; }
+    if (WinWheel && WinWheel->Panel) return false;
 #endif
-    if (QuickPage!=EQuickPage::Closed) { QuickPage=EQuickPage::Tracks; return; }
     auto* PC=Cast<APlayerController>(GetController());
-    if (!PC || GetWorld()->IsPaused() || !PC->SetPause(true)) return;
-    bControllerMenuOpen=false;
+    if (!PC || Page==EQuickPage::Closed) return false;
+    if (QuickPage!=EQuickPage::Closed) {
+        if(QuickOwner.Get()!=PC)return false;
+        bConfirmSave=false;
+        QuickPage=Page;
+        return true;
+    }
+    if (GetWorld()->IsPaused() || !PC->SetPause(true)) return false;
+    QuickOwner=PC;
+    bControllerMenuOpen=bConfirmSave=false;
     TrackChoice=FMath::Max(0,CurrentRouteIndex(*this));
-    QuickPage=EQuickPage::Tracks;
+    QuickPage=Page;
     if (!QuickInput) {
         QuickInput=NewObject<UInputComponent>(this);
         QuickInput->RegisterComponent();
@@ -99,25 +108,16 @@ void ACarPawn::OpenTracks()
     // Stop motor output as soon as gameplay pauses, including between HUD draws.
     if (WinWheel && !bTestMode) WinWheel->Tick(*this,false);
 #endif
+    return true;
 }
 
-void ACarPawn::OpenControls()
-{
-    if (QuickPage==EQuickPage::Closed) OpenTracks();
-    if (QuickPage!=EQuickPage::Closed) QuickPage=EQuickPage::Controls;
-}
-
-void ACarPawn::OpenPresets()
-{
-    if(QuickPage==EQuickPage::Closed)OpenTracks();
-    if(QuickPage!=EQuickPage::Closed)QuickPage=EQuickPage::Presets;
-}
+void ACarPawn::OpenTracks() { SelectQuickPage(EQuickPage::Tracks); }
+void ACarPawn::OpenControls() { SelectQuickPage(EQuickPage::Controls); }
+void ACarPawn::OpenPresets() { SelectQuickPage(EQuickPage::Presets); }
 
 void ACarPawn::OpenSetups()
 {
-    if (QuickPage==EQuickPage::Closed) OpenTracks();
-    if (QuickPage==EQuickPage::Closed) return;
-    QuickPage=EQuickPage::Setups;
+    if (!SelectQuickPage(EQuickPage::Setups))return;
     SlotMessage.Reset();
     RefreshSlots();
 }
@@ -128,12 +128,18 @@ void ACarPawn::CloseQuickMenu()
     if (QuickPage==EQuickPage::Closed) return;
     bConfirmSave=false;
     QuickPage=EQuickPage::Closed;
-    if (auto* PC=Cast<APlayerController>(GetController())) {
-        PC->PopInputComponent(QuickInput);
-        PC->SetPause(false);
-        // Key-up events during the pause belonged to the menu.
-        bControllerHandbrakeHeld=false;
-        if (IsHumanDriving()) {
+    auto* PC=QuickOwner.Get();
+    QuickOwner.Reset();
+    bControllerHandbrakeHeld=bWheelHandbrakeHeld=false;
+    if (PC) {
+        if(QuickInput)PC->PopInputComponent(QuickInput);
+        auto* World=GetWorld();
+        if(!World || World->bIsTearingDown)return;
+        if(World->IsPaused() && World->GetWorldSettings()->GetPauserPlayerState()==PC->GetPlayerState<APlayerState>())
+            PC->SetPause(false);
+        // Re-read Space. Controller A can also confirm a menu choice and
+        // the wheel was released on pause. Both require a fresh press.
+        if (PC==GetController() && !IsActorBeingDestroyed() && IsHumanDriving()) {
             Movement()->SetHandbrakeInput(PC->IsInputKeyDown(EKeys::SpaceBar));
             AcceleratorPedal=BrakePedal=0;
             SetControls(0,0,0);
@@ -147,6 +153,12 @@ void ACarPawn::QuickKey(FKey Key)
         if(Key==EKeys::Escape || Key==EKeys::Gamepad_FaceButton_Right)EndRenameSetup();
         return;
     }
+#if PLATFORM_WINDOWS
+    if (WinWheel && WinWheel->Panel) {
+        WinWheel->Navigate(*this,Key);
+        return;
+    }
+#endif
     const bool Down=Key==EKeys::Down || Key==EKeys::Gamepad_DPad_Down;
     const bool Up=Key==EKeys::Up || Key==EKeys::Gamepad_DPad_Up;
     const bool Left=Key==EKeys::Left || Key==EKeys::Gamepad_DPad_Left;
@@ -155,7 +167,7 @@ void ACarPawn::QuickKey(FKey Key)
         QuickAction(TEXT("QuickBack"));
     else if (Key==EKeys::F2) QuickAction(TEXT("QuickWheel"));
     else if (Key==EKeys::Insert) QuickAction(TEXT("QuickSetups"));
-    else if (Key==EKeys::PageDown) ReviewTelemetry();
+    else if (Key==EKeys::PageDown) QuickAction(TEXT("QuickReview"));
     else if (Key==EKeys::Slash) QuickAction(TEXT("QuickControls"));
     else if (Key==EKeys::Tab || Key==EKeys::Gamepad_LeftShoulder || Key==EKeys::Gamepad_RightShoulder) {
         const int Current=int32(QuickPage)-1;
@@ -216,7 +228,7 @@ void ACarPawn::QuickAction(FName Action)
     if (Action==TEXT("QuickBack")) { CloseQuickMenu(); return; }
     if (Action==TEXT("QuickSetups")) { OpenSetups(); return; }
     if (Action==TEXT("QuickPresets")) { OpenPresets(); return; }
-    if (Action==TEXT("QuickHelp")) { QuickPage=EQuickPage::Help; return; }
+    if (Action==TEXT("QuickHelp")) { SelectQuickPage(EQuickPage::Help); return; }
     if (Action==TEXT("QuickTracks")) { OpenTracks(); return; }
     if (Action==TEXT("QuickControls")) { OpenControls(); return; }
     if (Action==TEXT("QuickReview")) { ReviewTelemetry(); return; }
@@ -504,7 +516,8 @@ void ACarLabHUD::DrawQuickMenu(ACarPawn& Car)
     }
     Rect(35,563,930,1,Tile);
     if(Car.QuickPage==ACarPawn::EQuickPage::Controls) {
-        Text(Car.bLogWriteFailed?TEXT("Log write failed"):TEXT("DATA LOGGER"),35,581,.88f,Car.bLogWriteFailed?Gold:Mint);
+        Text(Car.bLogDataLost?TEXT("Log incomplete"):Car.bLogWriteFailed?TEXT("Log retrying"):TEXT("DATA LOGGER"),
+            35,581,.88f,(Car.bLogWriteFailed || Car.bLogDataLost)?Gold:Mint);
         Text(Car.LogMessage.IsEmpty()?TEXT("PgUp   Mark event"):Car.LogMessage,35,604,.76f,Muted);
         Button(TEXT("QuickRate"),Car.bLogEveryFrame?TEXT("PRO   120 Hz"):TEXT("20 Hz   /   PRO"),235,578,162,Car.bLogEveryFrame);
         Button(TEXT("QuickLogs"),TEXT("LOG FOLDER"),408,578,156,false);

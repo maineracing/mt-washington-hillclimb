@@ -67,7 +67,7 @@ a{color:#ff9468}
 #note{top:5vh;font:700 1.35rem Dash;text-transform:uppercase}
 #note:empty{display:none}
 #message{top:23%;font:italic 800 clamp(24px,4.4vw,58px) Race;text-transform:uppercase;width:90%}
-#recover{bottom:27%;background:#d64b13;font-weight:700}
+#recover{bottom:27%;background:#d64b13;color:black;text-shadow:none;font-weight:700}
 #map{bottom:4vh;left:var(--pad);width:clamp(104px,14vw,166px)}
 #dash{bottom:5vh;right:var(--pad);font:700 1.15rem Dash;text-align:right}
 #dash b{font:italic 800 clamp(68px,8vw,114px)/1.05 Race}
@@ -75,11 +75,11 @@ a{color:#ff9468}
 #rpm{width:clamp(145px,17vw,240px);height:7px;margin-top:6px}
 #tip{bottom:6vh}
 kbd{display:inline-block;font:700 .95rem Barlow;background:#ffffff25;padding:4px 7px;border-radius:4px}
-#touch{display:none;justify-content:space-between;bottom:max(15px,env(safe-area-inset-bottom));left:3vw;right:3vw}
+#touch{display:none;justify-content:space-between;bottom:max(15px,env(safe-area-inset-bottom));left:max(3vw,env(safe-area-inset-left));right:max(3vw,env(safe-area-inset-right))}
 #touch div{display:flex;gap:10px}
 #touch button{touch-action:none;font:700 1.15rem Dash;text-transform:uppercase;background:#15202ac4;width:clamp(60px,15vw,90px);height:72px;border:1px solid #fff7}
 #touch div:first-child button{font:500 50px/1 Barlow;padding-bottom:11px}
-#touch [data-drive=gas]{background:#ee5c22e6}
+#touch [data-drive=gas]{background:#ee5c22;color:black;text-shadow:none}
 #touch button.held{background:white;color:black}
 @media(max-width:760px){
   nav{gap:6px}nav button{width:38px;height:38px}nav svg{width:19px;height:19px}
@@ -132,7 +132,7 @@ body:not(.menu) #board{display:none}
 .submitScore button{margin:0;font-size:1.1rem;height:46px;padding:0 8px}
 .submitScore p,.submitScore>div{grid-column:1/-1;margin:0;font-size:.92rem}
 #panel:has(.submitScore) .row{padding:6px 0}
-#buttons button:focus,dialog button:focus-visible{border-color:var(--fire);outline:2px solid white;outline-offset:2px}
+#buttons button:focus-visible,dialog button:focus-visible,button.pad-focus:focus{border-color:var(--fire);outline:2px solid white;outline-offset:2px}
 @media(max-width:660px){#board{padding:0;width:38px}#board span{display:none}}
 @media(max-width:420px){#board{width:34px}#controller{bottom:-46px}#stage{display:block;max-width:142px;letter-spacing:.07em}}
 @media(max-width:360px){.submitScore{grid-template-columns:1fr 1fr}.submitScore label{grid-column:1/-1}}
@@ -176,8 +176,14 @@ body:not(.menu) #board{display:none}
  .score.labels,.score.labels span,.score span:first-child{font-size:.75rem}
  #record{font-size:.78rem}
 }
+#loading{align-content:center;gap:18px}
+#loading button{padding:12px 28px;font-size:1rem}
+#timing,#audioHint{font-size:.875rem;margin-top:5px;max-width:min(45vw,275px)}
+header,footer{left:max(var(--pad),env(safe-area-inset-left));right:max(var(--pad),env(safe-area-inset-right))}
 @media(max-aspect-ratio:1.03){
- #home{top:12%}
+ #home{top:12%;bottom:max(10%,68px)}
+ #record{bottom:-25px}
+ #controller{bottom:-46px}
  h1{font-size:min(14.3vw,8vh)}
  #difficulty{margin-top:2vh}
 }

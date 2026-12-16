@@ -13,6 +13,20 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Test browser simulator
+        run: node browser/test.mjs
+      - name: Test browser leaderboard
+        run: node browser/test-board.mjs
+      - name: Test source checks and telemetry reporting
+        run: python -B scripts/test_sources.py
+      - name: Test venue HTTP service
+        run: node venue-builder/test-server.mjs
       - name: Test venue builder and shared assets
         run: |
           node shared-assets/build.mjs --check
@@ -34,7 +48,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p builds/tests
-          for test in hill_differential tire_response tire_audio tire_contact rally_prints; do
+          for test in hill_differential tire_response tire_audio tire_contact rally_prints wheel_models; do
             clang++ -std=c++17 "scripts/test_$test.cpp" -o "builds/tests/$test"
             "./builds/tests/$test"
           done
@@ -47,7 +61,7 @@ jobs:
           if (!$vs) { throw 'Visual Studio with x64 C++ tools not found' }
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           New-Item -ItemType Directory -Force builds\tests | Out-Null
-          foreach ($test in 'hill_differential', 'tire_response', 'tire_audio', 'tire_contact', 'rally_prints') {
+          foreach ($test in 'hill_differential', 'tire_response', 'tire_audio', 'tire_contact', 'rally_prints', 'wheel_models') {
             cl.exe /nologo /EHsc /std:c++17 "scripts\test_$test.cpp" "/Fobuilds\tests\$test.obj" "/Febuilds\tests\$test.exe"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             & ".\builds\tests\$test.exe"

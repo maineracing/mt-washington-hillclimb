@@ -1,0 +1,86 @@
+"""Source-only regression fixtures. Never modify the checkout or use installed data."""
+import base64
+import hashlib
+import io
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import check_content
+import check_public
+import telemetry_report
+
+
+class SourceTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+
+    def test_public_markers_cross_buffer_boundaries(self):
+        for marker in check_public.MARKERS:
+            data = b"x" * 65535 + marker
+            self.assertTrue(check_public.contains_marker(io.BytesIO(data)))
+            self.assertFalse(check_public.contains_marker(io.BytesIO(data), 65535))
+        with self.assertRaises(SystemExit):
+            check_public.contains_marker(io.BytesIO(b"x"), 2)
+
+    def test_content_hashes(self):
+        dest = self.root / "Maps"
+        dest.mkdir()
+        (dest / "notes.txt").write_bytes(b"ignored")
+        for suffix in ("umap", "UASSET", "ubulk", "uexp"):
+            (dest / ("demo." + suffix)).write_bytes(b"asset")
+        expected = {"Maps/demo." + ext: hashlib.sha256(b"asset").hexdigest()
+                    for ext in ("umap", "UASSET", "ubulk", "uexp")}
+        self.assertEqual(check_content.content_hashes(self.root), expected)
+        (dest / "demo.umap").write_bytes(b"changed")
+        self.assertNotEqual(check_content.content_hashes(self.root), expected)
+
+    def test_report_sidecars_and_selection(self):
+        csv = self.root / "A&B.csv"
+        out = self.root / "review.html"
+        for suffix in ("", ".physics.csv", ".setups.jsonl"):
+            csv.with_name(csv.name + suffix).write_bytes(("fixture" + suffix).encode())
+        telemetry_report.build_report(self.root / "A&B.csv.physics.csv", out, 8, 7, 1.5, True, True)
+        page = out.read_text(encoding="utf8")
+        for src in self.root.glob("A&B*"):
+            self.assertIn(base64.b64encode(src.read_bytes()).decode(), page)
+        for token in ("A&amp;B.csv", 'data-pick="8"', 'data-compare="7"', 'data-start="1.5"',
+                      'data-landing="yes"', 'data-road="yes"'):
+            self.assertIn(token, page)
+
+    def test_report_destination(self):
+        for dest in (telemetry_report.TEMPLATE, self.root / "bad.csv"):
+            with self.assertRaises(ValueError):
+                telemetry_report.build_report(self.root / "missing.csv", dest)
+
+    def test_placement_identity(self):
+        root = Path(__file__).resolve().parents[1]
+        data = Path("unreal/CarSim/Content/Data")
+        for file in ("scripts/Test-Venues.ps1", "configs/venues.schema.json",
+                     "unreal/CarSim/Config/DefaultGame.ini", data / "shared-assets.json"):
+            (self.root / file).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / file, self.root / file)
+        catalog = json.loads((root / data / "venues.json").read_text(encoding="utf8"))
+        route = next(r for venue in catalog["venues"] for r in venue["routes"] if r.get("objects"))
+        item = dict(asset=route["objects"][0]["asset"], station_m=5, offset_m=1)
+
+        def validate(offset):
+            route["objects"] = [item, dict(item, offset_m=offset, height_m=0, yaw_deg=90)]
+            (self.root / data / "venues.json").write_text(json.dumps(catalog), encoding="utf8")
+            return subprocess.run(["pwsh", "-NoProfile", "-File", "scripts/Test-Venues.ps1"],
+                                  cwd=self.root, capture_output=True, text=True, errors="replace")
+
+        ok = validate(1.25)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        bad = validate(1)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("Duplicate placement", bad.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
