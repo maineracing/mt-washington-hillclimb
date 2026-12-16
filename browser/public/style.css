@@ -77,6 +77,8 @@ a{color:#ff9468}
 kbd{display:inline-block;font:700 .95rem Barlow;background:#ffffff25;padding:4px 7px;border-radius:4px}
 #touch{display:none;justify-content:space-between;bottom:max(15px,env(safe-area-inset-bottom));left:3vw;right:3vw}
 #touch div{display:flex;gap:10px}
+.race :is(#view,#touch,#touch *,#recover,nav button){touch-action:none;-webkit-touch-callout:none}
+#touch button:active{transform:none}
 #touch button{touch-action:none;font:700 1.15rem Dash;text-transform:uppercase;background:#15202ac4;width:clamp(60px,15vw,90px);height:72px;border:1px solid #fff7}
 #touch div:first-child button{font:500 50px/1 Barlow;padding-bottom:11px}
 #touch [data-drive=gas]{background:#ee5c22e6}

@@ -3,7 +3,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 import {leaderboard} from './leaderboard.mjs'
 import {localDB} from './local-db.mjs'
-import {controls} from './public/controller.mjs'
+import {bindDrivingControls,controls} from './public/controller.mjs'
 import {points} from './public/difficulty.mjs'
 import {clockMS} from './public/scores.mjs'
 
@@ -85,3 +85,35 @@ assert.equal(controls([{...pad,id:'DualSense'}]).label,'PlayStation')
 assert.equal(controls([{...pad,mapping:''}]),null)
 assert.equal(controls([null],c),null)
 console.log('Standard controller detection, dead zone, triggers and button edges passed')
+
+// Simulate Safari's parallel pointer, touch and gesture streams.
+const root=new EventTarget(),active=new Map()
+const button=drive=>({dataset:{drive},setPointerCapture(){},classList:{add(){},remove(){}}})
+const gas=button('gas'),left=button('left')
+let racing=true
+root.querySelectorAll=()=>[gas,left]
+bindDrivingControls(root,active,()=>racing)
+function blocked(type,drive=true,fingers=1){
+  root.closest=()=>drive
+  const event=new Event(type,{cancelable:true})
+  event.touches={length:fingers}
+  root.dispatchEvent(event)
+  return event.defaultPrevented
+}
+const finger=pointerId=>({pointerId,preventDefault(){}})
+gas.onpointerdown(finger(1))
+for(let id=2;id<=5;id++){
+  left.onpointerdown(finger(id))
+  assert.deepEqual([...active.values()],['gas','left'])
+  assert.ok(blocked('touchstart',true,2)&&blocked('touchend'))
+  left.onpointerup(finger(id))
+  assert.deepEqual([...active.values()],['gas'])
+}
+assert.ok(blocked('gesturestart',false)&&blocked('gesturechange',false))
+assert.ok(blocked('touchmove',false,2))
+assert.ok(!blocked('touchstart',false)&&!blocked('touchend',false))
+gas.onpointercancel(finger(1))
+assert.equal(active.size,0)
+racing=false
+assert.ok(!blocked('gesturestart')&&!blocked('touchmove',true,2))
+console.log('Repeated steering taps, simultaneous pedals, gesture cancellation and menu input passed')

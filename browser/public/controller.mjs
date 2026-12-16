@@ -1,3 +1,32 @@
+export function bindDrivingControls(root,touch,isRacing){
+  // Keep pointer input for simultaneous steering and pedals. Safari also
+  // sends native touch and gesture events that can zoom the viewport.
+  function preventZoom(e){
+    if(!e.cancelable||!isRacing())return
+    if(e.type.startsWith('gesture')||e.target.closest('#touch, #view')||
+       (e.type==='touchmove'&&e.touches.length>1))e.preventDefault()
+  }
+  for(const type of ['touchstart','touchmove','touchend','gesturestart','gesturechange']){
+    root.addEventListener(type,preventZoom,{capture:true,passive:false})
+  }
+  for(const b of root.querySelectorAll('[data-drive]')){
+    const action=b.dataset.drive
+    b.oncontextmenu=e=>e.preventDefault()
+    b.onpointerdown=e=>{
+      if(!isRacing())return
+      b.setPointerCapture(e.pointerId)
+      touch.set(e.pointerId,action)
+      b.classList.add('held')
+      e.preventDefault()
+    }
+    b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{
+      if(touch.get(e.pointerId)!==action)return
+      touch.delete(e.pointerId)
+      if(!Array.from(touch.values()).includes(action))b.classList.remove('held')
+    }
+  }
+}
+
 // Standard Gamepad API layout. Nonstandard devices can have different axes
 // and pedals, so they must not silently drive the car.
 export function controls(pads,previous){

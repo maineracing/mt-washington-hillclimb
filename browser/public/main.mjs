@@ -2,7 +2,7 @@ import {modes,isMode,modeTitle,points,formatPoints,recoveryLimit,recoverySeconds
 import {makeRoad,Run,names,gates,time,clamp} from './drive.mjs'
 import {picture,title,software} from './scenery.mjs'
 import {beginAttempt,offerScore,showScores} from './scores.mjs'
-import {controls,navigate} from './controller.mjs'
+import {bindDrivingControls,controls,navigate} from './controller.mjs'
 import {Engine} from './audio.mjs'
 const $=id=>document.getElementById(id)
 const panel=$('panel'),engine=new Engine()
@@ -244,14 +244,7 @@ window.addEventListener('keydown',e=>{
   if(k==='Escape'||k==='KeyP'){e.preventDefault();pause()}
 })
 window.addEventListener('keyup',e=>keys.delete(e.code))
-for(const b of document.querySelectorAll('[data-drive]')){
-  b.oncontextmenu=e=>e.preventDefault()
-  b.onpointerdown=e=>{
-    b.setPointerCapture(e.pointerId);touch.set(e.pointerId,b.dataset.drive)
-    b.classList.add('held');e.preventDefault()
-  }
-  b.onlostpointercapture=e=>{touch.delete(e.pointerId);b.classList.remove('held')}
-}
+bindDrivingControls(document,touch,()=>mode==='race')
 function input(){
   const held=new Set([...touch.values(),...[...keys].map(k=>driveKeys[k])])
   let steer=Number(held.has('right'))-Number(held.has('left')),gas=+held.has('gas'),brake=+held.has('brake')
