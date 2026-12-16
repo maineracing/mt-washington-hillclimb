@@ -1,0 +1,1330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Telemetry • Vehicle Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1116;--panel:#131c23;--line:#293741;--ink:#edf4f7;--muted:#9eb1be;--a:#56e3c2;--b:#ffbc68;--blue:#79b9ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main,header{width:min(1660px,96%);margin:auto}
+header,.row,.tools,.head,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{min-height:72px;padding:12px 0}
+.brand{display:flex;gap:12px;align-items:center;font-weight:700;letter-spacing:.14em;font-size:13px}
+.brand svg{width:40px;height:28px}
+h1{font-weight:530;font-size:21px;margin:0 0 0 6px;letter-spacing:-.04em;border-left:1px solid #41505b;padding-left:16px}
+h2{margin:0;font-weight:600;font-size:15px;letter-spacing:-.01em}
+button,select,.open{font:inherit;font-weight:530;cursor:pointer;color:var(--ink);background:#1c2a33;border:1px solid #364854;border-radius:6px;padding:8px 12px;min-width:0;max-width:100%;line-height:1.3}
+select{padding:7px 8px}
+button:hover,.open:hover,select:hover{border-color:var(--a)}
+button:focus-visible,.open:focus-within,select:focus-visible,canvas:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.open{background:var(--a);color:#062d28;border:1px solid var(--a);font-weight:680}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.push{margin-left:auto}
+small,.sub,.caption,footer{color:var(--muted);font-size:12px}
+.caption{font-weight:640;text-transform:uppercase;letter-spacing:.09em;font-size:11px}
+.a{color:var(--a)}.b{color:var(--b)}.blue{color:var(--blue)}
+.panel,details,.metrics{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+.runs{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.run{background:var(--panel);padding:14px 18px;min-width:0}
+.run .row{flex-wrap:nowrap}
+.run select{flex:1;width:0}
+.run .caption{white-space:nowrap}
+.run .sub{margin-top:7px;overflow-wrap:anywhere}
+.metrics{margin:12px 0;display:grid;grid-template-columns:repeat(6,1fr);padding:13px 0}
+.metric{padding:0 17px;border-left:1px solid var(--line)}
+.metric:first-child{border-left:none}
+.metric strong{font-size:clamp(22px,2vw,30px);font-weight:530;letter-spacing:-.04em;line-height:1.27}
+.metric .b{font-size:13px;margin-top:3px}
+.metric small{margin-left:6px}
+.grid{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(310px,1fr);gap:12px;align-items:start}
+.head{padding:13px 16px;border-bottom:1px solid var(--line)}
+.tools{padding:11px 14px;gap:7px}
+.tools select,.tools button,.head select,.head button,nav button{font-size:12px;padding:6px 9px}
+#event{max-width:55%;flex:1}
+nav{gap:4px}
+nav button{border-color:transparent;background:none;color:var(--muted)}
+nav button[aria-pressed=true]{color:var(--a);background:#1b3c3b}
+aside{display:grid;gap:12px;min-width:0}
+canvas{display:block;width:100%}
+#plot{touch-action:none;cursor:crosshair;height:550px}
+#xy{height:240px;cursor:crosshair}
+.foot{padding:9px 14px 12px;border-top:1px solid var(--line);justify-content:space-between}
+#position{font:600 13px ui-monospace,Consolas,monospace;color:var(--a)}
+#events{padding:10px 14px;display:flex;gap:6px;overflow:auto;border-top:1px solid var(--line)}
+#events button{flex:none;font-size:12px;white-space:nowrap;padding:5px 9px}
+#custom{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px;padding:10px 14px;border-top:1px solid var(--line)}
+#custom select{font-size:12px;padding:6px}
+#events button.active{border-color:var(--b);color:var(--b)}
+table{border-collapse:collapse;width:100%;text-align:right;font-size:13px}
+td,th{padding:8px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{font-size:11px;font-weight:570;color:var(--muted)}
+td:first-child,th:first-child{text-align:left;padding-left:14px}
+tr:last-child td{border-bottom:0}
+#tires td{font:13px ui-monospace,Consolas,monospace}
+#tires td:first-child{font-weight:700}
+#tires td:last-child{font-size:11px}
+#tires td,#tires th{padding:9px 6px}
+#tires td:first-child,#tires th:first-child{padding-left:14px}
+#tires td:last-child,#tires th:last-child{padding-right:14px}
+#notice{font-size:13px;color:var(--b);margin:8px 1px}
+#empty{margin:12vh auto;padding:56px 30px;max-width:660px;text-align:center}
+#empty h2{font-size:28px;letter-spacing:-.04em;margin:10px 0}
+#empty .sub{font-size:15px;margin:12px auto 24px;max-width:430px}
+details{margin-top:12px}
+summary{padding:14px 16px;font-weight:600;cursor:pointer}
+details table{table-layout:fixed}
+details table td:first-child{width:42%}
+#info{padding:0 16px 14px;line-height:1.7}
+footer{padding:18px 0 26px}
+[hidden]{display:none!important}
+@media(max-width:1050px){.grid{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:repeat(3,1fr);row-gap:14px}.metric:nth-child(4){border:0}}
+@media(max-width:730px){.runs,aside{grid-template-columns:1fr}.run{padding:12px}.metric{padding:0 10px}.metric .caption{font-size:10px}.metric strong{font-size:20px}.metric small{font-size:11px;margin-left:4px}header .sub{display:none}header{gap:6px}h1{font-size:17px;padding-left:10px}.brand{gap:6px;font-size:11px}.brand svg{width:28px}.push{margin-left:0}.open{margin-left:auto;font-size:12px}.head{padding:10px}.tools{padding:8px}#event{max-width:100%;flex-basis:100%}#plot{height:545px}.metrics{row-gap:12px}}
+#journal{margin-bottom:12px}
+#journalBody{padding:0 16px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:20px}
+#journal form,#journal article{display:grid;gap:10px;align-content:start}
+#journal input:not([type=file]),#journal textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid #364854;border-radius:6px;padding:9px;width:100%;min-width:0}
+#journal textarea{display:block;resize:vertical;margin-top:4px}
+#journal article{padding:14px 0;border-bottom:1px solid var(--line)}
+#journal p,#journal pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#journal pre{max-height:220px;overflow:auto;padding:10px}
+#history{max-height:510px;overflow:auto}
+#journalBody>*{min-width:0;overflow-wrap:anywhere}
+#journal .row input[type=text]{flex:1 1 150px}
+#journal .open{margin:0}
+#library{padding:12px 16px;margin-bottom:12px}
+#library select{flex:1}
+#journal dl{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:0;padding:0 16px 12px}
+#journal dt{color:var(--muted)}
+#journal dd{margin:0;text-align:right}
+#journal dl strong{grid-column:1/-1;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 44 30" fill="none" stroke="currentColor" stroke-width="3.5" class="a" aria-hidden="true"><path d="M1 23h8L18 6l5 17L32 6h11M30 23h13"/></svg> VEHICLE LAB</div>
+  <h1>Telemetry</h1>
+  <span class="push sub" id="source">Offline review</span>
+  <label class="open">+ Open logs<input id="files" type="file" multiple accept=".csv,.jsonl"></label>
+</header>
+<main>
+<div id="notice" role="status"></div>
+<section class="panel row" id="library" hidden>
+  <strong class="a">Recordings</strong>
+  <select id="sessionList" aria-label="Saved sessions"></select>
+  <button id="openSession">Open session</button>
+  <button id="reloadLibrary">Refresh</button>
+  <button id="syncNow" hidden>Sync now</button>
+  <div id="syncStatus" class="sub" role="status" style="flex-basis:100%"></div>
+</section>
+<details id="journal">
+  <summary>Setup, race &amp; sim notes <span class="a" id="noteCount"></span></summary>
+  <div id="journalBody">
+    <form id="entry">
+      <div class="row">
+        <select id="kind" aria-label="Note type"><option>Car &amp; setup</option><option>Race</option><option>Simulator</option></select>
+        <input type="text" id="subject" required maxlength="160" placeholder="Title or test objective" aria-label="Title or test objective">
+      </div>
+      <div class="row"><button type="button" id="capture" class="open">Capture setup</button><button type="button" id="attach">Link current runs</button><button type="button" id="detach">Unlink</button></div>
+      <p id="captureHint" class="sub">Capture saves a new note from run A. Use Link current runs to attach A and B to your draft.</p>
+      <p id="linked" class="sub"></p>
+      <label>Sim version or build label<input type="text" id="buildLabel" maxlength="120" placeholder="Add a commit or identify an older recording"></label>
+      <label>Changes &amp; race notes<textarea id="changes" rows="3" placeholder="What changed? Include conditions and driver feedback."></textarea></label>
+      <label>Results &amp; next test<textarea id="result" rows="3" placeholder="What worked? Compare measurements and describe what to try next."></textarea></label>
+      <div class="row"><select id="verdict" aria-label="Outcome"><option>Untested</option><option>Improved</option><option>No change</option><option>Worse</option><option>Mixed</option></select>
+        <button class="open" id="saveNote">Save note</button><button type="button" id="clearNote">New note</button></div>
+    </form>
+    <section>
+      <div class="row"><h2>Notebook</h2><button class="push" id="backup">Export JSON</button>
+        <label class="open">Import JSON<input type="file" id="restore" accept=".json"></label></div>
+      <p class="sub" id="storageHint">Saved in this browser. Local reports may have separate storage. Export to keep a backup or merge notes across reports.</p>
+      <p class="b" role="status" id="noteStatus"></p>
+      <input type="search" id="findNote" aria-label="Search notes" placeholder="Search notes, cars, builds or recordings">
+      <div id="history"></div>
+    </section>
+  </div>
+</details>
+<section id="empty" class="panel">
+  <div class="caption a">Session review</div><h2>Drop a driving log here</h2>
+  <p class="sub">Open a Vehicle Lab CSV with its matching .csv.setups.jsonl file to see the car setup. Add a second session to compare runs.</p>
+  <span class="sub">Files stay on this device.</span>
+</section>
+<div id="review" hidden>
+  <div class="runs">
+    <div class="run"><div class="row"><label class="caption a" for="first">A &nbsp; Run</label><select id="first"></select></div><div class="sub" id="firstInfo"></div></div>
+    <div class="run"><div class="row"><label class="caption b" for="second">B &nbsp; Compare</label><select id="second"></select><button id="swap" title="Swap runs" aria-label="Swap runs">⇄</button></div><div class="sub" id="secondInfo"></div></div>
+  </div>
+  <div class="metrics" id="stats"></div>
+  <div class="grid">
+    <section class="panel">
+      <div class="head"><h2>Channels</h2><nav id="groups" aria-label="Channel group"></nav>
+        <select class="push" id="axis" aria-label="Horizontal axis">
+          <option value="time">Elapsed time</option><option value="distance">Distance driven</option>
+          <option value="route">Stage / lap position</option><option value="brake">First brake</option>
+          <option value="lever">First handbrake</option><option value="mark">First marker</option>
+          <option value="jump">First takeoff</option><option value="land">First landing</option>
+        </select>
+      </div>
+      <div class="tools">
+        <button id="prev" aria-label="Previous event">‹</button><select id="event" aria-label="Jump to event"></select><button id="next" aria-label="Next event">›</button>
+        <button id="minus" class="push" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="fit">Full run</button><button id="save">Export A ↓</button>
+      </div>
+      <div id="custom" hidden></div>
+      <canvas id="plot" tabindex="0" aria-label="Synchronized traces. Use arrow keys to move through samples."></canvas>
+      <div class="row foot"><span id="position"></span><span class="sub">Move to inspect · Click to pin · Drag to zoom · Double-click to reset</span></div>
+      <div id="events"></div>
+    </section>
+    <aside>
+      <section class="panel">
+        <div class="head"><h2 id="mapTitle">Driven path</h2><nav id="mapTabs" aria-label="Spatial view" class="push"></nav></div>
+        <canvas id="xy" aria-label="Driven path or acceleration plot"></canvas>
+        <div class="row sub foot" id="mapFoot"></div>
+      </section>
+      <section class="panel">
+        <div class="head"><h2>Contact patches</h2><span class="push caption a" id="surface"></span></div>
+        <table id="tires"><thead><tr><th>A</th><th>km/h</th><th>Load N</th><th>Slip °</th><th>Slip %</th><th>ABS</th></tr></thead><tbody></tbody></table>
+        <div class="sub foot" id="balance"></div>
+      </section>
+    </aside>
+  </div>
+  <details><summary>Setup comparison &amp; recording details</summary><div id="info" class="sub"></div><table id="setup"></table></details>
+  <footer>All processing stays on this device. Metrics use the visible interval. Braking and cornering use 0.2 s averages in contact. Braking requires pedal or lever input. A dashed line shows run B. Missing values appear as dashes.</footer>
+</div>
+</main>
+<script id="payload" type="application/octet-stream" data-name="__CAR_NAME__" data-trim="__CAR_TRIM__" data-pick="" data-compare="" data-start="" data-landing="" data-road="" data-wheel="">__CAR_CSV__</script>
+<script id="physics" type="application/octet-stream">__CAR_PHYSICS__</script>
+<script id="settings" type="application/octet-stream">__CAR_SETUPS__</script>
+<script id="model">
+'use strict';
+const wheels=['FL','FR','RL','RR'];
+const places={winter_pad:'Winter pad',summer_pad:'Summer pad',dynamics_pad:'Dynamics pad',mini_rally:'Mini Rally',rally_stage:'Rally stage',circuit:'Circuit',hill:'Hill climb',garage:'Garage'};
+const finite=Number.isFinite;
+const fmt=(x,n=1)=>finite(x)?x.toFixed(n):'—';
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function peak(c,start,end,mode='max'){
+  let value=-Infinity;
+  if(c)for(let i=start;i<=end;i++){
+    const x=c[i];
+    if(finite(x))value=Math.max(value,mode==='abs'?Math.abs(x):x);
+  }
+  return finite(value)?value:NaN;
+}
+// Time-weighted 200 ms windows. A single impact, a lift or time spent
+// airborne should not count as a sustained braking result.
+function sustained(r,start,end,braking){
+  const c=r.c,v=braking?c.long_g:c.lat_g;
+  let left=start+1,sum=0,best=-Infinity;
+  const supported=j=>wheels.filter(w=>c[w+'_contact']?.[j]===1).length>=2;
+  const pressed=j=>c.pedal[j]>=10||c.lever[j]>0;
+  for(let i=start+1;i<=end;i++){
+    const dt=c.time[i]-c.time[i-1];
+    if(dt>.25||!finite(v?.[i])||!supported(i)||!supported(i-1)||
+       (braking&&(!pressed(i)||!pressed(i-1)||c.kmh[i]<5))){
+      left=i+1;sum=0;continue;
+    }
+    sum+=dt*v[i];
+    while(left<i && c.time[i]-c.time[left]>=.2){
+      sum-=(c.time[left]-c.time[left-1])*v[left];
+      left++;
+    }
+    const extra=c.time[i]-c.time[left-1]-.2;
+    if(extra>=-1e-6){
+      const mean=(sum-extra*v[left])/.2;
+      best=Math.max(best,braking?-mean:Math.abs(mean));
+    }
+  }
+  return finite(best)?Math.max(0,best):NaN;
+}
+function lower(x,v){
+  let l=0,h=x.length;
+  while(l<h){const m=(l+h)>>1;if(x[m]<v)l=m+1;else h=m}
+  return l;
+}
+function nearest(x,v){
+  const i=lower(x,v);
+  if(i===0)return 0;
+  if(i===x.length || v-x[i-1]<x[i]-v)return i-1;
+  return i;
+}
+function readSetups(jsonl){
+  const records=new Map();
+  for(const line of jsonl.split(/\r?\n/)){
+    if(!line.trim())continue;
+    const item=JSON.parse(line);
+    if(!Number.isInteger(item.setup_revision)||!item.setup)throw Error('Expected setup revisions in the JSONL file.');
+    records.set(item.setup_revision,item);
+  }
+  return records;
+}
+// Vehicle Lab emits a fixed, unquoted numeric CSV with token-valued labels.
+// Split before differentiating so resets and rejoins do not create false spikes.
+function parseSession(name,csv,jsonl='',trim=false){
+  const lines=csv.trim().replace(/^\uFEFF/,'').split(/\r?\n/);
+  const header=lines.shift(), keys=header.split(','), col=Object.fromEntries(keys.map((k,i)=>[k,i]));
+  const required=['time_s','x_m','y_m','speed_m_s','yaw_deg','throttle','brake','steer','setup_revision','lap'];
+  if(!required.every(k=>Number.isInteger(col[k]))||keys.length>180||new Set(keys).size!==keys.length)
+    throw Error('Open a Vehicle Lab driving CSV from Saved/Telemetry.');
+  const session={name,header,trim,records:readSetups(jsonl),legacy:!('handbrake'in col),skipped:0,runs:[]};
+  let run;
+  for(const line of lines){
+    const row=line.split(',');
+    const t=+row[col.time_s],rev=+row[col.setup_revision],lap=+row[col.lap],venue=row[col.venue];
+    if(row.length!==keys.length||!required.every(k=>row[col[k]]!=='' && finite(+row[col[k]]))){session.skipped++;continue}
+    if(venue==='garage')continue;
+    const key=[rev,lap,row[col.recoveries],venue].join('/');
+    const step=+row[col.step];
+    if(!run||run.key!==key||t<=run.last||('step' in col && step!==run.step+1)){
+      run={session,key,rev,lap,venue,profile:row[col.profile],raw:[],c:Object.create(null),events:[],maxGap:0};
+      session.runs.push(run);
+    }
+    run.raw.push(line); run.last=t;run.step=step;
+  }
+  for(const r of session.runs){
+    const n=r.raw.length;
+    const numeric=keys.filter(k=>k!=='profile'&&k!=='venue'&&k!=='ffb_source'&&!k.endsWith('_surface'));
+    for(const k of numeric)r.c[k]=new Float64Array(n);
+    r.ground=[];
+    for(let i=0;i<n;i++){
+      const row=r.raw[i].split(',');
+      const mode=row[col.ffb_source];
+      if(mode==='virtual'||mode==='g920')r.feedback=mode;
+      for(const k of numeric){
+        const v=row[col[k]];
+        r.c[k][i]=v!=='' && finite(+v)?+v:NaN;
+      }
+      r.ground.push(wheels.map(w=>row[col[w+'_surface']]).filter(Boolean));
+    }
+    prepare(r);
+  }
+  return session;
+}
+function prepare(r){
+  const c=r.c,n=r.raw.length;
+  r.n=n;
+  r.pro='step' in c;
+  const computed=['route','delta','time','distance','kmh','pedal','gas','lever','steering','front','rear','bias','frontLoad','abs','driveRear'];
+  for(const w of wheels)computed.push(w+'Kmh',w+'Ratio',w+'Use',w+'Road');
+  for(const k of computed)c[k]=new Float64Array(n).fill(NaN);
+  if(r.session.legacy)for(const k of ['yaw_rate_deg_s','body_slip_deg','long_g','lat_g'])c[k]=new Float64Array(n).fill(NaN);
+  const at=(k,i)=>c[k]?.[i]??NaN;
+  const add=(i,type,label)=>r.events.push({i,type,label});
+  const rad=Math.PI/180;
+  let active=false,locking=false,abs=false,air=-1;
+  r.route=true;
+  r.lastMove=0;
+  for(let i=0;i<n;i++){
+    const dt=i?c.time_s[i]-c.time_s[i-1]:0;
+    r.maxGap=Math.max(r.maxGap,dt);
+    c.time[i]=c.time_s[i]-c.time_s[0];
+    const speed=Math.hypot(at('vx_m_s',i),at('vy_m_s',i));
+    c.kmh[i]=3.6*(finite(speed)?speed:Math.abs(c.speed_m_s[i]));
+    if(c.kmh[i]>3 || at('marker',i)>0)r.lastMove=i;
+    const gap=dt<=0||dt>.25;
+    c.distance[i]=c.distance_m?c.distance_m[i]-c.distance_m[0]:
+      (i?c.distance[i-1]+(gap?0:dt*(c.kmh[i]+c.kmh[i-1])/7.2):0);
+    // Distance along the route can decrease when reversing. Only offer
+    // station alignment where progression is monotonic within sensor jitter.
+    const station=at('route_m',i);
+    if(!finite(station) || (i && station<c.route[i-1]-1))r.route=false;
+    c.route[i]=i?Math.max(c.route[i-1],station):station;
+    c.gas[i]=c.throttle[i]*100;
+    c.pedal[i]=c.brake[i]*100;
+    c.lever[i]=at('handbrake',i)*100;
+    c.steering[i]=c.steer[i]*100;
+    if(r.session.legacy){
+      const a=c.yaw_deg[i]*rad,cs=Math.cos(a),sn=Math.sin(a);
+      const vx=at('vx_m_s',i),vy=at('vy_m_s',i);
+      if(vx*cs+vy*sn>1)c.body_slip_deg[i]=Math.atan2(vy*cs-vx*sn,vx*cs+vy*sn)/rad;
+      if(!gap){
+        const dx=vx-at('vx_m_s',i-1),dy=vy-at('vy_m_s',i-1);
+        c.long_g[i]=(dx*cs+dy*sn)/(dt*9.80665);
+        c.lat_g[i]=(dy*cs-dx*sn)/(dt*9.80665);
+        c.yaw_rate_deg_s[i]=((c.yaw_deg[i]-c.yaw_deg[i-1]+540)%360-180)/dt;
+      }
+      c.front[i]=r.profile==='midnight26'?at('front_slip_deg',i):NaN;
+      c.rear[i]=r.profile==='midnight26'?at('rear_slip_deg',i):NaN;
+    }else{
+      const axle=(a,b)=>peak([at(a+'_slip_deg',i),at(b+'_slip_deg',i)],0,1,'abs');
+      c.front[i]=axle('FL','FR'); c.rear[i]=axle('RL','RR');
+    }
+    for(const w of wheels){
+      c[w+'Kmh'][i]=at(w+'_wheel_m_s',i)*3.6;
+      c[w+'Ratio'][i]=at(w+'_slip_ratio',i)*100;
+      c[w+'Road'][i]=at(w+'_road_grip',i)*100;
+      const limit=at(w+'_limit_N',i);
+      if(limit>1)c[w+'Use'][i]=100*Math.hypot(at(w+'_fx_N',i),at(w+'_fy_N',i))/limit;
+    }
+    const split=k=>{
+      const f=at('FL_'+k,i)+at('FR_'+k,i),b=at('RL_'+k,i)+at('RR_'+k,i);
+      return f+b>1?100*f/(f+b):NaN;
+    };
+    c.frontLoad[i]=split('tire_load_N');
+    if(c.brake[i]>.05||c.lever[i]>0)c.bias[i]=split('brake_Nm');
+    c.driveRear[i]=100-split('drive_Nm');
+    c.abs[i]=Math.max(...wheels.map(w=>at(w+'_abs',i)))*100;
+    if(gap)air=-1;
+    if(wheels.every(w=>at(w+'_contact',i)===0) && c.kmh[i]>15){
+      if(air<0 && i>0)air=i;
+    }else if(air>=0){
+      const seconds=c.time[i]-c.time[air];
+      if(seconds>=.1 && !gap && wheels.some(w=>at(w+'_contact',i)===1)){
+        add(air,'jump','Air '+fmt(seconds,2)+' s');add(i,'land','Landing');
+      }
+      air=-1;
+    }
+    if(at('marker',i)>0)add(i,'mark','Mark '+c.marker[i]);
+    if(c.lever[i]>0 && !(c.lever[i-1]>0))add(i,'lever','Handbrake');
+    if(!active && c.pedal[i]>=30){
+      if(c.kmh[i]>5)add(i,'brake','Brake');
+      active=true;
+    }
+    if(c.pedal[i]<10)active=false;
+    const locked=c.RLRatio[i]<=-95 && c.RRRatio[i]<=-95 && c.RLRatio[i]>=-105 && c.RRRatio[i]>=-105;
+    // Require an observed transition from rolling, not the first valid
+    // reading after a reset, takeoff or a scripted velocity change.
+    if(locked && !locking && !gap && finite(c.RLRatio[i-1]) && finite(c.RRRatio[i-1]) &&
+       (c.RLRatio[i-1]>-95 || c.RRRatio[i-1]>-95)){
+      add(i,'lock','Rear lock');locking=true;
+    }
+    if(locking && (!locked||gap)){
+      if(!gap && finite(c.RLRatio[i]) && finite(c.RRRatio[i]))add(i,'release','Lock ends');
+      locking=false;
+    }
+    if(c.abs[i]>0 && !abs)add(i,'abs','ABS');
+    abs=c.abs[i]>0;
+    if(r.session.legacy && at('RL_brake_Nm',i)>2000 && at('RR_brake_Nm',i)>2000 &&
+       !(at('RL_brake_Nm',i-1)>2000 && at('RR_brake_Nm',i-1)>2000) && c.kmh[i]>5)
+      add(i,'torque','High rear torque');
+  }
+  r.events.sort((a,b)=>a.i-b.i);
+  r.route=r.route && c.route[n-1]-c.route[0]>5;
+  r.end=c.time[n-1];
+  r.moving=peak(c.kmh,0,n-1)>4;
+}
+function recording(r,i){
+  return {file:r.session.name,key:r.key,time_s:r.c.time_s[i],step:r.c.step?.[i]??null,
+    speed_kmh:r.c.kmh[i],revision:r.rev,lap:r.lap,venue:r.venue,profile:r.profile,
+    handbrake_level:r.c.lever_level?.[i]??null,metadata:r.session.records.get(r.rev)||{}};
+}
+function locateRecording(list,link){
+  for(const r of list){
+    if(r.session.name!==link.file||r.key!==link.key)continue;
+    const i=nearest(r.c.time_s,link.time_s);
+    if(r.c.time_s[i]===link.time_s&&(r.c.step?.[i]??null)===link.step)return {r,i};
+  }
+}
+function setupChanges(links){
+  if(links.length!==2||!links.every(l=>l.metadata.setup))return [];
+  const [a,b]=links.map(({metadata:m})=>{
+    const s=m.setup;
+    return {car:m.active_car||s.car,tire_type:s.tire_type,dirt_balance:s.dirt_balance,
+      ...s.driver_aids,...s.parameters,road_wear:m.road_wear};
+  });
+  const value=x=>typeof x==='number'?+x.toFixed(5):x;
+  return Object.keys(a).filter(k=>a[k]!=null&&b[k]!=null&&value(a[k])!==value(b[k]))
+    .map(k=>k.replaceAll('_',' ')+'   '+value(b[k])+' → '+value(a[k]));
+}
+const noteFields=['kind','subject','buildLabel','changes','result','verdict'];
+function mergeNotebook(current,data){
+  const invalid=()=>{throw Error('Expected a Vehicle Lab notebook export.')};
+  if(data?.format!=='vehicle-lab-notes-v1'||!Array.isArray(data.notes))invalid();
+  const merged=new Map(current.map(n=>[n.id,n]));
+  for(const n of data.notes){
+    if(!n||!['id','created','updated',...noteFields].every(k=>typeof n[k]==='string')||
+      !n.id||!n.subject.trim()||!finite(Date.parse(n.updated))||!finite(Date.parse(n.created))||
+      !Array.isArray(n.links)||n.links.length>2)invalid();
+    for(const l of n.links){
+      if(!l||typeof l.file!=='string'||typeof l.key!=='string'||!finite(l.time_s)||
+        !finite(l.speed_kmh)||!finite(l.revision)||!finite(l.lap)||!(l.step===null||finite(l.step))||
+        !l.metadata||typeof l.metadata!=='object')invalid();
+    }
+    const old=merged.get(n.id);
+    if(!old||Date.parse(n.updated)>Date.parse(old.updated))merged.set(n.id,n);
+  }
+  return [...merged.values()].sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated));
+}
+</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const colors=['#56e3c2','#79b9ff','#ff8d80','#d2a1ff'],amber='#ffbc68',grid='#2a3943',muted='#a3b4c0';
+const sessions=new Map(),metadata=new Map();
+let runs=[],A,B,group='Driver',spatial='Path',unit='s',lo=0,hi=1,cursor=0,pinned=false,drag=null,hoverEvent=-1;
+const speed=['Speed','km/h',['kmh','Car']];
+const wheelGroup=(title,unit,key)=>[title,unit,...wheels.map(w=>[w+key,w])];
+const channels={
+ Driver:[speed,['Inputs','%',['gas','Gas'],['pedal','Brake'],['lever','Lever']],
+  ['Steering','%',['steering','Request']],['Yaw rate','°/s',['yaw_rate_deg_s','Yaw']],
+  ['Slip angle','°',['front','Front'],['rear','Rear'],['body_slip_deg','Body']]],
+ Braking:[speed,['Brake input','%',['pedal','Brake'],['lever','Lever'],['abs','ABS']],
+  wheelGroup('Wheel speed','km/h','Kmh'),wheelGroup('Brake torque','Nm','_brake_Nm'),wheelGroup('Wheel slip','%','Ratio')],
+ Chassis:[wheelGroup('Wheel load','N','_tire_load_N'),wheelGroup('Compression','cm','_compression_cm'),
+  wheelGroup('Damper speed','m/s','_damper_m_s'),['Body angle','°',['roll_deg','Roll'],['pitch_deg','Pitch']],
+  ['Acceleration','g',['long_g','Long'],['lat_g','Lat'],['vertical_g','Vert']]],
+ Tires:[wheelGroup('Lateral slip','°','_slip_deg'),wheelGroup('Longitudinal','%','Ratio'),
+  wheelGroup('Forward force','N','_fx_N'),wheelGroup('Side force','N','_fy_N'),wheelGroup('Grip used','%','Use')],
+ Drive:[['Engine','rpm',['rpm','Engine']],['Gear','',['gear','Gear']],['Torque','Nm',['engine_torque_Nm','Engine']],
+  wheelGroup('Hub drive','Nm','_drive_Nm'),['Balance','%',['driveRear','Rear drive'],['frontLoad','Front load'],['bias','Front brake']]],
+ Rally:[speed,['Time A − B','s',['delta','Delta']],['Road wheel','°',['road_steer_deg','Steer']],
+  ['Elevation','m',['z_m','Height']],['Acceleration','g',['long_g','Long'],['lat_g','Lat'],['vertical_g','Vert']]],
+ Road:[speed,wheelGroup('Road grip','%','Road'),wheelGroup('New wear','mm','_wear_mm'),
+  wheelGroup('Compression','cm','_compression_cm'),wheelGroup('Wheel load','N','_tire_load_N')],
+ Feedback:[['Steering','',['ffb_turn','Turn'],['ffb_command','Command'],['ffb_motor_request','Motor request']],
+  ['Front grip','',['ffb_front_use','Used'],['ffb_grip','Weight gain']],
+  ['Slip angle','°',['front','Front'],['ffb_rear_slip_deg','Signed rear']],
+  ['Wheel cues','',['ffb_counter','Slide'],['ffb_road','Road'],['ffb_groove','Rut'],['ffb_impact','Impact']],
+  ['Rut depth','mm',['ffb_rut_mm','Deepest']]],
+ Support:[wheelGroup('Road ray hit','','_trace_hit'),wheelGroup('Compression','cm','_trace_compression_cm'),
+  ['Before bar','N',['FL_pre_bar_N','FL'],['FR_pre_bar_N','FR']],wheelGroup('Tire load','N','_tire_load_N'),
+  wheelGroup('Grip limit','N','_limit_N')],
+ Custom:[]
+};
+const customKeys=['yaw_rate_deg_s','body_slip_deg','RL_wheel_m_s','RL_brake_Nm','RL_tire_load_N'];
+function customChannels(){
+  $('custom').hidden=group!=='Custom';
+  if(group!=='Custom')return;
+  const keys=A.session.header.split(',').filter(k=>A.c[k] instanceof Float64Array).sort();
+  channels.Custom=[];
+  const lane=(key,i)=>['Trace '+(i+1),'',[key,names(key)]];
+  $('custom').replaceChildren(...customKeys.map((k,i)=>{
+    const el=document.createElement('select');
+    el.setAttribute('aria-label','Trace '+(i+1));
+    for(const key of keys)el.add(new Option(key,key));
+    el.value=keys.includes(k)?k:keys.includes('speed_m_s')?'speed_m_s':keys[0];
+    channels.Custom.push(lane(el.value,i));
+    el.onchange=()=>{customKeys[i]=el.value;channels.Custom[i]=lane(el.value,i);draw()};
+    return el;
+  }));
+}
+const names=s=>String(s).replaceAll('_',' ');
+const tag=r=>r.session.records.get(r.rev)||{};
+const car=r=>tag(r).active_car||tag(r).setup?.car||(r.profile==='midnight26'?'670 HP':'Lab');
+const label=r=>[r.pro?'PRO':'Run',r.rev,places[r.venue]||'',r.lap>0?'· Lap '+(r.lap+1):'',
+  r.events.some(e=>e.type==='lever')?'· Handbrake':r.events.some(e=>e.type==='brake')?'· Brake':'',
+  '·',fmt(r.end,1)+' s',r.events.some(e=>e.type==='mark')?'◆':''].filter(Boolean).join(' ');
+function details(r){
+  const s=tag(r).setup;
+  return [car(r),s?.tire_type,s?.dirt_balance,s?.driver_aids?'ABS '+s.driver_aids.abs+' / TC '+s.driver_aids.traction_control:'',
+    fmt((r.n-1)/r.end,1)+' Hz',r.session.legacy?'Legacy':r.pro?'Physics':'Driver',
+    r.feedback==='g920'?'G920 requests':r.feedback==='virtual'?'Virtual wheel':''].filter(Boolean).join('  ·  ');
+}
+function row(el,text,cls){
+  const node=document.createElement(el);node.textContent=text;
+  if(cls)node.className=cls;return node;
+}
+function tabs(parent,items,selected,action){
+  $(parent).replaceChildren(...items.map(name=>{
+    const b=row('button',name);
+    b.setAttribute('aria-pressed',name===selected);
+    b.onclick=()=>{action(name);tabs(parent,items,name,action)};return b;
+  }));
+}
+function refresh(preferred,compare=B){
+  runs=[];
+  const prev=compare;
+  for(const s of sessions.values()){
+    const moving=s.runs.filter(r=>r.moving && r.n>=3);
+    runs.push(...(moving.length?moving:s.runs.filter(r=>r.n>=3 && r.end>0)));
+  }
+  if(!runs.length)throw Error('No driving samples yet. Drive a run, then press Page Down again.');
+  $('review').hidden=false;$('empty').hidden=true;
+  for(const name of ['first','second']){
+    const select=$(name);
+    select.replaceChildren();
+    if(name==='second')select.add(new Option('Choose another run or open a second log',''));
+    for(const session of sessions.values()){
+      const g=document.createElement('optgroup');g.label=session.name;
+      runs.forEach((r,i)=>{if(r.session===session)g.append(new Option(label(r),String(i)))});
+      if(g.children.length)select.append(g);
+    }
+  }
+  const choice=runs.includes(preferred)?preferred:runs.at(-1);
+  $('first').value=runs.indexOf(choice);
+  if(runs.includes(prev) && prev!==choice)$('second').value=runs.indexOf(prev);
+  choose();
+}
+function choose(){
+  A=runs[+$('first').value];
+  if($('first').value===$('second').value)$('second').value='';
+  B=$('second').value===''?null:runs[+$('second').value];
+  $('swap').disabled=!B;
+  $('source').textContent=A.session.name;
+  $('firstInfo').textContent=details(A);
+  $('secondInfo').textContent=B?details(B)+'  ·  '+B.session.name:'Open CSV and setup JSONL files together, or drop them here.';
+  const notes=[];
+  for(const s of new Set([A.session,B?.session].filter(Boolean))){
+    if(s.trim)notes.push('Recent samples only. Open the CSV for the full session.');
+    if(s.skipped)notes.push(s.skipped+' malformed sample rows skipped.');
+    if(s.legacy)notes.push('Legacy log. Yaw rate, body slip and horizontal g are estimates. Surface, wheel speed and lever input were not recorded.');
+  }
+  if(B && (A.venue!==B.venue || tag(A).route!==tag(B).route))notes.push('Different venues. Compare distance only on matching routes.');
+  if([A,B].some(r=>r && (r.maxGap>.25||r.c.dropped?.at(-1)>0)))notes.push('Recording has gaps. Inspect sample timing before comparing.');
+  $('notice').textContent=notes.join(' ');
+  for(const o of $('axis').options){
+    o.disabled=[A,B].some(r=>r && (o.value==='route'?!r.route:!['time','distance'].includes(o.value)&&!r.events.some(e=>e.type===o.value)));
+    if(o.disabled && o.selected)$('axis').value='time';
+  }
+  $('event').replaceChildren(new Option('Events in A  ·  '+A.events.length,'-1'),
+    ...A.events.map((e,i)=>new Option(fmt(A.c.time[e.i],2)+' s  ·  '+e.label,String(i))));
+  $('events').replaceChildren(...A.events.slice(0,160).map((e,i)=>{
+    const b=row('button',e.label+'  '+fmt(A.c.time[e.i],1)+' s',e.type==='mark'?'b':'');
+    b.onclick=()=>jump(i);return b;
+  }));
+  if(!A.events.length)$('events').append(row('span','No braking, jump or marker events in this run.','sub'));
+  $('prev').disabled=$('next').disabled=!A.events.length;
+  $('info').textContent=[A,B].filter(Boolean).map(r=>r.session.name+' · '+r.n+' samples · longest interval '+fmt(r.maxGap*1000,1)+' ms'+(r.pro?' · '+(r.c.dropped?.at(-1)||0)+' dropped steps':'')).join('   /   ')+
+    '  ·  Forward and right are positive. Wheel slip near −100% indicates lock. Grip used compares the modeled tire force with its current combined force limit.';
+  const config=r=>{
+    const m=tag(r),s=m.setup||{};
+    return {sim_version:m.sim_version,venue:places[r.venue]||'—',route:m.route,active_car:car(r),tires:s.tire_type,balance:s.dirt_balance,
+      ...(typeof m.road_wear==='boolean'?{road_wear:m.road_wear?'On':'Off'}:{}),
+      ...s.driver_aids,...s.parameters,effective_front_brake_nm:m.effective_front_brake_nm,effective_rear_brake_nm:m.effective_rear_brake_nm,
+      nominal_rear_share:m.nominal_rear_share,contact:m.wheel_contact_model,damper:m.damper_model,engine:m.engine_version};
+  };
+  const a=config(A),b=B?config(B):{};
+  const display=v=>typeof v==='number'?String(+v.toFixed(4)):v??'—';
+  const cells=(items,head=false)=>{
+    const tr=row('tr','');
+    items.forEach((v,i)=>tr.append(row(head?'th':'td',v,i===2&&items[1]!==v?'b':'')));
+    return tr;
+  };
+  $('setup').replaceChildren(cells(['Setting','Run A','Run B'],true),...Object.keys({...a,...b}).map(k=>
+    cells([names(k),display(a[k]),display(b[k])])));
+  const forest=[A,B].some(r=>r?.venue==='mini_rally' && r.c.FL_wear_mm);
+  const available={Road:forest,Feedback:!!(A.feedback||B?.feedback),Support:!!(A.c.FL_trace_hit||B?.c.FL_trace_hit)};
+  if(available[group]===false)group='Driver';
+  tabs('groups',Object.keys(channels).filter(k=>available[k]!==false),group,k=>{group=k;customChannels();draw()});
+  customChannels();setAxis();
+  $('journal').dispatchEvent(new Event('runschanged'));
+}
+function setAxis(){
+  const mode=$('axis').value;
+  unit=['distance','route'].includes(mode)?'m':'s';
+  for(const r of [A,B].filter(Boolean)){
+    const e=r.events.find(e=>e.type===mode);
+    r.x=unit==='m'?r.c[mode]:e?r.c.time.map(t=>t-r.c.time[e.i]):r.c.time;
+  }
+  A.c.delta.fill(NaN);
+  if(B && unit==='m')for(let i=0;i<A.n;i++){
+    const x=A.x[i],j=lower(B.x,x);
+    if(j<1||j>=B.n||B.x[j]===B.x[j-1])continue;
+    const f=(x-B.x[j-1])/(B.x[j]-B.x[j-1]);
+    A.c.delta[i]=A.c.time[i]-(B.c.time[j-1]+f*(B.c.time[j]-B.c.time[j-1]));
+  }
+  reset(true);
+}
+function reset(initial=false){
+  lo=A.x[0];hi=Math.max(lo+.01,A.x.at(-1));
+  if(initial && unit==='s' && A.lastMove>0)hi=Math.min(hi,A.x[A.lastMove]+2);
+  const e=A.events.find(e=>e.type==='mark')||A.events.find(e=>e.type==='lever'||e.type==='torque')||A.events[0];
+  cursor=e?A.x[e.i]:lo+.46*(hi-lo);cursor=clamp(cursor,lo,hi);
+  pinned=false;hoverEvent=-1;$('event').value='-1';update();
+}
+function visible(r){
+  return [lower(r.x,lo),Math.min(r.n-1,lower(r.x,hi+1e-8)-1)];
+}
+function update(){
+  const metrics=[['Top speed','kmh','km/h',0],['Braking','long_g','g',2],['Cornering','lat_g','g',2],
+    ['Yaw rate','yaw_rate_deg_s','°/s',1,'abs'],['Rear slip','rear','°',1],['Travelled','distance','m',0]];
+  $('stats').replaceChildren(...metrics.map(([caption,k,u,d,m])=>{
+    const measure=r=>{
+      const [i,j]=visible(r);
+      if(j<i)return '—';
+      if(k==='long_g'||k==='lat_g')return fmt(sustained(r,i,j,k==='long_g'),d);
+      return fmt(k==='distance'?r.c.distance[j]-r.c.distance[i]:peak(r.c[k],i,j,m),d);
+    };
+    const box=row('div','','metric');box.append(row('div',caption,'caption'),row('strong',measure(A)),row('small',u));
+    if(B)box.append(row('div','B  '+measure(B)+' '+u,'b'));return box;
+  }));
+  for(const [i,b] of [...$('events').children].entries())b.classList.toggle('active',hoverEvent===i);
+  draw();
+}
+function zoom(left,right){
+  const min=A.x[0],max=A.x.at(-1),w=Math.min(max-min,Math.max(unit==='s'?.2:2,right-left));
+  if(!(w>0))return;
+  lo=clamp(.5*(left+right-w),min,max-w);hi=lo+w;
+  cursor=clamp(cursor,lo,hi);update();
+}
+function jump(i){
+  if(i<0||!A.events[i])return;
+  const e=A.events[i];
+  hoverEvent=i;$('event').value=i;cursor=A.x[e.i];pinned=true;
+  const span=unit==='s'?1.6:30;
+  zoom(cursor-span,cursor+span*2);
+  const chip=$('events').children[i];
+  if(chip)$('events').scrollLeft=chip.offsetLeft-$('events').offsetLeft-15;
+}
+$('first').onchange=$('second').onchange=choose;
+$('swap').onclick=()=>{const a=$('first').value;$('first').value=$('second').value;$('second').value=a;choose()};
+$('axis').onchange=setAxis;
+$('event').onchange=()=>+$('event').value===-1?reset():jump(+$('event').value);
+$('prev').onclick=()=>jump(hoverEvent<=0?A.events.length-1:hoverEvent-1);
+$('next').onclick=()=>jump((hoverEvent+1)%A.events.length);
+$('plus').onclick=()=>zoom(cursor-(hi-lo)/4,cursor+(hi-lo)/4);
+$('minus').onclick=()=>zoom(cursor-(hi-lo),cursor+(hi-lo));
+$('fit').onclick=()=>reset();
+$('save').onclick=()=>{
+  const [i,j]=visible(A);
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([[A.session.header,...A.raw.slice(i,j+1)].join('\n')+'\n'],{type:'text/csv'}));
+  link.download=A.session.name.replace(/\.csv$/,'')+'-run-'+A.rev+'-slice.csv';link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+const plot=$('plot'),xy=$('xy');
+const X0=54,margin=17;
+function ctx(el){
+  const d=Math.min(2,window.devicePixelRatio||1);
+  const w=el.clientWidth,h=el.clientHeight;
+  if(el.width!==Math.round(w*d)||el.height!==Math.round(h*d)){el.width=Math.round(w*d);el.height=Math.round(h*d)}
+  const g=el.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+  g.font='12px system-ui';g.lineWidth=1;g.textBaseline='middle';return [g,w,h];
+}
+function line(g,x,y,x2,y2,color){
+  g.strokeStyle=color;g.beginPath();g.moveTo(x,y);g.lineTo(x2,y2);g.stroke();
+}
+function dot(g,x,y,color,r=3){
+  g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,2*Math.PI);g.fill();
+}
+function text(g,str,x,y,color,align='left'){
+  g.textAlign=align;g.fillStyle=color;g.fillText(str,x,y);
+}
+function sample(r){
+  if(!r||cursor<r.x[0]||cursor>r.x.at(-1))return -1;
+  return nearest(r.x,cursor);
+}
+function atX(x){return X0+(plot.clientWidth-X0-margin)*(x-lo)/(hi-lo)}
+function xAt(px){return clamp(lo+(hi-lo)*(px-X0)/(plot.clientWidth-X0-margin),lo,hi)}
+function scaleTop(v){
+  if(!finite(v)||v<=0||(v<.05&&group!=='Feedback'))return 1;
+  const step=10**Math.floor(Math.log10(v));
+  return Math.ceil(v/step*2)*step/2;
+}
+let backdrop,lanes=[],xyPoints=[],mapImage,projections=[];
+function traces(){
+  const [g,w,h]=ctx(plot),bottom=h-27;
+  const project=x=>X0+(w-X0-margin)*(x-lo)/(hi-lo);
+  const rows=channels[group],size=bottom/rows.length;
+  const count=w<550?4:8;
+  lanes=[];
+  for(let j=0;j<=count;j++){
+    const x=atX(lo+(hi-lo)*j/count);
+    line(g,x,0,x,bottom-3,grid);
+    text(g,fmt(lo+(hi-lo)*j/count,hi-lo>100?0:hi-lo>10?1:2)+unit,x,h-13,muted,j===count?'right':'center');
+  }
+  for(const e of A.events){
+    if(!['mark','land','lever','brake','torque'].includes(e.type))continue;
+    const v=A.x[e.i];if(v<lo||v>hi)continue;
+    const x=atX(v);
+    line(g,x,0,x,bottom-4,e.type==='mark'?'#ffbc6888':'#ffbc6828');
+    if(e.type==='mark')dot(g,x,6,amber);
+  }
+  rows.forEach(([title,u,...series],j)=>{
+    const y=j*size,top=y+(w<580?41:31),base=y+size-8;
+    let pos=0,neg=0,valid=false;
+    for(const r of [A,B].filter(Boolean)){
+      const [start,stop]=visible(r);
+      for(const [k] of series){
+        const c=r.c[k];if(!c || (k==='delta'&&r!==A))continue;
+        for(let i=start;i<=stop;i++)if(finite(c[i])){
+          valid=true;pos=Math.max(pos,c[i]);neg=Math.min(neg,c[i]);
+        }
+      }
+    }
+    const bound=scaleTop(Math.max(pos,-neg));
+    const low=neg<(group==='Feedback'?0:-.02)?-bound:0;
+    const high=bound;
+    const yAt=v=>base-(base-top)*(v-low)/(high-low);
+    lanes.push({series,y,yAt,valid});
+    g.fillStyle='#131c23';g.fillRect(0,y,w,top-y-3);
+    g.font='600 12px system-ui';
+    text(g,title,13,y+14,'#e9f1f5');
+    g.font='11px system-ui';text(g,u,20+g.measureText(title).width*1.18,y+14,muted);
+    if(!valid){
+      const hint=title==='Time A − B'?'Select B and a distance axis':A.pro?'No data in range':'Unavailable in this log';
+      text(g,hint,(X0+w)/2,(top+base)/2,muted,'center');return;
+    }
+    for(const v of low<0?[low,0,high]:[0,high]){
+      const Y=yAt(v);line(g,X0,Y,w-margin,Y,v===0?'#455866':grid);
+      text(g,String(+v.toPrecision(5)),X0-8,Y,muted,'right');
+    }
+    for(const r of [B,A].filter(Boolean)){
+      const [i0,i1]=visible(r);
+      g.setLineDash(r===B?[5,4]:[]);
+      g.lineWidth=r===B?1.4:1.6;
+      g.globalAlpha=r===B?.85:1;
+      series.forEach(([k],p)=>{
+        const c=r.c[k];if(!c||(k==='delta'&&r!==A))return;
+        g.strokeStyle=r===A?colors[p]:['#ffbc68','#ffde99','#efa567','#ffe2c3'][p];
+        let start=true;
+        g.beginPath();
+        for(let i=i0;i<=i1;i++){
+          if(!finite(c[i])){start=true;continue}
+          if(i>i0 && r.c.time[i]-r.c.time[i-1]>.25)start=true;
+          const x=project(r.x[i]),Y=yAt(c[i]);
+          if(start)g.moveTo(x,Y);else g.lineTo(x,Y);
+          start=false;
+        }
+        g.stroke();
+      });
+    }
+    g.setLineDash([]);g.globalAlpha=1;g.lineWidth=1;
+  });
+  backdrop=document.createElement('canvas');backdrop.width=plot.width;backdrop.height=plot.height;
+  backdrop.getContext('2d').drawImage(plot,0,0);
+}
+function cursorLayer(){
+  if(!backdrop?.width||!backdrop.height||!plot.clientWidth||!plot.clientHeight)return;
+  const [g,w,h]=ctx(plot);
+  g.drawImage(backdrop,0,0,w,h);
+  const a=sample(A),b=sample(B),x=atX(cursor);
+  line(g,x,0,x,h-27,pinned?'#f8cd83':'#ecf4f799');
+  if(drag!==null){
+    g.fillStyle='#70f5d725';g.fillRect(atX(drag),0,x-atX(drag),h-27);
+  }
+  for(const lane of lanes){
+    const {series,y,yAt,valid}=lane;if(!valid)continue;
+    const narrow=w<580,spacing=(w-(narrow?16:164))/series.length;
+    series.forEach(([k,name],p)=>{
+      const val=A.c[k]?.[a],ref=k==='delta'?NaN:B?.c[k]?.[b];
+      const n=group==='Custom'||k.startsWith('ffb_')?3:['rpm','gas','pedal','lever','abs','gear'].includes(k)||Math.abs(val)>100?0:
+        ['lat_g','long_g','vertical_g','delta'].includes(k)||k.endsWith('_damper_m_s')||k.endsWith('_wear_mm')?2:1;
+      const xx=(narrow?12:158)+spacing*p,yy=y+(narrow?30:14);
+      g.font='11px system-ui';
+      const s=name+' '+fmt(val,n);
+      text(g,s,xx,yy,colors[p]);
+      if(finite(ref) && spacing>106)text(g,' / '+fmt(ref,n),xx+g.measureText(s).width+2,yy,amber);
+      if(finite(val))dot(g,x,yAt(val),colors[p],3.1);
+      if(finite(ref))dot(g,x,yAt(ref),amber,2.3);
+    });
+  }
+  $('position').textContent=(pinned?'Pinned   ':'')+fmt(A.c.time[a],2)+' s   /   '+fmt(A.c.distance[a],1)+' m   /   '+fmt(A.c.kmh[a],1)+' km/h';
+  const read=k=>A.c[k]?.[a];
+  const surface=[...new Set(A.ground[a]||[])].join(' / ');
+  $('surface').textContent=surface||'Surface unknown';
+  $('tires').tBodies[0].replaceChildren(...wheels.map((key,p)=>{
+    const tr=row('tr','');
+    const vals=[key,fmt(read(key+'Kmh')),fmt(read(key+'_tire_load_N'),0),fmt(read(key+'_slip_deg')),
+      fmt(read(key+'Ratio'),0),read(key+'_abs')?'ON':finite(read(key+'_abs'))?'Off':'—'];
+    vals.forEach((v,j)=>{
+      const td=row('td',v);
+      if(j===0)td.style.color=colors[p];
+      if((j===4&&Math.abs(read(key+'Ratio'))>=25)||(j===5&&v==='ON'))td.className='b';
+      tr.append(td);
+    });return tr;
+  }));
+  $('balance').textContent='Front load '+fmt(read('frontLoad'),0)+'%   ·   '+(finite(read('bias'))?'Front brake '+fmt(read('bias'),0)+'%':'Gear '+fmt(read('gear'),0)+'   ·   '+fmt(read('rpm'),0)+' rpm');
+  mapCursor();
+}
+function mapCursor(){
+  if(!mapImage?.width||!mapImage.height||!xy.clientWidth||!xy.clientHeight)return;
+  const [g,w,h]=ctx(xy);
+  g.drawImage(mapImage,0,0,w,h);
+  for(const [r,pt] of projections){
+    const idx=sample(r);
+    if(idx<0)continue;
+    const [x,y]=pt(idx);
+    if(finite(x)&&finite(y)){dot(g,x,y,'#10171d',7);dot(g,x,y,r===A?'white':amber,4.5)}
+  }
+}
+function mapPlot(){
+  if(!xy.clientWidth||!xy.clientHeight)return;
+  const [g,w,h]=ctx(xy);xyPoints=[];projections=[];mapImage=null;
+  const gg=spatial==='G–G';
+  $('mapTitle').textContent=gg?'Acceleration':'Driven path';
+  const axisX=gg?'lat_g':'x_m',axisY=gg?'long_g':'y_m';
+  let bounds=[];
+  const xyFor=(r,i)=>[r.c[axisX]?.[i],r.c[axisY]?.[i]];
+  const ax0=A.c.x_m[0],ay0=A.c.y_m[0];
+  const offset=r=>!gg && B && Math.hypot(B.c.x_m[0]-ax0,B.c.y_m[0]-ay0)>1000?
+    [r.c.x_m[0]-ax0,r.c.y_m[0]-ay0]:[0,0];
+  for(const r of [A,B].filter(Boolean)){
+    const [dx,dy]=offset(r);
+    const [l,u]=gg?visible(r):[0,r.n-1];
+    for(let i=l;i<=u;i++){
+      const [x,y]=xyFor(r,i);
+      if(!finite(x)||!finite(y))continue;
+      if(!bounds.length)bounds=[x-dx,x-dx,y-dy,y-dy];
+      bounds[0]=Math.min(bounds[0],x-dx);bounds[1]=Math.max(bounds[1],x-dx);
+      bounds[2]=Math.min(bounds[2],y-dy);bounds[3]=Math.max(bounds[3],y-dy);
+    }
+  }
+  if(!bounds.length){text(g,'No data',w/2,h/2,muted,'center');$('mapFoot').textContent='';return}
+  if(gg){
+    const m=clamp(Math.ceil(Math.max(...bounds.map(Math.abs))*2)/2,1,4);
+    bounds=[-m,m,-m,m];
+  }
+  const [left,right,bottom,top]=bounds,scale=Math.min((w-48)/Math.max(.01,right-left),(h-42)/Math.max(.01,top-bottom));
+  const toX=x=>w/2+scale*(x-(right+left)/2),toY=y=>h/2-scale*(y-(top+bottom)/2);
+  if(gg){
+    for(let j=.5;j<=right;j+=.5){
+      g.strokeStyle=grid;g.beginPath();g.arc(w/2,h/2,j*scale,0,2*Math.PI);g.stroke();
+      text(g,j+'g',toX(j)+2,h/2+10,muted);
+    }
+    line(g,12,h/2,w-12,h/2,grid);line(g,w/2,8,w/2,h-8,grid);
+  }else{
+    for(let i=w/2%32;i<w;i+=32)line(g,i,0,i,h,'#1c2932');
+    for(let i=h/2%32;i<h;i+=32)line(g,0,i,w,i,'#1c2932');
+    const m=10**Math.floor(Math.log10(75/scale));
+    line(g,16,h-14,16+m*scale,h-14,muted);text(g,m+' m',16,h-24,muted);
+  }
+  for(const r of [B,A].filter(Boolean)){
+    const [dx,dy]=offset(r);
+    const [l,u]=visible(r);
+    const pt=i=>[toX(r.c[axisX]?.[i]-dx),toY(r.c[axisY]?.[i]-dy)];
+    const [start,stop]=gg?[l,u]:[0,r.n-1];
+    let last;
+    for(let i=start;i<=stop;i++){
+      const [x,y]=pt(i);
+      if(!finite(x)||!finite(y))continue;
+      if(r===A)xyPoints.push([x,y,i]);
+      const color=r===B?amber:r.c.lever[i]>0?'#d2a1ff':r.c.pedal[i]>10?'#ff8d80':colors[0];
+      if(gg)dot(g,x,y,color+'7a',1.6);
+      else if(last && r.c.time[i]-r.c.time[i-1]<=.25){
+        g.lineWidth=r===B?1.6:2.5;
+        line(g,...last,x,y,i>=l&&i<=u?color:'#344753');
+      }
+      last=[x,y];
+    }
+    projections.push([r,pt]);
+  }
+  mapImage=document.createElement('canvas');mapImage.width=xy.width;mapImage.height=xy.height;
+  mapImage.getContext('2d').drawImage(xy,0,0);
+  $('mapFoot').textContent=gg?'Right →   ·   Acceleration ↑   ·   Braking ↓   ·   Up to 4 g':'Mint  ·  driving      Coral  ·  brake      Violet  ·  lever';
+}
+function draw(){if(!A||!plot.clientWidth||!plot.clientHeight)return;traces();mapPlot();cursorLayer()}
+let scheduled=false;
+function inspect(v){
+  cursor=clamp(v,lo,hi);
+  if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;cursorLayer()})}
+}
+function point(e){return xAt(e.clientX-plot.getBoundingClientRect().left)}
+plot.onpointerdown=e=>{drag=point(e);plot.setPointerCapture(e.pointerId)};
+plot.onpointermove=e=>{if(!pinned||drag!==null)inspect(point(e))};
+plot.onpointerup=e=>{
+  if(drag===null)return;
+  const a=drag,b=point(e);drag=null;
+  if(Math.abs(atX(a)-atX(b))>7)zoom(Math.min(a,b),Math.max(a,b));
+  else{pinned=!pinned;inspect(b)}
+};
+plot.onpointercancel=()=>{drag=null;cursorLayer()};
+plot.ondblclick=()=>reset();
+plot.onkeydown=e=>{
+  if(!['ArrowLeft','ArrowRight','Escape'].includes(e.key))return;
+  e.preventDefault();
+  if(e.key==='Escape'){pinned=false;cursorLayer();return}
+  pinned=true;inspect(A.x[clamp(sample(A)+(e.key==='ArrowRight'?1:-1),0,A.n-1)]);
+};
+xy.onclick=e=>{
+  let best=Infinity,idx=-1;
+  for(const [x,y,i] of xyPoints){
+    const d=(x-e.offsetX)**2+(y-e.offsetY)**2;
+    if(d<best){idx=i;best=d}
+  }
+  if(idx<0)return;
+  pinned=true;
+  if(A.x[idx]<lo||A.x[idx]>hi)zoom(A.x[idx]-(hi-lo)/2,A.x[idx]+(hi-lo)/2);
+  inspect(A.x[idx]);
+};
+tabs('mapTabs',['Path','G–G'],spatial,k=>{spatial=k;mapPlot();mapCursor()});
+window.addEventListener('resize',draw);
+const metadataName=name=>name.replace(/\.physics\.csv$/i,'')+'.setups.jsonl';
+async function loadFiles(files){
+  const list=Array.from(files);let count=0;
+  try{
+    for(const f of list.filter(f=>f.name.endsWith('.jsonl'))){
+      const s=await f.text();readSetups(s);metadata.set(f.name,s);count++;
+    }
+    for(const f of list.filter(f=>f.name.endsWith('.csv'))){
+      if(f.size>128*1024*1024)throw Error('Select an export under 128 MiB or use Page Down for a recent snapshot.');
+      const s=parseSession(f.name,await f.text(),metadata.get(metadataName(f.name)));
+      if(!s.runs.length)throw Error('No driving samples found in '+f.name);
+      sessions.set(f.name,s);count++;
+    }
+    if(!count)throw Error('Select a driving CSV and optional setup JSONL.');
+    for(const s of sessions.values())if(metadata.has(metadataName(s.name)))s.records=readSetups(metadata.get(metadataName(s.name)));
+    refresh(A);
+  }catch(e){$('notice').textContent=e.message}
+}
+$('files').onchange=e=>{loadFiles(e.target.files);e.target.value=''};
+window.ondragover=e=>e.preventDefault();
+window.ondrop=e=>{e.preventDefault();loadFiles(e.dataTransfer.files)};
+function embedded(id){
+  const s=$(id).textContent.trim();
+  if(!s||s.startsWith('__CAR_'))return '';
+  const bytes=atob(s),a=new Uint8Array(bytes.length);
+  for(let i=0;i<a.length;i++)a[i]=bytes.charCodeAt(i);
+  return new TextDecoder().decode(a);
+}
+try{
+  const source=$('payload').dataset,trimmed=source.trim==='yes',settings=embedded('settings');
+  for(const id of ['payload','physics']){
+    const csv=embedded(id);if(!csv)continue;
+    const name=source.name+(id==='physics'?'.physics.csv':'');
+    sessions.set(name,parseSession(name,csv,settings,trimmed));
+  }
+  if(sessions.size){
+    const all=[...sessions.values()].flatMap(s=>s.runs).filter(r=>r.moving && r.n>=3);
+    const wheel=source.wheel==='yes';
+    const byRevision=rev=>all.findLast(r=>r.rev===+rev&&(!wheel||r.feedback));
+    const pick=source.pick?byRevision(source.pick):all.sort((a,b)=>
+      (wheel?Number(!!b.feedback)-Number(!!a.feedback):0)||b.rev-a.rev||b.lap-a.lap||Number(b.pro)-Number(a.pro)||b.last-a.last)[0];
+    if(wheel&&pick?.feedback)group='Feedback';
+    refresh(pick,source.compare?byRevision(source.compare):null);
+    if(source.road==='yes' && A.venue==='mini_rally' && A.c.FL_wear_mm){
+      $('axis').value='distance';setAxis();
+      $('groups').children[Object.keys(channels).indexOf('Road')].click();
+      const deepest=peak(A.c.FR_wear_mm,0,A.n-1);
+      const index=A.c.FR_wear_mm.indexOf(deepest);
+      if(index>=0){cursor=A.x[index];pinned=true;cursorLayer()}
+    }
+    if(source.landing==='yes'&&!$('axis').querySelector('[value=land]').disabled){
+      $('axis').value='land';setAxis();
+      $('groups').children[Object.keys(channels).indexOf('Chassis')].click();
+      cursor=0;pinned=true;zoom(-1.6,1.2);
+    }
+    if(source.start && +source.start>0 && +source.start<hi){
+      const lock=A.events.find(e=>e.type==='lock'&&A.x[e.i]>=+source.start);
+      cursor=lock?A.x[lock.i]:+source.start;
+      pinned=true;zoom(+source.start,hi);
+    }
+  }
+}catch(e){$('notice').textContent='Could not read this recording. '+e.message}
+</script>
+<script>
+'use strict';
+const notebookKey='vehicle-lab-notes-v1';
+const sqlite=document.body.dataset.notebook==='sqlite';
+let dbVersion=null,saving=false;
+let entries=[],editing=null,links=[],dirty=false,storageOK=true,lastSaved=null;
+const statusNote=message=>$('noteStatus').textContent=message;
+const notebookJSON=()=>JSON.stringify({format:notebookKey,notes:entries},null,2);
+function linkText(l,index){
+  const m=l.metadata;
+  return [index?'B':'A',l.file,'rev '+l.revision,places[l.venue]||l.venue||m.venue,m.route,'lap '+(l.lap+1),
+    m.active_car||m.setup?.car||l.profile,m.setup?.tire_type,'Sim '+(m.sim_version||'unknown'),
+    l.time_s+' s',fmt(l.speed_kmh,1)+' km/h'].filter(Boolean).join(' · ');
+}
+function showLinks(value){
+  links=value;
+  $('linked').textContent=links.length?links.map(linkText).join('\n'):
+    'No recording linked. Open logs and pin a point on the plot to link a sample.';
+  $('detach').disabled=!links.length;
+}
+function captureRuns(){
+  const linked=[];
+  if(A)linked.push(recording(A,pinned&&sample(A)>=0?sample(A):0));
+  if(B)linked.push(recording(B,pinned&&sample(B)>=0?sample(B):0));
+  if(A)linked[0].axis=$('axis').value;
+  showLinks(linked);
+}
+function startEntry(note=null){
+  if(dirty&&!confirm('Discard unsaved note changes?'))return;
+  editing=note;
+  $('entry').reset();
+  if(note){
+    for(const key of noteFields)$(key).value=note[key];
+    showLinks(note.links);
+  }else captureRuns();
+  $('saveNote').textContent=note?'Update note':'Save note';
+  dirty=false;
+}
+async function revisit(note){
+  if(sqlite){
+    for(const l of note.links){
+      if(!locateRecording(runs,l)){
+        try{await openLocal(l.file)}catch{break}
+      }
+    }
+  }
+  const [first,second]=note.links.map(l=>locateRecording(runs,l));
+  if(!first){
+    statusNote('Open the original logs containing these samples with + Open logs.');return;
+  }
+  const axis=note.links[0].axis;
+  $('axis').value=[...$('axis').options].some(o=>o.value===axis)?axis:'time';
+  refresh(first.r,second?.r||null);
+  reset();
+  cursor=A.x[first.i];pinned=true;cursorLayer();
+  statusNote(!second&&note.links.length===2?'Showing A only. Open the comparison recording to restore B.':'');
+  plot.scrollIntoView({block:'center'});
+}
+function snapshotView(l,index){
+  const m=l.metadata,s=m.setup,c=m.controls||{},wheel=c.wheel_profile;
+  const box=row('details',''),dl=row('dl','');
+  box.append(row('summary',(index?'B':'A')+' · Car, controls & track'),dl);
+  function group(title,fields){
+    dl.append(row('strong',title,'a'));
+    for(const [k,v] of Object.entries(fields)){
+      if(v==null||typeof v==='object')continue;
+      const key=names(k).replace(/([a-z])([A-Z])/g,'$1 $2');
+      dl.append(row('dt',key),row('dd',typeof v==='boolean'?(v?'On':'Off'):typeof v==='number'?+v.toFixed(5):v));
+    }
+  }
+  group('Track',{venue:places[l.venue]||l.venue||m.venue||'Unknown',route:m.route,road_wear:m.road_wear,
+    sim_version:m.sim_version||'Unknown',engine_version:m.engine_version});
+  group('Car',{model:m.active_car||s?.car||l.profile||'Unknown',tires:s?.tire_type,balance:s?.dirt_balance,...s?.parameters});
+  group('Controls',{...s?.driver_aids,...c,handbrake:['Gentle','Normal','Firm'][l.handbrake_level??c.handbrake_level],
+    wheel_enabled:c.wheel_enabled??'Not recorded'});
+  function profile(title,p){
+    const keys=['Upshift','Downshift','Reverse','Camera','Restart','Rejoin','Handbrake'];
+    group(title,Object.fromEntries(Object.entries(p).map(([k,v])=>[
+      /^button[0-6]$/.test(k)?keys[+k.slice(-1)]+' button':k,v===-1&&k.startsWith('button')?'Unbound':v])));
+  }
+  if(wheel)profile('Recorded wheel & pedals',wheel);
+  if(l.currentWheel)profile('Current wheel preference at capture · historical settings unknown',
+    l.currentWheel.wheel_profile||l.currentWheel);
+  return box;
+}
+function renderNotebook(){
+  $('noteCount').textContent='· '+entries.length;
+  $('backup').disabled=!entries.length;
+  const query=$('findNote').value.trim().toLowerCase();
+  const list=$('history');list.replaceChildren();
+  for(const n of entries){
+    if(query&&!JSON.stringify(n).toLowerCase().includes(query))continue;
+    const item=row('article','');
+    item.append(row('div',[n.kind,n.verdict,n.buildLabel].filter(Boolean).join(' · '),'caption a'),
+      row('h2',n.subject),row('small',new Date(n.created).toLocaleString()));
+    if(n.changes)item.append(row('p',n.changes));
+    if(n.result)item.append(row('p',n.result,'blue'));
+    if(n.links.length){
+      item.append(row('p',n.links.map(linkText).join('\n'),'sub'));
+      n.links.forEach((link,i)=>item.append(snapshotView(link,i)));
+      const differences=setupChanges(n.links);
+      if(differences.length)item.append(row('p','Setup changes from B to A\n'+differences.join('\n'),'b'));
+      const snapshot=row('details','');
+      snapshot.append(row('summary','Raw snapshot JSON'),row('pre',JSON.stringify(n.links,null,2)));
+      item.append(snapshot);
+    }
+    const actions=row('div','','row');
+    function action(label,fn){
+      const button=row('button',label);button.onclick=fn;actions.append(button);
+    }
+    if(n.links.length)action('View telemetry',()=>revisit(n));
+    action('Edit',()=>startEntry(n));
+    action('Delete',async()=>{
+      if(!confirm('Delete “'+n.subject+'” and its saved notes?'))return;
+      if(await persist(entries.filter(other=>other.id!==n.id))&&editing?.id===n.id){dirty=false;startEntry()}
+    });
+    item.append(actions);list.append(item);
+  }
+  if(!list.children.length)list.append(row('p',query?'No matching notes.':'Your first saved note will appear here.','sub'));
+}
+async function persist(next){
+  if(sqlite){
+    if(saving||dbVersion===null){statusNote('Database busy or unavailable. Try again.');return false}
+    saving=true;
+    try{
+      const response=await fetch('/api/notes',{method:'PUT',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({format:notebookKey,version:dbVersion,notes:next})});
+      if(response.status===409){lastExchange='';statusNote('Notes changed. Your draft is still here. Use Sync now or reload before saving.');return false}
+      if(response.status===413){statusNote('Notebook exceeds 16 MiB. Export a backup and reduce the import size.');return false}
+      if(!response.ok)throw Error();
+      dbVersion=(await response.json()).version;
+      entries=next;renderNotebook();statusNote('Saved to SQLite on this computer.');return true;
+    }catch{statusNote('Could not save to SQLite. Check the local server and retry.');return false}
+    finally{saving=false}
+  }
+  entries=next;
+  try{
+    if(!storageOK)throw Error();
+    if(localStorage.getItem(notebookKey)!==lastSaved){
+      statusNote('Notebook changed in another tab. Export your changes, reload and import to merge.');return true;
+    }
+    const json=notebookJSON();
+    localStorage.setItem(notebookKey,json);
+    lastSaved=json;
+    statusNote('Notebook saved in this browser.');
+  }catch{
+    statusNote('Changes are in memory only. Export JSON before closing this page.');
+  }finally{renderNotebook()}
+  return true;
+}
+$('entry').oninput=()=>{dirty=true};
+$('entry').onsubmit=async e=>{
+  e.preventDefault();
+  if(!$('subject').value.trim()){statusNote('Enter a title.');return}
+  const now=new Date().toISOString();
+  const note={id:editing?.id||crypto.randomUUID(),created:editing?.created||now,updated:now,links};
+  for(const key of noteFields)note[key]=$(key).value.trim();
+  $('findNote').value='';
+  if(await persist([note,...entries.filter(n=>n.id!==note.id)])){dirty=false;startEntry()}
+};
+$('clearNote').onclick=()=>startEntry();
+$('attach').onclick=()=>{
+  if(!A){statusNote('Open a recording first.');return}
+  captureRuns();dirty=true;
+};
+$('detach').onclick=()=>{showLinks([]);dirty=true};
+function syncRuns(){if($('journal').open&&!dirty&&!editing)captureRuns()}
+$('journal').ontoggle=syncRuns;
+$('journal').addEventListener('runschanged',syncRuns);
+$('findNote').oninput=renderNotebook;
+$('backup').onclick=()=>{
+  const a=row('a','');
+  a.href=URL.createObjectURL(new Blob([notebookJSON()],{type:'application/json'}));
+  a.download='vehicle-lab-notes-'+new Date().toISOString().slice(0,10)+'.json';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+$('restore').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  e.target.value='';
+  try{
+    const data=JSON.parse(await file.text());
+    persist(mergeNotebook(entries,data));
+  }catch{statusNote('Import failed. Choose a Vehicle Lab notebook JSON export.')}
+};
+async function library(){
+  const response=await fetch('/api/library');
+  if(!response.ok)throw Error('Cannot read the telemetry library.');
+  const data=await response.json(),select=$('sessionList'),previous=select.value;
+  const title=name=>name.replace(/^windows--/,'Windows · ').replace(/^macos--/,'Mac · ');
+  select.replaceChildren(...data.files.map(name=>new Option(name.includes('--')?title(name):'Local · '+name,name)));
+  if(data.files.includes(previous))select.value=previous;
+  if(!data.files.length)select.add(new Option('No logs found',''));
+  $('openSession').disabled=!select.value;
+  return data;
+}
+async function openLocal(file,includePhysics=false){
+  async function read(name,optional=false){
+    const response=await fetch('/api/log/'+encodeURIComponent(name));
+    if(optional&&response.status===404)return '';
+    if(!response.ok)throw Error('Could not open '+name+(response.status===413?' (over 128 MiB).':'.'));
+    return response.text();
+  }
+  const settings=await read(metadataName(file),true);
+  const driver=parseSession(file,await read(file),settings);
+  const usable=r=>r.n>=3&&r.end>0;
+  const recent=driver.runs.findLast(r=>usable(r)&&r.moving);
+  if(!driver.runs.some(usable)){
+    if(includePhysics)throw Error('No driving samples yet. Drive and flush the log with Page Down.');
+    return null;
+  }
+  sessions.set(file,driver);
+  if(includePhysics){
+    const name=file+'.physics.csv';
+    try{
+      const csv=await read(name,true);
+      if(csv)sessions.set(name,parseSession(name,csv,settings));
+    }catch(e){
+      refresh(recent||driver.runs.findLast(usable),null);
+      throw Error('Driver log opened. '+e.message);
+    }
+  }
+  refresh(recent||driver.runs.findLast(usable),null);
+  return recent;
+}
+async function localAction(button,action){
+  button.disabled=true;
+  try{await action()}catch(e){statusNote(e.message)}
+  finally{button.disabled=false}
+}
+$('reloadLibrary').onclick=()=>localAction($('reloadLibrary'),library);
+$('openSession').onclick=()=>localAction($('openSession'),async()=>{
+  statusNote('Opening recording…');
+  await openLocal($('sessionList').value,true);
+  statusNote('Select runs A and B below to compare or link them.');
+});
+$('capture').onclick=()=>localAction($('capture'),async()=>{
+  let run=A,currentWheel=null;
+  if(sqlite){
+    statusNote('Finding the latest drive…');
+    const data=await library();
+    currentWheel=data.currentWheel;
+    run=null;
+    for(const file of data.localFiles||data.files){
+      run=await openLocal(file);
+      if(run){$('sessionList').value=file;break}
+    }
+  }
+  if(!run)throw Error('No driving run found. Drive, flush the log with Page Down and retry.');
+  const link=recording(run,!sqlite&&pinned&&sample(run)>=0?sample(run):run.n-1);
+  if(!link.metadata.setup)throw Error('Missing setup for this run. Open the matching setup JSONL with the CSV.');
+  if(!link.metadata.controls&&currentWheel)link.currentWheel=currentWheel;
+  const now=new Date().toISOString();
+  const subject=[places[run.venue]||run.venue||link.metadata.venue,car(run),'Setup '+run.rev].filter(Boolean).join(' · ');
+  const note={id:crypto.randomUUID(),created:now,updated:now,links:[link],kind:'Car & setup',subject,
+    changes:'',result:'',buildLabel:'',verdict:'Untested'};
+  $('findNote').value='';
+  if(await persist([note,...entries])){
+    $('history').scrollTop=0;
+    $('history').querySelector('details').open=true;
+  }
+});
+let polling=false,lastExchange='';
+async function pollSync(){
+  if(polling)return;
+  polling=true;
+  try{
+    const response=await fetch('/api/sync');
+    if(!response.ok)throw Error();
+    const info=await response.json();
+    if(!info.peer)return;
+    $('syncNow').hidden=false;
+    const running=info.state==='Syncing';
+    $('syncNow').disabled=running;
+    if(running)setTimeout(pollSync,800);
+    const ready=!!info.time;
+    $('syncStatus').textContent=ready?
+      'Last manual sync · '+new Date(info.time).toLocaleString()+' · '+info.sent+' local sessions shared · '+
+      info.received+' from '+(info.peer==='windows'?'Mac':'Windows')+' · '+info.notes+' notes'+
+      (info.pending?' · '+info.pending+' files pending · click Sync now again after recording stops':''):
+      'Private sync · '+info.state+(info.error?' · '+info.error:running?'':' · Share all recorded sessions and notebook changes through the dev folder. Click on the other computer to receive them.');
+    if(!ready||info.time===lastExchange)return;
+    if(saving){setTimeout(pollSync,500);return}
+    const notes=await fetch('/api/notes');
+    if(!notes.ok)throw Error();
+    const data=await notes.json();
+    if(saving){setTimeout(pollSync,500);return}
+    if(data.version>dbVersion){
+      const incoming=mergeNotebook([],data);
+      const original=editing&&incoming.find(n=>n.id===editing.id);
+      if(editing&&(!original||original.updated!==editing.updated)){
+        if(dirty){
+          editing=null;$('saveNote').textContent='Save as new note';
+          statusNote('This note changed on the other computer. Your draft is preserved. Save it as a separate note.');
+        }else startEntry(original||null);
+      }
+      entries=incoming;dbVersion=data.version;renderNotebook();
+    }
+    await library();
+    lastExchange=info.time;
+  }catch{$('syncNow').disabled=false;$('syncStatus').textContent='Cannot refresh sync status. Check the local server.'}
+  finally{polling=false}
+}
+$('syncNow').onclick=()=>localAction($('syncNow'),async()=>{
+  const response=await fetch('/api/sync',{method:'POST',headers:{'X-Sync':'now'}});
+  if(!response.ok)throw Error('Unable to start sync.');
+  $('syncStatus').textContent='Private sync requested…';
+  setTimeout(pollSync,250);
+});
+async function initNotebook(){
+  if(sqlite){
+    $('journal').open=true;$('library').hidden=false;
+    $('storageHint').textContent='SQLite · Saved on this computer. Import JSON to bring in offline notes.';
+    $('capture').textContent='Capture latest setup';
+    $('captureHint').textContent='Capture uses this computer’s latest drive. For a synced session, open it and use Link current runs, then Save note.';
+    try{
+      const response=await fetch('/api/notes');
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      entries=mergeNotebook([],data);dbVersion=data.version;
+      renderNotebook();await library();await pollSync();
+    }catch{statusNote('Could not load the notebook or recordings. Check the local server.')}
+    return;
+  }
+  try{
+    lastSaved=localStorage.getItem(notebookKey);
+    if(lastSaved)entries=mergeNotebook([],JSON.parse(lastSaved));
+  }catch{
+    storageOK=false;statusNote('Browser storage unavailable or unreadable. Export notes before closing.');
+  }
+  renderNotebook();
+}
+initNotebook();
+</script>
+</body>
+</html>
