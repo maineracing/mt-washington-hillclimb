@@ -19,6 +19,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
+      - name: Test companion and experiment models
+        run: |
+          python -B vehicle-lab/scripts/test_notebook.py
+          python -B vehicle-lab/scripts/test_sync.py
+          node vehicle-lab/scripts/test_telemetry.mjs
+          python -B -m unittest discover -s experiments/slide
       - name: Test browser simulator
         run: node browser/test.mjs
       - name: Test browser leaderboard

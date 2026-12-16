@@ -1,0 +1,99 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Front rebound × gravel grip · Lap 4</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d1218;color:#e7ebef;font:15px/1.45 system-ui;font-variant-numeric:tabular-nums}
+main{max-width:1320px;margin:auto;padding:32px 4%}header,.controls,.strip,.frames,.heading{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.heading{justify-content:space-between}header{color:#7be3cb;letter-spacing:2px;font: bold 12px monospace;border-bottom:1px solid #32414d;padding-bottom:14px}h1{font-size:clamp(26px,4vw,42px);letter-spacing:-1.5px;margin:18px 0 6px}h2{font-size:19px;margin:18px 0 10px}
+p{margin:6px 0 14px;max-width:960px}p,small,header span,summary,label{color:#adc0d0}small{font-size:13px}.controls{margin-top:20px}
+select,button{border-radius:6px;padding:9px 14px;color:inherit;background:#1a2632;font:inherit;border:1px solid #384955;cursor:pointer}button[aria-pressed=true]{background:#92efda;color:#0d1822;border-color:transparent;font-weight:600}label{margin-left:auto}button:hover,select:hover{border-color:#92efda}
+.panel,article{border:1px solid #293946;background:#131d27;border-radius:10px}article{padding:14px 16px;flex:1;min-width:200px;border-top:3px solid var(--c)}
+.strip{margin:18px 0 8px}article b,figure b{color:var(--c)}article strong{display:block;font-size:27px;margin:5px 0}article small{display:block}
+.panel{padding:16px 20px;margin:14px 0 20px;overflow:auto}.panel h2{margin-top:0}
+#plot svg{width:100%;display:block;min-width:590px;touch-action:pan-y;cursor:crosshair}text{font:13px system-ui;fill:#afc0cf}
+.frames{margin:6px 0 22px}figure{margin:0;flex:1;min-width:220px}img{max-width:100%;display:block;border-radius:6px;margin:6px 0}figure span{float:right}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}td,th{padding:9px 10px;border-bottom:1px solid #2d3945}th{color:#96aebf;font-weight:500}th:first-child,td:first-child{text-align:left}tr.hi{background:#1c323c}td.warn{color:#ffc985}
+a{color:#91eed9}summary{cursor:pointer}details{margin:20px 0}#readout{margin:0 0 10px;display:flex;justify-content:space-around;flex-wrap:wrap;gap:10px;font:14px monospace}
+@media(max-width:720px){main{padding:18px 3%}article{min-width:45%;padding:8px}article strong{font-size:22px}label{margin-left:0}figure{min-width:45%}.panel{padding:10px}}
+</style>
+<main><header>VEHICLE LAB &nbsp; / &nbsp; PRIVATE<span>MINI RALLY &nbsp; · &nbsp; LAP 04 &nbsp; · &nbsp; 120 Hz</span></header>
+<h1>Front rebound × gravel grip</h1>
+<p>Compare four runs on the same steering and brake inputs. Each configuration repeated three times with identical solver traces. Both stock runs matched the original short replay.</p>
+<div class="controls"><button id="early">From approach</button><button id="late">At steering reversal</button>
+<label>Front rebound &nbsp; <select id="r"><option>60%</option><option selected>80%</option><option>120%</option><option>140%</option></select></label></div>
+<div class="strip" id="cards"></div>
+<p id="why"></p>
+<div class="panel"><div class="heading"><h2>Telemetry</h2><select id="metric" aria-label="Trace"><option>Body slip (°)</option><option>Yaw rate (°/s)</option><option>Left front (N)</option><option>Right front (N)</option><option>Road steering (°)</option><option>Speed (km/h)</option></select></div>
+<div id="plot"></div><div id="readout"></div>
+<small>Move over the chart to read each run. Vertical markers show the steering reversal and the final brake application. Missing low-speed slip stays blank.</small></div>
+<section id="shots"><div class="heading"><h2>Synchronized views</h2><select id="tick" aria-label="Capture time"></select></div>
+<p id="cap"></p><div class="frames" id="pictures"></div></section>
+<h2>All five rebound settings</h2>
+<p>Peak is the most negative body slip between 272.0 and 274.5 s. Yaw delay runs from the road wheels crossing center to yaw rate changing sign. Front load time counts either tire below 500 N.</p>
+<div class="panel"><table><thead><tr><th>Rebound</th><th>Grip extras</th><th>Slip at turn</th><th>Yaw at turn</th><th>Peak slip</th><th>Yaw delay</th><th>Front low</th><th>First soil</th><th>End speed</th><th>Settled</th></tr></thead><tbody id="body"></tbody></table></div>
+<p id="effect"></p>
+<details><summary>How to read these tests</summary>
+<p>These runs start from a partial reconstruction of the recording. A fixed driver cannot adapt to a change in grip. The baseline matches the original automated control. It does not reproduce every part of the human drive. A lower peak in one replay cannot establish a realistic shock setting.</p>
+<p>The chart uses recording time. Yaw delay uses the driver log’s cached road wheel angle. Loads and plotted steering use the solver row aligned to the chassis, two ticks ahead of the cached wheel channels. The switch at solver step 292 holds the entire approach fixed and applies each change near steering reversal. This abrupt switch is an experiment. Real dampers would normally have the same setting throughout the approach.</p>
+<p>Interrupted means a speed loss over 2 m/s in one step within the scoring window. Front load time and end speed include the aftermath. Soil means at least one tire touched that material during the window. End speed is sampled at 274.494 s. Settled requires at least 250 ms above 5 m/s with less than 5° slip and less than 15°/s yaw after the peak. The check extends to the end of the replay or a stop.</p>
+<p>Both grip extras are disabled together. Surface friction, tire response curves, assists and load sensitivity remain active. The damper multiplier acts only during front extension. Three repeats measure simulation determinism. No measured real-world target was available.</p>
+</details><a href="summary.json">Full metrics, traces and verification data</a></main>
+<script>
+const studies=__STUDY__;
+const $=id=>document.getElementById(id),colors=['#d0d9e5','#67e6c8','#ffb266','#cf9aff'],fmt=(x,n=1,s='')=>x==null?'—':x.toFixed(n)+s
+let mode='approach',runs,names,cursor=136
+function render(reset=true){
+ const turn=mode==='turn',data=studies[mode],cells=data.cells,r=parseInt($('r').value)
+ $('early').setAttribute('aria-pressed',!turn);$('late').setAttribute('aria-pressed',turn)
+ runs=['r100-on','r'+r+'-on','r100-off','r'+r+'-off'].map(k=>cells[k])
+ names=['Stock',r+'% rebound','Grip extras off',r+'% + extras off']
+ $('cards').innerHTML=runs.map(({metrics:m},i)=>'<article style="--c:'+colors[i]+'"><b>'+names[i]+'</b><strong>'+(m.interrupted?'Interrupted':fmt(m.peak_deg,1,'°'))+'</strong><small>'+(m.interrupted?fmt(m.max_drop,1,' m/s lost in one step'):fmt(m.reversal_s,2,' s to reverse yaw'))+'</small></article>').join('')
+ $('why').textContent=turn?'All runs match through step 291. The car is already sliding at the switch. With grip extras off, the peak comes before soil contact. An abrupt speed drop occurs after the scoring window.':'The inputs match but the car reaches the turn differently. All five runs without grip extras reach soil near 272.46 s and lose speed abruptly near 272.99 s. Their slide scores are excluded.'
+ $('body').innerHTML=Object.values(cells).sort((a,b)=>a.off-b.off||a.level-b.level).map(({metrics:m,level:l,off})=>'<tr class="'+(l===r?'hi':'')+'"><td>'+l+'%</td><td>'+(off?'Off':'On')+'</td><td>'+fmt(m.turn_slip,2,'°')+'</td><td>'+fmt(m.turn_yaw,1,'°/s')+'</td><td class="'+(m.interrupted?'warn':'')+'">'+(m.interrupted?'Interrupted':fmt(m.peak_deg,2,'°'))+'</td><td>'+fmt(m.reversal_s,3,' s')+'</td><td>'+fmt(m.either_low_ms,0,' ms')+'</td><td>'+fmt(m.first_soil,3,' s')+'</td><td>'+fmt(m.end_kmh,1,' km/h')+'</td><td>'+(m.interrupted?'—':m.moving_settled_s?'Yes':'No')+'</td></tr>').join('')
+ const z=data.interaction[r]
+ $('effect').textContent=z.peak_deg==null?'An interruption prevents a full comparison of slide peaks. Use the steering reversal test to isolate the changes on a common approach.':'At '+r+'% the combined change differs from the sum of the individual changes by '+fmt(z.peak_deg,2,'°')+' in signed peak slip and '+fmt(z.reversal_s*1000,0,' ms')+' in yaw delay.'
+ const ticks=Object.keys(runs[0].images)
+ $('shots').hidden=!ticks.length
+ if(ticks.length){
+ if(reset){$('tick').innerHTML=ticks.map(t=>'<option value="'+t+'">'+fmt(studies[mode].protocol.case.start+Number(t)/studies[mode].protocol.case.hz,3,' s')+'</option>').join('');$('tick').value=turn?'335':'245'}
+ frames()
+ }else chart()
+}
+function frames(){
+ const tick=$('tick').value,turn=mode==='turn'
+ cursor=Math.max(0, Math.min(299,Number(tick)-131))
+ $('pictures').innerHTML=runs.map(({images},i)=>{
+ const img=images[tick];if(!img)return ''
+ const path=(turn?'turn/':'')+img.path
+ return '<figure style="--c:'+colors[i]+'"><b>'+names[i]+'</b><a href="'+path+'"><img src="'+path+'" alt="'+names[i]+' at tick '+tick+'"></a><small>Tick '+tick+' · body step '+(img.step+1)+'</small></figure>'
+ }).join('')
+ $('cap').textContent='Captured at 100% and 80% rebound. Select 80% to see all four views. Open any image at full size.'+(Number(tick)>430?' This frame is beyond the chart window.':'')
+ chart()
+}
+function chart(){
+ const k=$('metric').selectedIndex+1, vals=runs.flatMap(c=>c.trace.map(v=>v[k])).filter(x=>x!=null)
+ const lo=Math.min(...vals,0),hi=Math.max(...vals,0),X=i=>65+1000*i/299,Y=v=>208-186*(v-lo)/(hi-lo||1)
+ let html='<svg viewBox="0 0 1100 250" role="img" aria-label="'+$('metric').selectedOptions[0].text+' against session time">'
+ for(let i=0;i<5;i++){
+ const v=hi-(hi-lo)*i/4,y=Y(v)
+ html+='<path stroke="#314150" d="M65 '+y+'h1000"/><text x="54" y="'+(y+4)+'" text-anchor="end">'+fmt(v,0)+'</text>'
+ }
+ html+='<path stroke="#6c8091" d="M65 '+Y(0)+'h1000"/>'
+ for(let i=0;i<=300;i+=60)html+='<text x="'+X(i)+'" y="233" text-anchor="middle">'+fmt(272+i/120,1,' s')+'</text>'
+ for(const [idx,word] of [[39,'Turn'],[90,'Brake']])html+='<path stroke="#90a3b7" stroke-dasharray="4 4" d="M'+X(idx)+' 21v187"/><text x="'+X(idx)+'" y="15" text-anchor="middle">'+word+'</text>'
+ runs.forEach(({trace},i)=>{
+ let d='',move=true
+ trace.forEach((v,j)=>{if(v[k]==null){move=true;return}d+=(move?'M':'L')+X(j).toFixed(2)+' '+Y(v[k]).toFixed(2);move=false})
+ html+='<path d="'+d+'" fill="none" stroke="'+colors[i]+'" stroke-width="2" '+(i%2?'stroke-dasharray="6 3"':'')+'/>'
+ })
+ $('plot').innerHTML=html+'<path id="pointer" stroke="#fff" opacity=".8" d="M0 20v188"/></svg>'
+ const svg=$('plot').firstChild
+ function update(){
+ $('pointer').setAttribute('transform','translate('+X(cursor)+' 0)')
+ $('readout').innerHTML=fmt(runs[0].trace[cursor][0],3,' s')+runs.map(({trace},i)=>'<span style="color:'+colors[i]+'">'+names[i]+' '+fmt(trace[cursor][k],1)+'</span>').join('')
+ }
+ svg.onpointermove=e=>{const b=svg.getBoundingClientRect();cursor=Math.max(0,Math.min(299,Math.round(((e.clientX-b.left)*1100/b.width-65)*299/1000)));update()}
+ update()
+}
+$('early').onclick=()=>{mode='approach';render()};$('late').onclick=()=>{mode='turn';render()}
+$('r').onchange=()=>render(false);$('metric').onchange=chart;$('tick').onchange=frames;render()
+</script></html>

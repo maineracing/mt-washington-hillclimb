@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tire comparison · Vehicle Lab Pro</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101a20;color:#eef3f4;font:15px/1.48 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1140px;margin:35px auto;padding:0 24px}header,nav,.key{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:clamp(26px,4vw,42px);font-weight:620;letter-spacing:-.05em;margin:2px 0 8px}
+small{font:12px monospace;letter-spacing:.09em;color:#67e8cf}p,footer{color:#b4c5cc}footer{padding:18px 0 50px;font-size:14px}
+button,a,select{font:inherit;color:inherit;border:1px solid #40555f;border-radius:5px;background:#14232b;padding:8px 12px;cursor:pointer;text-decoration:none}
+button:hover,a:hover,select:hover{background:#243541}button[aria-pressed=true]{color:#09241e;background:#71e4c7;border-color:transparent}
+nav{margin:20px 0 15px}#info{min-height:2.5em;max-width:85ch}
+.key{gap:18px;padding:8px 0 16px}.key span:before{content:'';display:inline-block;background:var(--ink);width:12px;height:12px;margin-right:6px;border-radius:2px}
+#chart{border-block:1px solid #3a5059}.row{display:grid;grid-template-columns:minmax(205px,29%) 1fr;align-items:center;padding:10px 0;border-bottom:1px solid #27383f;gap:15px}
+.row:last-child{border:0}.num{font:13px monospace;color:#889fa8;margin-right:12px}.bars{margin-right:70px;display:grid;gap:4px;position:relative}.bar{height:14px;background:var(--ink);border-radius:2px;position:relative;min-width:1px}.bar b{position:absolute;left:calc(100% + 8px);top:-3px;font:13px/19px monospace;white-space:nowrap}
+.neg b{right:calc(100% + 8px);left:auto}.signed{margin-left:64px}.signed:before{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;width:1px;background:#bacad4}
+@media(max-width:730px){main{padding:0 15px}.row{grid-template-columns:1fr;gap:8px}.key{font-size:14px}button{font-size:14px}}
+</style>
+<main>
+<header><div><small>VEHICLE LAB PRO　 /　 SURFACE LAB</small><h1>How the tires respond</h1></div>
+<a href="Tire%20comparison.csv">Open measurements ↗</a></header>
+<div id="meta"></div><nav aria-label="Measurement"></nav>
+<p id="info"></p><div class="key"></div>
+<div id="chart" aria-live="polite"></div>
+<footer>All tests use the 670 hp car, Sport balance and the same flat test site. Values come from Unreal. Mixtures are contact weights, and wetness uses the simulator’s speed-dependent penalty. Tire forces, braking assists and load transfer affect the results. These are comparative simulations. The transitions lane starts on pavement, so these short trials sample only the opening section. Drive past 40 m to try the next surface. Patchy ground can differ under each wheel.</footer>
+</main>
+<script>
+const [labels,tires,rows,runs]=/*DATA*/;
+const fields=[
+['Braking','m','Distance traveled while slowing from 36 to 7.2 km/h under full braking. Shorter bars mean less distance.'],
+['Launch','km/h','Speed after 2.5 seconds at 85% throttle from rest. Longer bars mean a faster launch.'],
+['Brake yaw','°','Largest signed heading change under braking in the speed window. Negative turns left and positive turns right. Compare lanes 10 and 11.'],
+['Braking slip','m/s','Mean absolute longitudinal slip speed across four tires while braking from 36 to 7.2 km/h.'],
+['Launch slip','m/s','Mean absolute longitudinal slip speed across four tires during the launch.'],
+['Turn yaw','°','Heading change after 0.8 seconds of 32% right steering from 52.2 km/h with no throttle or brake. More rotation can also mean a slide.'],
+['Slip angle','°','Peak absolute tire slip angle during the steering input. A large angle can indicate sliding.']];
+const colors=['#77baff','#f6bb68','#66dab9'],q=s=>document.querySelector(s);
+function add(parent,tag,text,cls){const e=document.createElement(tag);e.className=cls||'';e.textContent=text;parent.append(e);return e}
+const run=add(q('header'),'select','');run.setAttribute('aria-label','Trial');
+['Median',...runs.map((_,i)=>'Run '+(i+1))].forEach(t=>add(run,'option',t));
+q('#meta').textContent=labels.length+' lanes   /   3 tires   /   '+runs.length+' repeats   /   '+(117*runs.length)+' trials';
+tires.forEach((t,i)=>add(q('.key'),'span',t).style.setProperty('--ink',colors[i]));
+let active=0;
+function render(k){
+ active=k;const data=run.selectedIndex>0?runs[run.selectedIndex-1]:rows;
+ const [,u,info]=fields[k];q('#info').textContent=info;
+ [...q('nav').children].forEach((b,i)=>b.setAttribute('aria-pressed',k===i));
+ const chart=q('#chart');chart.replaceChildren();
+ const peak=Math.max(.001,...data.flat().map(r=>Math.abs(r[k]))),signed=k===2||k===5;
+ labels.forEach((label,l)=>{
+  const row=add(chart,'div','','row'),desc=add(row,'div','');
+  add(desc,'span',String(l+1).padStart(2,'0'),'num');add(desc,'span',label);
+  const bars=add(row,'div','',signed?'bars signed':'bars');
+  data[l].forEach((values,t)=>{
+    const v=values[k],w=Math.abs(v)/peak*(signed?50:100);
+    const b=add(bars,'div','',v<0?'bar neg':'bar');
+    b.style.setProperty('--ink',colors[t]);b.style.width=w+'%';
+    if(signed)b.style.marginLeft=(v<0?50-w:50)+'%';
+    const display=v.toFixed(2)+' '+u;add(b,'b',display);b.title=tires[t]+' · '+display;
+    b.setAttribute('aria-label',b.title);
+  });
+ });
+}
+fields.forEach((f,i)=>add(q('nav'),'button',f[0]).onclick=()=>render(i));run.onchange=()=>render(active);render(0);
+</script></html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Corner review · Vehicle Lab Pro</title>
+<style>
+*{box-sizing:border-box}body{margin:4vw auto;padding:0 20px;max-width:1100px;background:#0c1820;color:#e5eef3;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}h1,h2{letter-spacing:-.04em;margin:.2em 0}h1{font-size:clamp(36px,5vw,60px)}h2{font-size:29px;margin-top:36px}p,th{color:#aec1c9;font-weight:400}b{color:#76e0c5;letter-spacing:.09em;font-size:13px}select,button{max-width:100%;background:#18333f;border:1px solid #39515f;padding:10px;color:white;font:inherit;border-radius:6px;margin:4px 3px 4px 0;cursor:pointer}table{width:100%;white-space:nowrap;border-collapse:collapse}td,th{text-align:right;padding:9px 12px;border-bottom:1px solid #2b414b}td:first-child,th:first-child{text-align:left}tr:nth-child(2) td{color:#76e0c5}article{overflow:auto;background:#11242f;border-radius:10px;margin:14px 0}svg{width:100%;display:block;min-width:510px}small{color:#a5bac4}label{display:block;margin-top:12px}#comment{color:#ffcc7c}#own:empty{display:none}footer{margin:32px 0 10px;border-top:1px solid #39515f;padding-top:18px;color:#adc4ce}
+</style>
+<b>VEHICLE LAB PRO &nbsp; / &nbsp; RALLY</b>
+<h1>Corner review</h1>
+<p>Compare the same stretch of road under three setups. The test driver aims for 32 km/h on Mini Rally and 36 km/h on the two stages. All three tests use Dirt tires and the 670 HP car.</p>
+<select aria-label="Course" id="course"></select><select aria-label="Corner" id="corner"></select>
+<button id="prev" aria-label="Previous corner">←</button><button id="next" aria-label="Next corner">→</button>
+<div id="own"></div>
+<div id="samples"></div>
+<small>Wheel labels run front left, front right, rear left, rear right. Fractions show approximate gravel / soil categories. The simulator calculates continuous grip at each wheel. Slip is the angle between the car’s heading and direction of travel.</small>
+<h2>Recovery on Morton Cutoff</h2>
+<select aria-label="Disturbance" id="pulse"><option value="320">320 m · Damp hairpin</option><option value="1170">1,170 m · Gravel approach</option><option value="1278">1,278 m · Soil to gravel</option></select>
+<p>The scripted driver applies 48% right steering and 78% throttle over four metres, then resumes following the road. The graph shows distance from the centerline in metres. The shaded strip marks the input.</p>
+<article id="graph"></article>
+<article id="stats"></article>
+<p id="comment"></p>
+<small>Recovery begins at the first sample after release that stays within 0.5 m of the centerline and 3° of body slip for half a second. A zero means the car met both limits immediately. Peaks cover the next 48 m.</small>
+<footer>Simulator comparison<br>One scripted run per condition. Actual speeds, steering and tire loads can vary. Surface coefficients are experimental. These tests do not establish real-world grip or recreate a particular slide.</footer>
+<script>
+const [courses,pulses,drives]=/*DATA*/;
+const el=id=>document.getElementById(id), course=el('course'), corner=el('corner'), pulse=el('pulse');
+const opt=(s,t,v)=>s.add(new Option(t,v));
+Object.keys(courses).forEach(n=>opt(course,n,n));
+const colors=['#c2cddd','#76e0c5','#ffcc7c'];
+const swatch=i=>'<span style="color:'+colors[i]+'">━ </span>';
+function table(headers,rows){
+ const t=document.createElement('table');
+ [headers,...rows].forEach((row,i)=>{let tr=t.insertRow();row.forEach((v,j)=>{let cell=document.createElement(i?'td':'th');cell.textContent=v;if(i&&j===0&&row.color!==undefined)cell.insertAdjacentHTML('afterbegin',swatch(row.color));tr.append(cell)})});return t
+}
+const types={g75_s25:'75/25',g50_s50:'50/50',g25_s75:'25/75',pave_gravel:'hard mix',damp_gravel:'damp'};
+let selector;
+function change(){
+ corner.length=0;
+ courses[course.value].forEach(([s,a],i)=>opt(corner,(i+1)+'  ·  '+s.toFixed(0)+' m  ·  '+(a>0?'Right':'Left'),i));
+ const own=el('own');own.replaceChildren();selector=document.createElement('select');selector.setAttribute('aria-label','Recorded run');
+ drives.forEach(([name,d],i)=>{if(name===course.value)opt(selector,d,i)});
+ if(selector.length){const label=document.createElement('label');label.textContent='Your log · nearest sample within 2 m of each marker';own.append(label,selector);selector.onchange=pick;pick()}else show();
+}
+function pick(){corner.selectedIndex=drives[selector.value][2].findIndex(a=>a.some(Boolean));show()}
+function show(){
+ const k=corner.selectedIndex,[s,a,w]=courses[course.value][k],out=el('samples');out.replaceChildren();
+ ['Entry','Apex','Exit'].forEach((name,i)=>{
+ const label=document.createElement('h3');label.textContent=name+'  ·  '+(s+(i-1)*12).toFixed(1)+' m';out.append(label);
+ const list=['Original · Sport','Mixed · Sport','Mixed · Stable'];if(selector.length)list.push('Your run');
+ const r=list.map((l,j)=>{const p=j===3?drives[selector.value][2][k][i]:w[j][i];if(!p)return [l,'No sample'];let tags=p.slice(3,7).map(t=>types[t]||t);
+ return [l,p[0].toFixed(1),p[1].toFixed(2),p[2].toFixed(1),p[7]+' / '+p[8]+' / '+p[9],tags.every(t=>t===tags[0])?tags[0]+' × 4':tags.join(' · ')]});
+ let box=document.createElement('article');box.append(table(['Run','km/h','Slip °','Yaw °/s','Gas / brake / steer %','Tire contacts'],r));out.append(box)
+ })
+}
+function plot(){
+ const n=+pulse.value,p=pulses[n],max=Math.max(1,...p.flatMap(a=>a[4].map(q=>Math.abs(q[1])))),lim=Math.ceil(max*2)/2;
+ const x=v=>55+(v-n+3)*15,y=v=>110-v*85/lim;
+ let svg='<svg viewBox="0 0 920 240" role="img" aria-label="Centerline offset in metres over course distance"><rect x="100" y="10" width="60" height="200" fill="#344855"/>';
+ for(const v of [-lim,0,lim])svg+='<path stroke="#49616e" d="M55 '+y(v)+'H880"/><text fill="#bdcbd1" x="8" y="'+(y(v)+4)+'">'+v+'</text>';
+ for(let i=0;i<=50;i+=10)svg+='<text fill="#bdcbd1" x="'+x(n+i)+'" text-anchor="middle" y="228">'+(n+i)+' m</text>';
+ let rows=p.map(([speed,peak,slip,sec,pts],i)=>{
+ svg+='<polyline fill="none" stroke="'+colors[i]+'" stroke-width="2.6" points="'+pts.map(q=>x(q[0])+','+y(q[1])).join(' ')+'"/>';
+ const row=[['Original · Loose / Low','Mixed · Loose / Low','Mixed · Stable / High'][i],speed.toFixed(2),peak.toFixed(2),slip.toFixed(2),sec===null?'Outside window':sec.toFixed(2)];row.color=i;return row});
+ el('graph').innerHTML=svg+'</svg>';el('stats').replaceChildren(table(['Surface · balance / aids','Start km/h','Peak offset m','Peak slip °','Recovery s'],rows));
+ el('comment').textContent=({320:'The damp mix extended recovery with Loose balance. Stable reduced peak slip slightly but ran wider and took longer to settle.',1170:'Both Loose runs settled in about a second on this gravel section. Entry speed here was far below a fast stage run.',1278:'All three runs stayed close enough to the line to meet the recovery criteria immediately after release.'})[n]
+}
+course.onchange=change;corner.onchange=show;pulse.onchange=plot;
+function step(d){corner.selectedIndex=(corner.selectedIndex+corner.length+d)%corner.length;show()}
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+if(drives.length)course.value=drives[0][0];change();plot();
+</script></html>

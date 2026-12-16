@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Morton Cutoff · Spring comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:4vw auto;padding:0 20px;max-width:1080px;background:#0c1820;color:#e6eef2;font:16px/1.55 system-ui;font-variant-numeric:tabular-nums}
+h1,h2{line-height:1.14;letter-spacing:-.03em}h1{font-size:clamp(30px,5vw,54px);margin:12px 0}h2{margin:34px 0 14px;font-size:24px}p,small{color:#b7c9d2;max-width:92ch}select,button{color:white;background:#173745;padding:10px 14px;font:inherit;border:1px solid #43616d;border-radius:7px;margin:0 6px 6px 0;max-width:100%;cursor:pointer}
+article{background:#102531;border-radius:10px;margin:12px 0;overflow:auto}svg{display:block;width:100%;min-width:520px}table{width:100%;white-space:nowrap;border-collapse:collapse}td,th{padding:12px;text-align:right;border-bottom:1px solid #34515e}td:first-child,th:first-child{text-align:left}th{color:#b7c9d2;font-weight:400}a,b,.new{color:#77e0c7}.old{color:#ffbc78}b{letter-spacing:.1em;font-size:13px}footer{border-top:1px solid #34515e;margin:34px 0;padding-top:16px;color:#b7c9d2}
+</style>
+<b>VEHICLE LAB PRO &nbsp; / &nbsp; MORTON CUTOFF</b>
+<h1>Can the car recover?</h1>
+<p>At 114 km/h the new springs helped the car settle after the steering reversal. At 112 km/h the same inputs sent it off the other side. Leave this setup optional while testing.</p>
+<article id="scores"></article>
+<small>Each cell counts runs that finished the observation window under control. The tests include repeated conditions and deliberate changes in timing. The counts describe these runs only.</small>
+<h2>Compare a pair</h2>
+<select id="test" aria-label="Test group"></select><select id="trial" aria-label="Condition"></select>
+<p id="protocol"></p>
+<article id="stats"></article>
+<h2>Distance from the centerline</h2>
+<span class="old">━━ Current springs</span> &nbsp; <span class="new">━━ Rally Springs</span>
+<article id="chart"></article>
+<small>Positive offset is right of the centerline. Shading shows when the scripted driver actively corrects. Beyond the shoulder the game's route projection can pause or jump, so large offsets are approximate.</small>
+<h2>How to read the results</h2>
+<p>Every pair starts with the same approach controller and the same resampled wheel and pedal requests. The test uses second gear, a 1,120 kg simulated car, Dirt tires and 670 HP. Spring rates at the wheels change from 50 / 48 to 45 / 50.4 kN/m front / rear. Damping ratios remain 0.45. The simulator recalculates the damping coefficients from spring rate. The power, friction model and assists stay fixed within each pair.</p>
+<p>A recovery requires all four tires in contact, speed at least 36 km/h, body slip within 3° and centerline offset within 1 m throughout the final half second of a 5.8 s window. Rear unload counts time with either rear tire supporting less than 1 N during the first 2.85 s, sampled at 120 Hz. Slip and offset are absolute peaks at 30 Hz.</p>
+<p>The original drive used the previous road. This replay starts near 1,110 m with an estimated approach and a 50 ms timing adjustment. The mixed road changes the loads entering the reversal. After a departure, repeating every steering input can steer an already recovered car off the other side. Use the timing and fixed-input tests to judge that sensitivity.</p>
+<footer>Simulator comparison · Calibration data for the real car and surface are unavailable.</footer>
+<script>
+const data=/*RUNS*/;
+const labels={validate:'Mixed road · Loose',checks:'Other scenarios',unwind:'Fixed steering release',stable:'Stable · High assists'};
+const conditions={validate:{center:'Reference approach',early:'Inputs 50 ms earlier',late:'Inputs 50 ms later',fast:'Higher speed target',slow:'110 km/h',med:'112 km/h',left:'45 cm farther left',right:'45 cm farther right',quick:'Earlier correction',delayed:'Later correction'},checks:{repeat:'Reference repeat',rec:'All recorded inputs',high:'Early correction · 114 km/h',low:'Early correction · 110 km/h',med:'Early correction · 112 km/h',plain:'Previous road',sport:'Sport · Auto TC / High ABS',stable:'Stable · High aids'},unwind:{early:'Release at 2.35 s',late:'Release at 2.65 s',mid:'Release at 2.50 s',original:'Previous road · 2.50 s'},stable:{low:'110 km/h',med:'112 km/h',normal:'114 km/h',original:'Previous road · 114 km/h',slower:'104 km/h',wide:'45 cm farther left'}};
+const $=id=>document.getElementById(id),test=$('test'),trial=$('trial');
+const table=(head,rows)=>'<table><tr>'+head.map(t=>'<th>'+t+'</th>').join('')+'</tr>'+rows.map(row=>'<tr>'+row.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</table>';
+$('scores').innerHTML=table(['Scenario','Current springs','Rally Springs'],Object.entries(labels).map(([g,n])=>{test.add(new Option(n,g));let a=data.filter(v=>v[0]===g);return [n,...[2,3].map(k=>a.filter(v=>v[k].ok).length+' / '+a.length)]}));
+function update(){trial.length=0;data.forEach(([g,n],i)=>{if(g===test.value)trial.add(new Option(conditions[g][n],i))});draw()}
+function draw(){
+const [g,n,a,b]=data[+trial.value];
+$('protocol').textContent=g==='unwind'?'Identical steering and pedal commands throughout. The wheel unwinds over 0.35 s and both pedals are released by 3 s.':a.release>6?'Recorded requests continue throughout, including corrections made after leaving the road.':'Recorded requests for '+a.release.toFixed(2)+' s, then the same automatic driver aims for the road center at 65 km/h. Steering and braking after that point depend on the car’s response.';
+$('stats').innerHTML=table(['Suspension','Entry km/h','Peak offset','Peak slip','Rear unload','Recovered'],[a,b].map((v,i)=>[i?'<span class="new">Rally Springs</span>':'<span class="old">Current</span>',v.start.toFixed(1),v.peak.toFixed(2)+' m',v.slip.toFixed(1)+'°',v.empty.toFixed(2)+' s',v.ok?'Yes':'No']));
+let lim=Math.ceil(Math.max(a.peak,b.peak,3)),x=t=>62+145*t,y=p=>156-126*p/lim;
+let svg='<svg viewBox="0 0 935 340" role="img" aria-label="Lateral position in metres by seconds">';
+if(a.release<5.8)svg+='<rect x="'+x(a.release)+'" width="'+145*(5.8-a.release)+'" y="16" height="280" fill="#193744"/>';
+for(const z of [-lim,-lim/2,0,lim/2,lim])svg+='<path stroke="#48616e" d="M62 '+y(z)+'H903"/><text fill="#bfced4" x="52" y="'+(y(z)+5)+'" text-anchor="end">'+z+' m</text>';
+for(let j=0;j<6;j++)svg+='<text fill="#bfced4" x="'+x(j)+'" y="322" text-anchor="middle">'+j+' s</text>';
+[a,b].forEach((v,i)=>svg+='<polyline fill="none" stroke="'+(i?'#77e0c7':'#ffbc78')+'" stroke-width="3" points="'+v.line.map(p=>x(p[0])+','+y(p[1])).join(' ')+'"/>');
+$('chart').innerHTML=svg+'</svg>'
+}
+test.onchange=update;trial.onchange=draw;update()
+</script></html>

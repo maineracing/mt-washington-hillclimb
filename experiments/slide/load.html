@@ -1,0 +1,93 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Front load transfer · Vehicle Lab</title>
+<style>
+:root{--fg:#f1f6f8;--muted:#aec0d0;--a:#68e4c3;--b:#ffb879;--line:#2d414f;color-scheme:dark}
+body{background:#0b1219;color:var(--fg);font:15px/1.5 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:30px auto 60px;padding:0 4%;max-width:1260px}
+h1,h2,p{margin:0 0 10px}h1{font-size:clamp(24px,3vw,36px);letter-spacing:-.03em}h2{font-size:19px}p,small{color:var(--muted)}small{font-size:13px}a,.good{color:var(--a)}.warn{color:var(--b)}section{background:#131e28;border:1px solid var(--line);padding:20px;border-radius:12px;margin-top:16px}
+header,.row,nav{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}nav{justify-content:start}button{cursor:pointer;color:var(--fg);font:inherit;font-size:14px;background:#0f1821;padding:8px 12px;border-radius:6px;border:1px solid var(--line)}button[aria-pressed=true],button:hover{color:var(--a);border-color:var(--a);background:#16352f}
+.mono{font:13px Consolas,monospace;letter-spacing:.04em}#metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border-block:1px solid var(--line);gap:10px;padding:14px 0;margin:16px 0 4px}b{display:block;font-size:21px;font-weight:600}
+.scroll{overflow:auto}svg{width:100%;min-width:750px;display:block;cursor:crosshair}input{width:100%;accent-color:var(--a);margin:5px 0 14px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;margin:10px 0 14px;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:7px;text-align:right}th{color:var(--muted);font-weight:500}td:first-child,th:first-child{text-align:left}
+ol{padding-left:20px;color:var(--muted)}li{margin-bottom:8px}strong{font-weight:600;color:var(--fg)}
+</style>
+<header><div class="mono good">VEHICLE LAB &nbsp; / &nbsp; 670 HP &nbsp; / &nbsp; DIRT SPORT</div><a href="results.json">Download measurements</a></header>
+<h1>Front tire loading and steering response</h1>
+<p>Mini Rally · Lap 4 short approach · 120 Hz · 3 independent trials per condition · No path corrections during slide replays</p>
+<section><div class="row"><h2>Inside the slide</h2><span id="clock" class="mono"></span></div>
+<nav id="cases"></nav><div id="metrics"></div>
+<div class="scroll"><svg viewBox="0 0 1100 330" id="chart" role="img" aria-label="Front tire loads, wheel-frame lateral forces, steering angle, yaw rate and body slip"></svg></div>
+<input id="scrub" type="range" min="0" step="1" aria-label="Solver sample">
+<div class="row"><nav id="jumps"></nav><span class="mono"><span class="good">Left front</span> &nbsp; <span class="warn">Right front</span></span></div>
+<p id="read" style="margin-top:12px"></p>
+<small>Each column uses one solver row. Time follows the chassis on the reconstructed session clock. The original gallery shows cached wheel values two steps earlier than the displayed body. The dotted trace is right-front support before the bar. Gaps indicate missing support data.</small>
+</section>
+<section><h2>What produced the light right front?</h2>
+<p id="balance"></p><p id="phase"></p><p id="factor"></p></section>
+<section><h2>Steering response under full braking</h2>
+<p>The car eases countersteer by 10% of full input for a short trapezoidal pulse. Each intervention starts from the unmodified replay. Changes below are relative to the control at the same solver step, 100 ms after the pulse starts.</p>
+<div class="scroll"><table><thead><tr><th>Pulse start</th><th>Step</th><th>Mean right load</th><th>Both fronts limited</th><th>Δ road wheels</th><th>Δ yaw rate</th><th>Δ body slip</th></tr></thead><tbody id="pulses"></tbody></table></div>
+<p>Loads and limit counts cover the first 12 steps of the original trajectory. The two starting states differ in slip angle, speed and yaw. This measures steering authority in each state. The contribution of load alone remains uncertain.</p>
+</section>
+<section><h2>Slide outcomes</h2>
+<div class="scroll"><table><thead><tr><th>Test</th><th>Peak slip</th><th>Wheel to yaw zero</th><th>FR &lt;500 N</th><th>FR unsupported</th><th>Both fronts limited</th><th>Stable at speed</th></tr></thead><tbody id="outcomes"></tbody></table></div>
+<p>Times below 500 N and without support are cumulative across 272.0–274.5 s. The 500 N cutoff is descriptive. A tire can lose support while its suspension ray still hits the road. Stable recovery requires 0.25 s above 5 m/s with slip under 5° and yaw rate under 15°/s in magnitude after the minimum slip.</p>
+<p id="force"></p></section>
+<section><h2>Independent check on a flat 25 m circle</h2>
+<p>Same setup on pavement with the pad’s nominal 55% rear torque setting. The rally course uses 65%. The circle driver adjusts steering and speed. Only accepted laps count toward the balance check.</p>
+<div class="scroll"><table><thead><tr><th>Speed / turn</th><th>Front transfer</th><th>Total transfer</th><th>Simple estimate</th><th>Difference</th><th>Yaw SD</th><th>Driver at limit</th><th>Balance</th></tr></thead><tbody id="pad"></tbody></table></div>
+<p id="padtext"></p><p id="tilt"></p>
+<p>“Driver at limit” counts time at the path controller’s radius correction bound. Excess variation can come from the controller, tires or both. A rejected lap cannot establish a physical tire limit.</p></section>
+<section><h2>Interpretation and sources</h2>
+<p>These checks test internal consistency. They cannot certify real gravel handling. The original human drive reached about −34.5° at 20 Hz. This replay begins from a partial state estimate on fresh gravel. Avoid tuning toward a single recording.</p>
+<p>See <a href="https://optimumg.com/wp-content/uploads/2021/10/OptimumG-Septepmber-2021.pdf#page=3">OptimumG on steady and transient load transfer</a> and the <a href="https://erdc-library.erdc.dren.mil/bitstreams/81b728f8-7cba-4ef8-e053-411ac80adeb3/download#page=12">ERDC loose-surface trials</a>. The measured vehicles, tires and courses differ. Local protocol follows Racing Research 60afa02 and uses the private UE 5.8 overlay.</p><small id="version"></small></section>
+<script>
+const data=__MEASUREMENTS__, cases=data.cases, base=cases.control, $=s=>document.getElementById(s),f=(n,d=0)=>n==null?'—':n.toFixed(d);
+const titles={control:'Original inputs',delayed:'Later countersteer',coast:'No final braking','no-bar':'Front bar off','pulse-peak':'Pulse near peak','pulse-return':'Pulse near reversal'};
+const sum=a=>a.reduce((x,y)=>x+y,0), maximum=a=>Math.max(...a.map(Math.abs));
+const row=(id,vals)=>{let tr=$(id).insertRow();for(const v of vals)tr.insertCell().textContent=v;return tr};
+function btn(id,text,action){let b=document.createElement('button');b.textContent=text;b.onclick=action;$(id).append(b);return b}
+let name='control',step=base.display.step;
+const entries=Object.entries(cases);
+for(const [key,r] of entries){
+ btn('cases',titles[key],()=>{name=key;draw()});
+ const m=r.metrics;
+ row('outcomes',[titles[key],f(m.peak_deg,2)+'°',f(m.reversal_s,3)+' s',f(r.fr_low/120,3)+' s',f(r.fr_zero_steps.length/120,3)+' s',f(r.front_clipped/r.trace.length*100,1)+'%',m.moving_settled_s==null?'No':'Yes']);
+ if(r.probe){let x=r.probe;row('pulses',[titles[key],x.step,f(x.fr)+' N',x.both+' / 12',f(x.steer,2)+'°',f(x.yaw,2)+'°/s',f(x.slip,3)+'°'])}
+}
+const a=base.display,b=base.peak,v=base.fr_components_n;
+$('balance').innerHTML='At the gallery wheel reading, step '+a.step+', the right front carried <strong>'+f(a.loads[1])+' N</strong>. The spring model contributes about '+f(v[0])+' N. The residual during rebound is '+f(v[1])+' N, leaving '+f(a.pre[1])+' N before the bar. The bar then shifts '+f(-v[2])+' N to the left. The rebound contribution is inferred from support and travel.';
+$('phase').textContent='Over the surrounding 250 ms the right front averaged '+f(a.fr_mean_250ms)+' N. At the actual peak body-slip row, step '+b.step+', the loads were '+f(b.loads[0])+' N left and '+f(b.loads[1])+' N right.';
+const g=base.gravel_factors;
+$('factor').textContent='At the gallery reading, the Sport gravel calibration multiplies the modeled limits by approximately '+f(g.FL,3)+' front and '+f(g.RL,3)+' rear versus the same dry gravel and load formula without this correction. These factors depend on steering and rear slip. No physical calibration has been established for them.';
+$('force').textContent='Largest excess over the combined tire force cap '+f(maximum(entries.map(e=>e[1].cap_excess)),3)+' N. Largest front support or bar discrepancy '+f(maximum(entries.map(e=>e[1].bar_error)),3)+' N. Both checks allow 0.05 N for rounding.';
+for(const q of data.circles){
+ const tr=row('pad',[q.speed+' km/h · '+q.side,f(q.front_n)+' N',f(q.observed_n)+' N',q.accepted?f(q.ideal_n)+' N':'—',q.accepted?f(q.error*100,2)+'%':'—',f(q.yaw_sd,2)+'°/s',f(q.limited_s,2)+' s',q.consistent==null?'Excluded':q.consistent?'Pass':'Review']);tr.lastChild.className=q.consistent?'good':'warn'
+}
+const used=data.circles.filter(q=>q.accepted);
+$('padtext').textContent='Transfer is half the outside-minus-inside load difference. The estimate is mass × lateral acceleration × center-of-mass height above the pad / track. The measured root height brings the nominal 0.50 m local offset to about '+f(used[0]?.height_m,3)+' m. Track is 1.85 m.';
+$('tilt').textContent=used.length?'The suspension applies support along the tilted chassis up axis. Including its outward component in the friction demand leaves a maximum '+f(maximum(used.map(q=>q.tilted_error))*100,2)+'% difference in transfer on accepted laps. This second check uses the simulator’s own force directions.':'No steady-state lap passed.';
+$('version').textContent='Simulator '+data.baseline.source_revision.slice(0,9)+' with local changes · Module '+data.baseline.module.slice(0,12);
+for(const [text,go] of [['Gallery wheel reading',()=>a.step],['Peak slip',()=>cases[name].peak.step],['First pulse',()=>cases['pulse-peak'].probe.step],['Second pulse',()=>cases['pulse-return'].probe.step]])btn('jumps',text,()=>{step=go();draw()});
+function draw(){
+ const c=cases[name],t=c.trace,idx=step-t[0][1],x=t[idx];
+ $('scrub').max=t.length-1;$('scrub').value=idx;
+ [...$('cases').children].forEach((el,j)=>el.setAttribute('aria-pressed',entries[j][0]===name));
+ $('clock').textContent=f(x[0],3)+' s  /  STEP '+step;
+ $('metrics').innerHTML=[['Left front',f(x[2])+' N'],['Right front',f(x[3])+' N'],['Right share',x[2]+x[3]?f(100*x[3]/(x[2]+x[3]),1)+'%':'—'],['Road wheels',f(x[6],2)+'°'],['Yaw rate',f(x[7],1)+'°/s'],['Body slip',f(x[8],2)+'°']].map(([k,v])=>'<div><small>'+k+'</small><b>'+v+'</b></div>').join('');
+ $('read').textContent='Right front · '+(x[11]?'Loaded contact':x[12]?'No support, ray hit':'Ray missed')+'  /  Pre-bar '+f(x[13])+' N  /  Force limit reached · left '+(x[9]?'yes':'no')+', right '+(x[10]?'yes':'no');
+ const sx=i=>166+910*i/(t.length-1);
+ let html='';
+ for(const [i,[label,keys,max]] of [['Support N',[2,3,13],11000],['Tire lateral N',[4,5],8500],['Road wheels °',[6],32],['Yaw rate °/s',[7],125],['Body slip °',[8],40]].entries()){
+   const y=33+60*i,lim=Math.max(max,...keys.map(k=>maximum(t.map(r=>r[k]||0)))),sy=v=>i===0?y+24-v*48/lim:y-v*26/lim;
+   html+='<text x="1" y="'+(y+5)+'" fill="#c1d0df" font-size="14">'+label+'</text><path d="M166 '+sy(0)+'H1076" stroke="#385060"/>';
+   keys.forEach((key,j)=>{
+    let d='',pen='M';for(let n=0;n<t.length;n++){let v=t[n][key];if(v==null){pen='M';continue}d+=pen+sx(n).toFixed(2)+' '+sy(v).toFixed(2);pen='L'}
+    html+='<path d="'+d+'" fill="none" stroke="'+(keys.length===1?'#acd1ff':['#68e4c3','#ffb879','#f5e8da'][j])+'" stroke-width="'+(j===2?1:2)+'" stroke-dasharray="'+(j===2?'2 4':'none')+'"/>'
+   });
+ }
+ for(let i=0;i<t.length;i+=60)html+='<path stroke="#9cbfcf" opacity=".2" d="M'+sx(i)+' 2V300"/><text x="'+sx(i)+'" y="324" fill="#aec0d0" text-anchor="middle" font-size="13">'+f(t[i][0],1)+' s</text>';
+ $('chart').innerHTML=html+'<path d="M'+sx(idx)+' 1V302" stroke="white"/>';
+}
+$('scrub').oninput=e=>{step=cases[name].trace[+e.target.value][1];draw()};
+$('chart').onclick=e=>{let box=$('chart').getBoundingClientRect();$('scrub').value=((e.clientX-box.left)*1100/box.width-166)/910*+$('scrub').max;$('scrub').oninput({target:$('scrub')})};draw();
+</script></html>

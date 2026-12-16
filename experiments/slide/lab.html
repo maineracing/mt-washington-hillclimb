@@ -1,0 +1,135 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Slide recovery · Vehicle Lab</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1117;--panel:#131e28;--line:#2c3b48;--light:#ecf1f6;--muted:#a0b2c2;--a:#72e6c4;--b:#ffbb78}
+*{box-sizing:border-box}body{margin:0 auto;padding:26px 4vw 60px;max-width:1490px;color:var(--light);background:var(--bg);font:15px/1.45 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.035em;line-height:1.25;margin:8px 0}h2{font-size:19px;font-weight:600}
+header,.bar,.line,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+small,.tag,.eyebrow{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.eyebrow,a,.ok{color:var(--a)}p,.sub{color:var(--muted)}.bar{margin:22px 0 14px}
+button{color:var(--muted);font:inherit;background:transparent;border:1px solid var(--line);border-radius:7px;padding:9px 14px;cursor:pointer}
+button:hover{background:#21303f;color:white}button[aria-pressed=true]{background:#193e3a;color:var(--a);border-color:#439c86}button:focus-visible,a:focus-visible{outline:2px solid var(--b)}
+main,.matrix{display:grid;grid-template-columns:minmax(0,1.78fr) minmax(366px,1fr);gap:16px}
+.panel,figure{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel);margin:0}
+figure{display:flex;flex-direction:column;justify-content:center;background:#071018}#still{width:100%;display:block;aspect-ratio:16/9;object-fit:contain}
+figcaption{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 17px;flex-wrap:wrap}
+#clock{font-family:Consolas,monospace;color:var(--a);font-size:17px}aside{padding:17px 20px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 8px;padding:15px 0;border-block:1px solid var(--line);margin:13px 0}
+.stats strong{font-size:clamp(17px,1.6vw,24px);display:block;font-weight:600}small{letter-spacing:.035em;font-size:11px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}td,th{text-align:right;padding:7px 9px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-size:12px;font-weight:500}th:first-child,td:first-child{text-align:left;padding-left:0}th:last-child,td:last-child{padding-right:0}
+tbody tr:last-child td{border:0}aside td,aside th{padding:6px 4px}#steps{font-size:13px;color:var(--muted);margin-top:12px}
+#events{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:12px 0 18px}
+#events button{text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:4px;font-size:13px;padding:10px}
+#events button span{font:12px Consolas,monospace;opacity:.85}
+.plot,.section{padding:18px 20px;margin-bottom:16px}#chart{width:100%;display:block;cursor:crosshair;margin-top:10px;min-width:720px}
+.scroll{overflow:auto}.warn{color:var(--b)}.matrix{grid-template-columns:1.5fr 1fr}a{text-underline-offset:3px}#notes{margin:8px 0 12px}
+#summary tr.active{color:var(--a)}.section h2{margin-bottom:8px}.section p{font-size:14px;line-height:1.6;margin:8px 0}
+#links{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-size:14px}
+@media(max-width:980px){main,.matrix{grid-template-columns:1fr}body{padding:16px}nav{justify-content:start}button{font-size:13px}aside{padding:16px}}
+</style>
+<header><div><div class="eyebrow">Vehicle Lab &nbsp; / &nbsp; Mini Rally &nbsp; / &nbsp; Lap 4</div>
+<h1>Slide recovery &amp; steering response</h1>
+<p>670 HP &nbsp; · &nbsp; Dirt Sport &nbsp; · &nbsp; First gear &nbsp; · &nbsp; Medium TC &nbsp; · &nbsp; High ABS</p></div>
+<div><div class="ok" id="status"></div><div class="sub" id="trial"></div></div></header>
+<div class="bar"><nav id="cases" aria-label="Scenario"></nav><span class="sub">← &nbsp; → &nbsp; Step through events</span></div>
+<main>
+<figure><a id="photo" target="_blank" rel="noopener"></a><figcaption><h2 id="event"></h2><span id="clock"></span></figcaption></figure>
+<aside class="panel"><div class="line"><h2>Telemetry</h2><span class="tag" id="tick"></span></div>
+<div class="stats" id="stats"></div><div class="line"><h2>Wheel readings</h2><span class="tag">FL · FR · RL · RR</span></div>
+<table><thead><tr><th>Wheel</th><th>Surface</th><th>Load N</th><th>Brake Nm</th><th>ABS</th></tr></thead><tbody id="wheels"></tbody></table>
+<div id="steps"></div></aside></main>
+<div id="events" aria-label="Detected events"></div>
+<section class="panel plot"><div class="line"><h2>Measured traces</h2><span class="sub">Session time · Select a point to see the nearest event</span></div>
+<div class="scroll"><svg id="chart" viewBox="0 0 1100 309" role="img" aria-label="Steering, wheel angle, yaw rate, body slip and braking over time"></svg></div>
+<div id="links"></div></section>
+<section class="panel section"><h2>Scenario comparison</h2><p id="notes"></p>
+<div class="scroll"><table><thead><tr><th>Scenario</th><th>Min slip</th><th>Input zero</th><th>Wheel zero</th><th>Yaw zero</th><th>Wheel to yaw</th><th>End speed</th><th>Stable at speed</th></tr></thead><tbody id="summary"></tbody></table></div>
+<p>Events use the 120 Hz replay. Zero times interpolate between samples. The image shows the first frame at or past the crossing. Minimum slip and end speed use 272.0–274.5 s. The original drive was sampled at about 20 Hz. A window-edge minimum may miss a later peak.</p>
+<p id="fidelity" class="warn"></p></section>
+<div class="matrix"><section class="panel section"><h2>How to read this test</h2>
+<p>These are simulated drives on a fresh surface. Each begins with one estimated vehicle state. Every command after that is fixed. The short approach isolates the last correction. The longer approach checks sensitivity to the starting state.</p>
+<p>Slide onset means crossing −5° above 5 m/s. Hard braking starts at 90% pedal. Stable recovery requires 0.25 s above 5 m/s with absolute slip under 5° and absolute yaw rate under 15°/s after the minimum. A near stop is below 0.5 m/s.</p>
+<p>The driver frame includes the current chassis pose and cached wheel readings. The solver steps for both are shown separately. The wheel-to-yaw interval includes vehicle dynamics. It cannot measure hardware latency.</p></section>
+<section class="panel section"><h2>Run integrity</h2><p id="audit"></p><p id="timing"></p><p id="version"></p></section></div>
+<script>
+const data=__LAB_DATA__;
+const $=id=>document.getElementById(id), put=(id,s)=>$(id).textContent=s;
+const fmt=(x,d=1,u='')=>x==null?'—':x.toFixed(d)+u;
+const active=(el,b)=>el.setAttribute('aria-pressed',String(b));
+let c,selected;
+const descriptions={control:'Recorded steering and pedals, initialized at 270.91 s.',approach:'Recorded steering and pedals, initialized at 268.91 s. This is the primary reconstruction check.',coast:'Same steering and throttle as the short approach. The early brake tap stays. Final hard braking is removed.',delayed:'Hold the steering crest for 100 ms longer, then replay the correction. Throttle and brake stay fixed.'};
+put('status',data.shots?data.cases.reduce((s,x)=>s+x.images,0)+' verified screenshots':'Telemetry only');
+put('trial','4 scenarios · 3 measured runs each · 120 Hz');
+function button(parent,label,action){
+ const el=document.createElement('button');el.textContent=label;el.onclick=action;$(parent).append(el);return el
+}
+function choose(i){
+ const old=c?.events[selected]?.key;
+ c=data.cases[i];
+ Array.from($('cases').children).forEach((b,j)=>active(b,j===i));
+ $('events').replaceChildren();
+ c.events.forEach((e,j)=>{const b=button('events',e.label,()=>show(j)),s=document.createElement('span');s.textContent=fmt(e.session_s,3,' s');b.append(s)});
+ const body=$('summary'); body.replaceChildren();
+ for(const row of [...data.cases,{title:'Original drive',metrics:data.reference}]){
+   const tr=body.insertRow(),m=row.metrics;
+   if(row===c)tr.className='active';
+   for(const x of [row.title,fmt(m.peak_deg,2,'°'),fmt(m.command_zero,3,' s'),fmt(m.wheel_zero,3,' s'),fmt(m.yaw_zero,3,' s'),fmt(m.reversal_s,3,' s'),fmt(m.end_kmh,1,' km/h'),m.moving_settled_s==null?'No':fmt(m.moving_settled_s,3,' s')])tr.insertCell().textContent=x;
+ }
+ put('notes',descriptions[c.name]);
+ put('fidelity',c.matches===null?'This case intentionally changes the controls. Compare it with the short approach.':c.matches?'Within provisional drive agreement thresholds.':'Replay differs from the original drive. Use this result for repeatability checks only.');
+ put('audit',c.frames+' measured ticks per run. Three identical driver and solver logs. '+(data.shots?'The separate rendered pass matched all measured rows. '+c.images+' images verified against frame, time, step and position.':'Graphics were disabled.'));
+ put('timing','Median headless process '+fmt(c.median_s,1,' s')+(data.shots?' · Rendered process '+fmt(c.render_s,1,' s'):'')+'. Includes startup and shutdown. These times do not measure driving lag.');
+ put('version','Base '+c.revision.slice(0,9)+' with local changes · Module '+c.module.slice(0,10)+' · '+data.batch);
+ $('links').replaceChildren();
+ for(const [label,path] of [['Driver CSV',c.driver],['Solver CSV',c.solver],['Compare with original drive',c.name+'/comparison.svg'],['Events & provenance',data.shots?'lab.json':'measurements.json']]){
+   const a=document.createElement('a'); a.href=path;a.textContent=label;$('links').append(a);
+ }
+ const idx=c.events.findIndex(e=>e.key===old);
+ show(idx<0?c.events.findIndex(e=>e.key==='peak'):idx);
+}
+function show(j){
+ selected=j;
+ const e=c.events[j],v=e.values;
+ Array.from($('events').children).forEach((b,k)=>active(b,k===j));
+ put('event',e.label);put('clock',fmt(e.session_s,3,' s'));put('tick','Tick '+e.tick+' / '+(c.frames-1));
+ const a=$('photo');a.replaceChildren();a.removeAttribute('href');
+ if(e.image){
+   const img=new Image(); img.id='still';img.alt=e.label+' · '+c.title;img.src=e.image.path;a.href=e.image.path;a.append(img);
+ } else {a.textContent='Screenshots disabled';a.style.padding='32px'}
+ $('stats').replaceChildren();
+ for(const [key,value] of [['Body slip',fmt(v.body_slip_deg,2,'°')],['Yaw rate',fmt(v.yaw_rate_deg_s,1,'°/s')],['Speed',fmt(v.speed*3.6,1,' km/h')],['Steering',fmt(v.steer*100,1,'%')],['Road wheels',fmt(v.road_steer_deg,2,'°')],['Brake',fmt(v.brake*100,1,'%')]]){
+   const d=document.createElement('div');d.innerHTML='<small>'+key+'</small><strong>'+value+'</strong>';$('stats').append(d)
+ }
+ $('wheels').replaceChildren();
+ for(const w of e.tires){const tr=$('wheels').insertRow();for(const x of [w.wheel,w.surface,fmt(w.load,0),fmt(w.brake,0),w.abs?'On':'Off'])tr.insertCell().textContent=x}
+ put('steps','World '+fmt(e.driver_s,4,' s')+' · Log step '+e.step+' · Body '+e.body_step+' · Wheels '+e.wheel_step);
+ plot(e.tick);
+}
+function plot(tick){
+ const r=c.trace,n=r.length, x=i=>160+i*924/(n-1);
+ let out='';
+ for(let k=0;k<5;k++){
+  const [label,lim,color]=[['Steering',1,'#72e6c4'],['Road wheels °',35,'#72e6c4'],['Yaw rate °/s',120,'#ffbb78'],['Body slip °',40,'#ffbb78'],['Brake',1,'#92bafa']][k], y=32+56*k;
+  const hi=Math.max(lim,...r.map(row=>Math.abs(row[k+1]||0)));
+  const sy=v=>y+(k===4?20:0)-v/hi*(k===4?40:20);
+  out+='<text x="2" y="'+(y+4)+'" fill="#baccdb" font-size="14">'+label+'</text><path stroke="#344454" d="M160 '+sy(0)+'H1084"/>';
+  let path='',pen='M';
+  r.forEach((row,i)=>{if(row[k+1]==null){pen='M';return}path+=pen+x(i).toFixed(1)+' '+sy(row[k+1]).toFixed(1);pen='L'});
+  out+='<path fill="none" stroke="'+color+'" stroke-width="2" d="'+path+'"/><circle fill="'+color+'" cx="'+x(tick)+'" cy="'+sy(r[tick][k+1])+'" r="'+(r[tick][k+1]==null?0:4)+'"/>';
+ }
+ for(let t=Math.ceil(r[0][0]);t<=r[n-1][0];t++){
+   const u=x((t-r[0][0])*120);out+='<path d="M'+u+' 5V279" stroke="#8298a8" opacity=".22"/><text x="'+u+'" y="302" font-size="13" text-anchor="middle" fill="#a0b2c2">'+t+' s</text>'
+ }
+ for(const e of c.events)out+='<path d="M'+x(e.tick)+' 5V278" stroke="white" opacity="'+(tick===e.tick ? .95 : .18)+'"/>';
+ $('chart').innerHTML=out;
+}
+$('chart').onclick=e=>{
+ const b=$('chart').getBoundingClientRect(),i=((e.clientX-b.left)*1100/b.width-160)/924*(c.trace.length-1);
+ show(c.events.reduce((best,x,j)=>Math.abs(i-x.tick)<Math.abs(i-c.events[best].tick)?j:best,0));
+};
+document.addEventListener('keydown',e=>{if(['ArrowRight','ArrowLeft'].includes(e.key)&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();show((selected+(e.key==='ArrowRight'?1:-1)+c.events.length)%c.events.length)}});
+data.cases.forEach((item,i)=>button('cases',item.title,()=>choose(i)));
+choose(0);
+</script></html>
