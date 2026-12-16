@@ -1,0 +1,69 @@
+# 670 HP driving suite | 14 December 2026
+
+This is the original driving baseline. The [landing recovery follow-up](landing-recovery.md) preserves these measurements, compares the revised suspension and documents its separate replay gate.
+
+**Investigate landing recovery first.** The car left the forward jump straight and touched down straight. With the steering centered it then rotated 18.08° and finished 16.03 m to the right of the approach line. The effect repeated on all three runs. Establish the source of the yaw impulse before changing spring rates or tire grip.
+
+## Reproduce the experiment
+
+Use Python 3.9 or newer and a Win64 Shipping package built with the suite code. Substitute your package directory if needed. No hardware, research checkout, extra stages or network connection is required.
+
+```powershell
+python -B scripts/test_driving_suite.py
+python -B scripts/driving_suite.py --package builds/windows-suite --workers 3
+```
+
+Each run starts a separate process and profile with sound and graphics disabled. The default is one worker. The runner creates a new directory under `builds/tests` and prints the path to `report.html`. Open that file locally for the directional sweep, landing plots and expandable tables. Use `--output` to specify a new directory. To audit the original capture on this machine again, run
+
+```powershell
+python -B scripts/driving_suite.py --analyze builds/tests/drive-1214/full --verify-win64
+```
+
+The optional flag compares solver file hashes, row counts, maneuver metrics, skidpad sample digests and lap acceptance with the December reference. Omit it for a changed solver or platform. The audit still checks the matrix, clock, step continuity, setup, markers and paired approaches. An invalid capture aborts analysis. A valid car or driver limit remains in the report.
+
+[Three-repeat results](driving-win64.csv) · [Per-run trace hashes](driving-traces-win64.csv) · [Earlier skidpad reference](cornering-win64.csv) · [Driving code](../unreal/CarSim/Source/CarSim/CarDrivingSuite.cpp) · [Runner and metrics](../scripts/driving_suite.py)
+
+## Results and decisions
+
+The table reports the range of the two directional medians where relevant. All three repeats of each condition agreed exactly at the solver CSV level. These results establish repeatability in this simulation. They cannot determine how the real car behaves.
+
+| Maneuver | Measurement | Interpretation and follow-up |
+|---|---|---|
+| Increasing-speed skidpad | Both directions passed every target through **63 km/h** at 1.25 g. At 64 the left passed and the right failed all three times. Both held 65 at 1.31 g. Both missed the line at 66 and left the course during warm-up at 67 and 70. | At 65 the front used 100% of measured capacity, the rear about 94%. Mean front angle rose from 6.84° at 63 to 12.82° at 65. Nearly 28% of samples required at least 99% of steering input. Treat 65 as a saturated result. Compare steering response and tire clipping at 63–65 before changing the front axle. |
+| Slalom | All six gates cleared both ways at 55.21 km/h. Peak lateral acceleration was 1.22 g. The median road-wheel to yaw reversal took four ticks, 33 ms. The lightest tire retained 403–404 N. | Left-side load swung between 12.8% and 87.2% across both tests. Strong load transfer with little left/right difference. Increase speed gradually to find the first missed gate. |
+| Trail braking | From 80.46 km/h, braking overlapped meaningful steering for 0.392 s. Minimum rear axle load fell from 4.60 to **2.78 kN**. Peak body slip reached 1.49° versus 1.06° coasting. | No spin or persistent yaw. Front combined utilization rose from 32% to 38% in the comparison window. This entry leaves substantial grip in reserve. Try a later release into a tighter corner. |
+| Lift-off mid-corner | From 60.30 km/h, yaw rate 200 ms after the lift was 30.00°/s versus 29.12°/s holding throttle. Peak rear tire slip angle rose from 0.97° to 1.10°. | Small initial rotation that subsided as speed fell. No sustained rear breakaway at this load. Test closer to the skidpad limit before drawing a general conclusion. |
+| Split-surface braking | From 80.46 km/h the car stopped in **26.79 m** versus 20.08 m on pavement, a 33.4% increase. Both variants used the same seams. The split runs moved 0.95 m toward pavement and turned 4.68° that way. | ABS was active on at least one wheel for about 99% of samples. All four tires stayed in the specified two-by-two arrangement for 1.775 s of the 2.325 s stop. The gravel-side front then crossed the seam. Compare a steering correction and individual brake pressure commands in a follow-up. |
+| Crest and landing | At a 94.4–94.5 km/h approach, forward/reverse flight lasted 1.058/0.483 s. Peak summed tire loads were 42.33/32.45 kN. Recovery took **2.37/1.55 s**. Heading changed 18.08°/3.65°. | Both directions landed nose first on different slopes. Large post-touchdown yaw, intermittent rear support and acceleration spikes need investigation. See event timing below. |
+| Powered corner exit | At 85% pedal, speed reached 99.77–99.78 km/h after 1.2 s versus 61.91–61.94 holding the entry pedal. The rear received **61.7%** of positive hub torque versus 55.0% for the control. Outside wheels received 59.5% versus 50.0%. | Torque shifted rearward and outward as steering unwound. Peak rear slip angle was 1.48°. Peak left/right rear torque difference was 1.38–1.39 kNm. Check redistribution across shifts before retuning differential limits. |
+| Repeated gravel | Mean depth on the shared section rose from 0 to 2.30 to **4.26–4.27 mm**. Pass-three mean grip multiplier reached 1.023 versus 1.011 with wear off. Mean absolute tire slip fell by about 0.004–0.005°. | The geometry and grip changed. Third-pass RMS path error changed by under 0.02 cm versus the corresponding control. This gentle 45 km/h run shows little handling penalty. Test deeper ruts on a loaded bend next. |
+
+### Landing event timing
+
+In `crest-right-1` the front rays regained the ground at solver step 1296, pitch −22.19°, yaw 0°. Both rear rays were clear. At step 1337, 0.342 s later, yaw rate first exceeded 1°/s in magnitude. Both rear rays hit at that instant, but the tires carried only 0 and 74 N. Peak yaw rate came at step 1469, 1.442 s after first touch. The two rear tires carried 3,861 and 1,301 N then. This sequence shows why the suite logs ray hits and tire loads separately. It does not isolate the initiating force.
+
+Single-step body vertical acceleration reached 15.5 g forward and 25.2 g reverse. The largest 50 ms means were 4.67 and 5.59 g. These are body-frame velocity differences divided by the sample interval and standard gravity. They are sensitive to solver impulses and are unsuitable as occupant-load estimates. Do not infer the acceleration peak from summed tire forces alone.
+
+**Next controlled experiment.** Repeat the forward approach at the same speed with a centered line and ±0.25 m lateral offsets. Capture chassis contact impulses, wheel trace depth, suspension compression, spring and damper forces, individual tire forces and yaw moment at 120 and 240 Hz. Align on first front touch and compare the first 0.5 s and the next two seconds separately. Check deck triangulation, chassis contact and unloading before attributing the rotation to any one component.
+
+## Protocol and assumptions
+
+- Win64 Shipping, Unreal 5.8.4, isolated build of the current source against the existing cooked Windows content. Executable SHA-256 `1fb7f11bcee81a15cfcebe6038b614529ed52b46340fb9295efd9290130f08cb`. Capture `drive-1214/full`. Raw traces and binaries stay local.
+- 144 processes across 48 conditions. The 12 speed targets account for 72 launches. Seven additional maneuvers plus five paired controls account for another 72. Each condition ran in two directions with three independent launches per direction. Each of the 12 gravel launches includes three passes, giving 36 traversals. The digital driver is deterministic. It follows the route and speed with feedback and applies timed pedal and steering inputs during the measured events.
+- The [baseline setup](../configs/baseline_setup.json) and [parameter provenance](../configs/parameter_provenance.json) describe model assumptions. The active car uses 1,120 kg, 58% front weight, 0.50 m CG height, 50 kN/m nominal springs, 0.45 damping ratios, Racing tires, Auto traction control and High ABS. The race engine uses 922 Nm peak. The 300 Nm Lab setting does not describe the active engine. Nominal rear allocation is 55% on pavement, including the split test, and 65% on loose venues with Sport balance. The test never commands the physical wheel.
+- Coordinates use +X forward on the approach, +Y right, +Z up. Convert Unreal centimetres to metres. Positive yaw is right. For jump and gravel, the internal side labels right/left mean forward/reverse. Directional pedal results use inward-positive yaw. Split offsets and headings use positive toward gravel. Each control uses an independent car. Solver rows must match before the intervention, including the whole first gravel pass. For split braking the check ends 50 ticks before braking, ahead of the surface transition.
+- Each maneuver uses 120 Hz game control and 120 Hz solver telemetry. The audit covered 382,929 solver rows with no reported drops. Each setup revision starts its own solver sequence. Initial driver metadata and a clock-restoration frame after the historical skidpad are outside the analysis window. Link the two streams by revision and solver step. Vehicle pose and velocity precede integration of that row's forces.
+- The [25 m circle](cornering-2026-12-14.md) uses a separate warm-up and measured lap at each increasing target. 51 of 72 attempts met the existing gates. Right at 64 km/h, lateral acceleration and yaw-rate standard deviations were 0.311 m/s² and 0.755°/s against 0.25 and 0.5 limits. At 66 km/h radial errors reached 1.82–1.90 m against a 1 m limit. A departure can have an empty measured-lap file, so the audit also checks the driver position and solver trace.
+- For the paved maneuvers a test-only flat deck matches the skidpad material coefficient 0.70. The split lane begins 5 m before the brake line and uses the packaged loose-gravel material at 0.34 on one half. This models the friction step without deformable gravel. Braking holds full pedal with neutral steering. Stop distance is longitudinal displacement from the brake marker to under 0.30 m/s.
+- Slalom targets alternate ±1.8 m every 21 m starting at 12 m. Gates require at least 1 m on the correct side. Lag uses steering and yaw zero crossings between first and last gates. Trail braking tapers 42% pedal to zero over 0.8 s after a 0.2 s hold. Overlap requires brake above 5% and road-wheel angle above 0.5°. Lift and exit share a two-second turn-in and stabilization. Their controls hold the last entry pedal, approximately 18%. Lift holds steering. Power unwinds it over one second.
+- Axle utilization sums solved per-tire force magnitudes divided by summed capacity over loaded contacts. X and Y use absolute component magnitudes. Clip fraction counts clipped tire samples. Compare 0.50–0.90 s after trail-brake onset and 0.10–0.50 s after lift or exit. Torque shares integrate positive wheel drive torque over the full 1.2 s exit, including shifts.
+- The asymmetric dirt tabletop uses both physical directions and zero steering. Coast from 3 m before the ramp through recovery. Flight requires all four rays clear for at least 0.10 s. Recovery starts at the first continuous 0.25 s with four tires in contact, summed load within 15% of the final half-second median, absolute pitch rate below 5°/s and absolute vertical acceleration below 0.2 g. These are screening thresholds chosen for this protocol.
+- Mini Rally runs from spline station 2 to 142 m or back. Reset the car between passes and republish worn sections while stopped. A fresh process starts each three-pass series. Compare stations 40–102 m at matched speed. Only contacting tires contribute wear, grip and slip. About 0.8–1.2% of tire samples in this window lacked contact. RMS path error measures the closed-loop driver and car together.
+
+## Verification and research
+
+Windows source checks passed for shared assets, venue tools, stage import, telemetry, browser driving, the five C++17 tests and source-only launcher. Five additional offline suite tests exercise coverage, dropped samples, marker alignment, approach matching and landing dwell. Packaged runtime verification reproduced the original sharp bump, smooth bump and both Lab circle sample SHA-256 hashes in [Win64 v3](win64-v3.csv). All 72 race skidpads matched the earlier study by speed, direction, acceptance, status and lap digest. The new maneuvers establish a first baseline. No physical G920, real-car data, full recook or macOS runtime was involved.
+
+Racing Research was read-only at `60afa02`. The [bump benchmark](../../racing-research/benchmarks/bump.md), batch `b39b2980-d203-4c5c-bd03-6a41b7154f9b`, motivated the 0.25 s dwell and retaining the old measurement windows. The [Chrono and VDrift review](../../racing-research/docs/chrono-vdrift-review.md) at Chrono `9faf13dd8f11` and VDrift `b4338c00ae84` motivated separating nominal allocation from measured hub torque. LibreCorsa `9c0b43225c48`, [ac-tyre.ts](../../racing-research/references/librecorsa/src/lib/sim/ac-tyre.ts), informed the distinction between normalized slip and angle in degrees. These were source and protocol references only. No external code or data were incorporated.
+
+For Racing Research, isolate the jump in a symmetric Chrono model with the same 18 m takeoff, 2.4 m rise, 18 m tabletop, 24 m descent and 94.4 km/h approach. Use the offset and sampling sweep above. Report contact timing, peak and 50 ms loads, yaw impulse, recovery dwell and sensitivity to tessellation. Compare trends before considering any coefficient transfer.

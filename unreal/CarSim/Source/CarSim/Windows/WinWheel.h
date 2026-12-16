@@ -36,6 +36,7 @@ struct FWheelProfile
     int32 Buttons[Count] = {-1,-1,-1,-1,-1,-1,-1};
     bool Valid(bool SeparatePedals) const;
     float Turn(const FWheelSample& Sample) const;
+    TSharedRef<FJsonObject> ToJson() const;
     bool Save(const FString& Path) const;
     bool Load(const FString& Path, bool SeparatePedals);
 };
@@ -58,6 +59,7 @@ private:
     TUniquePtr<FWinWheelDevices> Devices;
     FWheelProfile Saved, Draft;
     FWheelForce Feedback;
+    FString ForceChannels;
     FWheelForce TestBaseline; // Same test-pad inputs at the original 50% limit.
     float PeakForce = 0;
     bool ForceFailed = false;

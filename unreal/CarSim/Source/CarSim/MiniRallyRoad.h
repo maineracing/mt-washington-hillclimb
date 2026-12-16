@@ -16,6 +16,7 @@ struct FMiniRallyRoad
     {
         float Grip=1.f;
         float WearMm=0.f;
+        float RutMm=0.f; // original groove depth before wear, negative on a lip
     };
     void Build(USplineComponent& Path,UMaterialInterface* Gravel,UMaterialInterface* Dirt,
         int SoilStartPct,int SoilEndPct,double (*Terrain)(double,double));
@@ -32,7 +33,7 @@ private:
     struct FCell
     {
         float Z=0,Shade=1,Grip=1;
-        float Cut=0,Heap=0;
+        float Cut=0,Heap=0,RutMm=0;
     };
     struct FRow
     {

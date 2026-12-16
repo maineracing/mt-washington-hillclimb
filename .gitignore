@@ -20,6 +20,17 @@ Build/
 builds/
 
 # Local analysis and distribution files
+/vehicle-lab-pro/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+vehicle-lab-notes*.json
+*.csv.setups.jsonl
+*.csv.physics.csv
+/Open Race Notebook.*
+/scripts/notebook.py
+/scripts/test_notebook.py
 /reports/
 /previews/
 /validation/

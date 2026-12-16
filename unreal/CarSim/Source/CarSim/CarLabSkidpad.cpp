@@ -5,6 +5,7 @@
 #include "DrawDebugHelpers.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
@@ -32,9 +33,22 @@ void ACarPawn::StartSkidpadProtocol(int32 Direction){
     for(const TCHAR* Key:{TEXT("radius_m"),TEXT("target_speed_kmh"),TEXT("settle_duration_s"),TEXT("warmup_laps"),TEXT("measurement_laps"),TEXT("speed_error_limit_kmh"),TEXT("radial_error_limit_m"),TEXT("departure_limit_m"),TEXT("heading_error_limit_deg"),TEXT("speed_std_limit_kmh"),TEXT("lateral_accel_std_limit_m_s2"),TEXT("yaw_rate_std_limit_deg_s"),TEXT("roll_std_limit_deg"),TEXT("max_sample_interval_s"),TEXT("surface_tolerance_m"),TEXT("surface_corridor_half_width_m")}){double V=0;Valid&=C->TryGetNumberField(Key,V)&&FMath::IsFinite(V)&&V>0;}
     if(!Valid||C->GetNumberField(TEXT("radius_m"))<10||C->GetNumberField(TEXT("radius_m"))>40||C->GetNumberField(TEXT("target_speed_kmh"))>40||C->GetNumberField(TEXT("warmup_laps"))!=1||C->GetNumberField(TEXT("measurement_laps"))!=1||C->GetNumberField(TEXT("settle_duration_s"))<2||C->GetNumberField(TEXT("surface_corridor_half_width_m"))<C->GetNumberField(TEXT("radial_error_limit_m"))){GarageMessage=TEXT("Skidpad definition is unsupported or invalid.");return;}
     FString Reason;if(!VerifySkidpadSurface(C,Reason)){GarageMessage=Reason;return;}
+    FString Pulse;
+    if(bRacePadTest){
+        FString Speed;
+        FParse::Value(FCommandLine::Get(),TEXT("CarCircleKmh="),Speed);
+        FParse::Value(FCommandLine::Get(),TEXT("CarCirclePulse="),Pulse);
+        const int32 Kmh=FCString::Atoi(*Speed);
+        if(!bRaceHill || Kmh<25 || Kmh>90 || Speed!=FString::FromInt(Kmh) ||
+            (!Pulse.IsEmpty() && Pulse!=TEXT("coast") && Pulse!=TEXT("trail") && Pulse!=TEXT("power"))){
+            GarageMessage=TEXT("Use the race car, CarCircleKmh=25..90 and optionally CarCirclePulse=coast, trail or power.");return;
+        }
+        C->SetNumberField(TEXT("target_speed_kmh"),Kmh);
+    }
     CancelBench();BeginExperimentClock();DrivePad();
     ResetToTransform(FTransform(FRotator(0,Direction*90,0),FVector((C->GetNumberField(TEXT("center_x_m"))+C->GetNumberField(TEXT("radius_m")))*100,C->GetNumberField(TEXT("center_y_m"))*100,15)));
     Bench=FCarBenchState();Skidpad=FSkidpadRunState();Bench.bSkidpad=true;
+    Skidpad.Pulse=Pulse;
     Bench.RunId=FGuid::NewGuid().ToString(EGuidFormats::Digits);Bench.Setup=SetupJson();Bench.SetupRevision=SetupRevision;Bench.SimulationStartS=GetWorld()->GetTimeSeconds();
     Skidpad.Direction=Direction;Skidpad.Config=C;Skidpad.ConfigDigest=FMD5::HashBytes(Bytes.GetData(),Bytes.Num());
     Skidpad.SamplePath=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Experiments")/(Bench.RunId+TEXT(".skidpad.csv")));
@@ -78,6 +92,18 @@ void ACarPawn::UpdateSkidpadTest(float Delta){
     }
     const double Change=S.Direction*FMath::FindDeltaAngleRadians(S.PreviousAngle,Angle);S.PreviousAngle=Angle;
     if(FMath::Abs(Change)>.1||FMath::Abs(Radial)>C->GetNumberField(TEXT("departure_limit_m"))||FMath::Abs(Rotation.Roll)>30){Finish(false,TEXT("Skidpad departure, discontinuity or excessive body roll"));return;}
+    // Hold the last steering *request* after the gated lap. The tires, steering
+    // map, powertrain and assists still run normally during the transient.
+    auto PulseControls=[&](){
+        const float Fraction=FMath::Clamp(Bench.Time/.60f,0.f,1.f);
+        SetControls(S.Pulse==TEXT("power") ? .85f : 0.f,
+            S.Pulse==TEXT("trail") ? .60f*(1.f-Fraction) : 0.f,Steering);
+    };
+    if(S.Phase==FSkidpadRunState::EPhase::Pulse){
+        if(Bench.Time>=.60f-1.e-6f)Finish(true,TEXT("Completed race circle and pedal transient"));
+        else PulseControls();
+        return;
+    }
     if(S.Phase==FSkidpadRunState::EPhase::Drive){
         S.Progress+=Change;
         const double Start=2*PI*C->GetNumberField(TEXT("warmup_laps")),End=Start+2*PI*C->GetNumberField(TEXT("measurement_laps"));
@@ -123,7 +149,18 @@ void ACarPawn::UpdateSkidpadTest(float Delta){
         const double Command=S.SteeringMap->CommandForMeanAngle(WheelAngle,Movement()->GetForwardSpeed()/100,MaxSteeringDeg),Error=Target*FMath::Clamp(double(Bench.Time)/6.,0.,1.)-Speed;
         S.SpeedIntegral=FMath::Clamp(S.SpeedIntegral+Error*Delta*.08,-.2,.4);
         SetControls(FMath::Clamp(Error*.35+S.SpeedIntegral+.035,0.,.7),FMath::Clamp(-Error*.4,0.,.5),FMath::FInterpTo(Steering,float(Command),Delta,5));
-        if(S.Progress>=End){S.bMeasuredLap=true;S.Phase=FSkidpadRunState::EPhase::Brake;Bench.Time=0;SetControls(0,1,Steering);BenchStatus=TEXT("Skidpad / measurement complete / braking to rest");}
+        if(S.Progress>=End){
+            S.bMeasuredLap=true;
+            Bench.Time=0;
+            if(bRacePadTest){
+                if(S.Pulse.IsEmpty()){Finish(true,TEXT("Completed race circle"));return;}
+                S.PulseStartS=GetWorld()->GetTimeSeconds();
+                S.Phase=FSkidpadRunState::EPhase::Pulse;
+                PulseControls();
+                return;
+            }
+            S.Phase=FSkidpadRunState::EPhase::Brake;SetControls(0,1,Steering);BenchStatus=TEXT("Skidpad / measurement complete / braking to rest");
+        }
         return;
     }
     SetControls(0,1,Steering);S.StableTime=Speed<.1?S.StableTime+Delta:0;
@@ -137,11 +174,12 @@ void ACarPawn::FinishSkidpadTest(bool Completed,const FString& Reason){
     auto Std=[&](int32 I){return S.Duration>0?FMath::Sqrt(FMath::Max(0.,S.Square[I]/S.Duration-Mean(I)*Mean(I))):0.;};
     double Support=0;for(double Load:Bench.LoadIntegral)Support+=Load;
     const bool SupportValid=S.bStaticMeasured&&FMath::Abs(Support/(VehicleMassKg*(-GetWorld()->GetGravityZ()/100))-1)<=.07;
-    const bool Sampling=S.Count>1000&&S.MaxDt<=C->GetNumberField(TEXT("max_sample_interval_s"))+1.e-7&&S.bMeasuredLap;
+    // A full lap at 90 km/h lasts only 6.28 s on the 25 m pad.
+    const bool Sampling=S.Count>(bRacePadTest?600:1000)&&S.MaxDt<=C->GetNumberField(TEXT("max_sample_interval_s"))+1.e-7&&S.bMeasuredLap;
     const bool Speed=S.MaxSpeedError<=C->GetNumberField(TEXT("speed_error_limit_kmh"));
     const bool Tracking=S.MaxRadialError<=C->GetNumberField(TEXT("radial_error_limit_m"))&&S.MaxHeadingError<=C->GetNumberField(TEXT("heading_error_limit_deg"));
     const bool Steady=Std(0)<=C->GetNumberField(TEXT("speed_std_limit_kmh"))&&Std(1)<=C->GetNumberField(TEXT("lateral_accel_std_limit_m_s2"))&&Std(2)<=C->GetNumberField(TEXT("yaw_rate_std_limit_deg_s"))&&Std(4)<=C->GetNumberField(TEXT("roll_std_limit_deg"));
-    const bool Accepted=Completed&&SupportValid&&Sampling&&Speed&&Tracking&&Steady&&S.bStopped;
+    const bool Accepted=Completed&&SupportValid&&Sampling&&Speed&&Tracking&&Steady&&(bRacePadTest||S.bStopped);
     FString Status=Reason;if(Completed&&!Accepted)Status=TEXT("Skidpad sampling, support, speed, tracking or steady-state requirements failed");
     auto Conditions=MakeShared<FJsonObject>();Conditions->SetObjectField(TEXT("course"),C.ToSharedRef());Conditions->SetStringField(TEXT("course_digest_md5"),S.ConfigDigest);Conditions->SetNumberField(TEXT("turn_sign"),S.Direction);
     Conditions->SetStringField(TEXT("turn_direction"),S.Direction>0?TEXT("right_positive_steering"):TEXT("left_negative_steering"));Conditions->SetBoolField(TEXT("flat_corridor_verified"),true);
@@ -151,7 +189,17 @@ void ACarPawn::FinishSkidpadTest(bool Completed,const FString& Reason){
     Conditions->SetStringField(TEXT("path_reference"),TEXT("chassis root follows a virtual circle; not the older painted circle"));
     Conditions->SetStringField(TEXT("driver"),TEXT("rear_axle_pursuit_native_ackermann_bounded_radius_integral_v4"));
     auto Driver=MakeShared<FJsonObject>();Driver->SetNumberField(TEXT("wheelbase_m"),S.WheelbaseM);Driver->SetNumberField(TEXT("rear_axle_x_m"),S.RearAxleXM);Driver->SetNumberField(TEXT("native_steering_layout_x_cm"),S.SteeringLayoutCm.X);Driver->SetNumberField(TEXT("native_steering_layout_y_cm"),S.SteeringLayoutCm.Y);Driver->SetStringField(TEXT("rear_target_radius"),TEXT("sqrt((root_radius-radius_correction)^2-rear_axle_x_squared)"));Driver->SetStringField(TEXT("lookahead_m"),TEXT("clamp(3+0.25*horizontal_speed_m_s,3,6)"));Driver->SetNumberField(TEXT("steering_input_interpolation_rate"),5);Driver->SetNumberField(TEXT("inverse_bisection_iterations"),20);Driver->SetNumberField(TEXT("speed_ramp_s"),6);Driver->SetStringField(TEXT("steering_inverse"),TEXT("copy_of_native_setup_mean_front_roadwheel_angle_using_forward_speed_mph"));Driver->SetStringField(TEXT("speed_control"),TEXT("PI_0.35_0.08_feedforward_0.035_v1"));Driver->SetNumberField(TEXT("radius_correction_integral_gain_per_s"),.35);Driver->SetNumberField(TEXT("radius_correction_bound_m"),1);Driver->SetNumberField(TEXT("radius_correction_min_speed_m_s"),2);Driver->SetStringField(TEXT("radius_correction_update"),TEXT("clamp(previous+0.35*root_radial_error*dt,-1,1); zero at start; drive phase only"));Conditions->SetObjectField(TEXT("driver_parameters"),Driver);
-    AddExperimentClockConditions(Conditions);auto Result=CreateExperimentResult(TEXT("skidpad_v1"),Accepted,Status,Conditions);auto M=MakeShared<FJsonObject>();
+    if(bRacePadTest){
+        Conditions->RemoveField(TEXT("course_digest_md5"));
+        Conditions->SetStringField(TEXT("base_course_digest_md5"),S.ConfigDigest);
+        Conditions->SetStringField(TEXT("active_car"),TEXT("670 HP"));
+        Conditions->SetNumberField(TEXT("peak_torque_nm"),Movement()->EngineSetup.MaxTorque);
+        Conditions->SetNumberField(TEXT("nominal_rear_share"),Movement()->DifferentialSetup.FrontRearSplit);
+        Conditions->SetStringField(TEXT("post_lap_pedal"),S.Pulse);
+        Conditions->SetNumberField(TEXT("post_lap_duration_s"),S.Pulse.IsEmpty()?0.:.60);
+    }
+    AddExperimentClockConditions(Conditions);auto Result=CreateExperimentResult(bRacePadTest?TEXT("race_circle_v1"):TEXT("skidpad_v1"),Accepted,Status,Conditions);auto M=MakeShared<FJsonObject>();
+    if(S.PulseStartS>0)M->SetNumberField(TEXT("pulse_start_simulation_s"),S.PulseStartS);
     M->SetNumberField(TEXT("driver_radius_correction_final_m"),S.PathRadiusCorrectionM);M->SetNumberField(TEXT("driver_radius_correction_max_abs_m"),S.PathCorrectionMaxAbsM);M->SetNumberField(TEXT("driver_radius_correction_saturated_s"),S.PathCorrectionSaturatedS);
     M->SetBoolField(TEXT("static_support_valid"),SupportValid);M->SetBoolField(TEXT("sampling_valid"),Sampling);M->SetBoolField(TEXT("speed_valid"),Speed);M->SetBoolField(TEXT("tracking_valid"),Tracking);M->SetBoolField(TEXT("steady_state_valid"),Steady);M->SetBoolField(TEXT("measured_lap_completed"),S.bMeasuredLap);M->SetBoolField(TEXT("stopped"),S.bStopped);
     const TCHAR* Keys[]={TEXT("speed_mean_kmh"),TEXT("lateral_acceleration_inward_mean_m_s2"),TEXT("yaw_rate_inward_mean_deg_s"),TEXT("front_roadwheel_angle_inward_mean_deg"),TEXT("roll_excursion_mean_deg"),TEXT("body_sideslip_inward_mean_deg"),TEXT("radial_error_mean_m"),TEXT("heading_error_mean_deg")};
@@ -166,5 +214,8 @@ void ACarPawn::FinishSkidpadTest(bool Completed,const FString& Reason){
     Result->SetObjectField(TEXT("metrics"),M);Result->SetStringField(TEXT("samples_csv"),S.SamplePath);Result->SetNumberField(TEXT("sample_schema_version"),2);
     const bool Saved=FFileHelper::SaveStringToFile(S.Samples,*S.SamplePath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);TArray<uint8> Bytes;
     if(Saved&&FFileHelper::LoadFileToArray(Bytes,*S.SamplePath))Result->SetStringField(TEXT("samples_digest_md5"),FMD5::HashBytes(Bytes.GetData(),Bytes.Num()));else{Result->SetBoolField(TEXT("completed"),false);Result->SetStringField(TEXT("status"),TEXT("Skidpad sample file could not be saved"));}
-    Result->SetStringField(TEXT("limits"),TEXT("One assumed rigid chassis with raycast tires and four direct springs. A controlled moderate-speed circle, not a maximum-grip, understeer-gradient or tire-calibration measurement. Driver tracking is gated separately; no real-car measurements or strength prediction."));BenchStatus=Status;PersistExperimentResult(Result);
+    Result->SetStringField(TEXT("limits"),bRacePadTest
+        ? TEXT("One controlled lap after warmup. The first rejected target bounds this driver and setup only. Pedal transients are excluded from lap means. No stop phase.")
+        : TEXT("One assumed rigid chassis with raycast tires and four direct springs. A controlled moderate-speed circle, not a maximum-grip, understeer-gradient or tire-calibration measurement. Driver tracking is gated separately; no real-car measurements or strength prediction."));
+    BenchStatus=Status;PersistExperimentResult(Result);
 }

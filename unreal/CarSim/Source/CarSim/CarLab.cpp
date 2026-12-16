@@ -762,6 +762,11 @@ void ACarPawn::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveC
     if (DrivingAudio && MyComp == GetMesh() && !bSetupOpen)
         DrivingAudio->ChassisImpact(NormalImpulse.Size() / VehicleMassKg);
 }
+void ACarPawn::RecordControlChange(){
+    if(TelemetryPath.IsEmpty() || bSetupOpen)return;
+    ++SetupRevision;
+    WriteSetupEvent();
+}
 void ACarPawn::WriteSetupEvent(){
     if(TelemetryPath.IsEmpty())return;
     LogLastTime=-1.;
@@ -771,7 +776,21 @@ void ACarPawn::WriteSetupEvent(){
     Event->SetNumberField(TEXT("setup_revision"),SetupRevision);Event->SetObjectField(TEXT("setup"),SetupJson());
     Event->SetNumberField(TEXT("telemetry_schema"),2);
     Event->SetStringField(TEXT("session"),FPaths::GetBaseFilename(TelemetryPath));
+    FString SimVersion;
+    if(GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"),TEXT("ProjectVersion"),SimVersion,GGameIni))
+        Event->SetStringField(TEXT("sim_version"),SimVersion);
     Event->SetStringField(TEXT("engine_version"),FEngineVersion::Current().ToString());
+    auto Controls=MakeShared<FJsonObject>();
+    Controls->SetBoolField(TEXT("hill_sequential"),bHillSequential);
+    Controls->SetNumberField(TEXT("handbrake_level"),CastChecked<UCarMovement>(Movement())->RallyBrakeLevel);
+#if PLATFORM_WINDOWS
+    if(WinWheel){
+        Controls->SetBoolField(TEXT("wheel_enabled"),WinWheel->Enabled);
+        if(WinWheel->Enabled)
+            Controls->SetObjectField(TEXT("wheel_profile"),WinWheel->Saved.ToJson());
+    }
+#endif
+    Event->SetObjectField(TEXT("controls"),Controls);
     Event->SetStringField(TEXT("venue"),TelemetryVenue());
     if(OnRally())Event->SetBoolField(TEXT("road_wear"),bRoadWear);
     if(HillCourse)Event->SetStringField(TEXT("route"),HillRouteKey);

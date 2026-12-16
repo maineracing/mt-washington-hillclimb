@@ -4,6 +4,12 @@ The 14 December 2026 baseline captures **Win64 Shipping on Unreal 5.8.4-58902052
 
 ## Replay the Windows package
 
+The [670 HP cornering study](cornering-2026-12-14.md) adds a speed sweep in both directions, matched pedal changes, front bar comparisons and wheel feedback checks.
+
+The [automated driving suite](driving-suite.md) extends that sweep to eight maneuvers with mirrored controls, three repeats per condition and a 120 Hz trace audit. Its report includes the jump recovery plots and the all-paved and wear-off comparisons.
+
+The [landing recovery study](landing-recovery.md) compares the race suspension before and after adding a progressive stop and high-speed compression damping. It preserves the original driving reference and checks the revised model separately.
+
 Run from the repository root in PowerShell 7 with a [packaged build](../platforms/windows/README.md#launch-or-package). These commands use temporary profiles. They do not need the research checkout or optional stage packs.
 
 ```powershell

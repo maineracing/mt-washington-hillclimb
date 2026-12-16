@@ -2,9 +2,33 @@
 
 On 14 December 2026, both rear wheels stopped during a Normal handbrake pull in the original Windows simulation. The rear tires still generated enough lateral force to limit rotation. The rear slip response only considered the lever and its release. With ABS off, a full pedal press slowed all four wheels but turned the 670 hp car less than coasting.
 
-The revised [rear tire response](../unreal/CarSim/Source/CarSim/CarMovement.cpp) applies on loose courses with Dirt tires in Sport or Loose. With ABS off, the pedal contribution ramps in from 25% to 75% input and requires braking torque to exceed drive torque. Both brakes use each grounded rear wheel's measured longitudinal slip above 2.5 m/s. At full lock, the reduction in lateral force demand falls from 94% to 7% as the slip angle grows from 2° to 12°. An earlier trial kept the reduction high for too long and failed gravel recovery. The torque settings, combined force limit, Stable calibration and paved venues retain their previous behavior.
+The first revision to [rear tire response](../unreal/CarSim/Source/CarSim/CarMovement.cpp) applied on loose courses with Dirt tires in Sport or Loose. With ABS off, the pedal contribution ramps in from 25% to 75% input and requires braking torque to exceed drive torque. Both brakes use each grounded rear wheel's measured longitudinal slip above 2.5 m/s. At full lock, the reduction in lateral force demand falls from 94% to 7% as the slip angle grows from 2° to 12°. An earlier trial kept the reduction high for too long and failed gravel recovery. This first revision left the torque settings, combined force limit, Stable calibration and paved venues unchanged.
 
-## Matched Unreal runs
+## Firm handbrake on packed snow
+
+The winter pad now changes the direction of the tire force when the handbrake has stopped a rear wheel. Previously, the rolling tire curve could still put most of the available force into resisting sideways motion. In [CarMovement.cpp](../unreal/CarSim/Source/CarSim/CarMovement.cpp), each locked tire now skids against its local motion, with more sideways resistance as the slide angle increases. Chaos still limits the combined force. The full lever torque holds the hub. This applies to all tire and balance settings on the winter pad, including ice patches with their existing lower grip.
+
+The blend toward sliding friction drops from 100% to 37.5% between 2° and 12° of tire slip angle. During spin-up it drops from 20% to zero as longitudinal slip falls from 50% to 5%. It fades out below 2.5 m/s, reaching zero at 0.8 m/s. These are tuning assumptions. Directing all force against the slide throughout the hold produced a spin and failed the short-pull recovery test. No changes were made to drive distribution, suspension, general surface grip or pedal braking.
+
+Run `.\platforms\windows\Test-Drive.ps1 -Packaged -ProTelemetry -Tests snow_handbrake,brake_turn,rear_lock` after rebuilding. The new test starts the 670 HP car at 18 m/s along +X on level packed snow. It uses the Snow & Ice suspension, Dirt tires, Sport balance, 58/42 bias, 32° steering and both assists off. The test holds ±0.30 steering through 1.15 s and compares a Firm pull from 0.35 to 1.15 s with coasting and a 0.45 s full pedal press. Each car must stay clear of the ice patches. The table averages mirrored turns with positive angles into the bend.
+
+| Win64 Shipping measurement | Prior response | Revised |
+| --- | ---: | ---: |
+| Both rear wheels stopped after first solver lever input | 42 ms | 42 ms |
+| Maximum rear wheel speed from 0.50 s through the hold | 0 rad/s | 0 rad/s |
+| Heading minus travel direction just before release | 11.05° | 15.09° |
+| Yaw rate just before release | 29.20°/s | 37.35°/s |
+| Horizontal speed just before release | 15.61 m/s | 15.45 m/s |
+| Peak rear tire slip angle through 2.25 s | 17.84° | 31.58° |
+| Absolute yaw rate at 3 s | 1.58°/s | 6.78°/s |
+
+The revised rear wheel angles stayed fixed during the lock check. Both front tires kept rolling. After lever pressure ended, the outside rear reached 95% of road speed in 0.75 s and the inside rear in 1.79 s. The longer slide means the car can still be rotating after release. Coasting and pedal runs agreed within 0.001° of heading and 0.001 m/s of forward speed across the 120 Hz traces.
+
+The reference run used the previous force path in a temporary comparison build (`62894B95D75F`, `builds/tests/snow-firm/reference`). The revised run used `A3228CBC21F7`, batch `15868955-2333-471a-9552-859702aff1e4`, with the same cooked content from CarSim `24af1c6`. In Editor at 120 Hz the original physics failed the new test and the revised physics passed. The [known gravel recovery failure](../benchmarks/checkpoint-24af1c6.md) remained at 15.68°/s.
+
+Racing Research `docs/chrono-vdrift-review.md` at `60afa02`, section 4, guided the mirrored controls. The reference work supplies no measured snow forces. For validation, repeat the 18 m/s turn with 0.30 s and 0.80 s holds on measured packed snow and ice. Record tread and ground velocities, per-wheel forces and loads, yaw rate and body slip through at least three seconds after release.
+
+## Earlier matched Unreal runs
 
 Run `./platforms/windows/Test-Drive.ps1 -Tests brake_turn,rally_brake,rally_balance,rear_lock,seasons` from PowerShell. Add `-Packaged` for the standard Windows package. The [turn test](../unreal/CarSim/Source/CarSim/CarRallyBrakeTest.cpp) starts at 14 m/s along +X. It commands ±0.46 steering for 0.85 s. At 0.35 s it either continues coasting, pulls the lever for 0.30 s or applies full pedal for 0.45 s. All four tires must stay on soil or its packed snow cover, clear of pools.
 

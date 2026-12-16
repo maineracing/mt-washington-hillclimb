@@ -24,7 +24,9 @@ struct FCarBenchState {
 };
 
 struct FSkidpadRunState {
-    enum class EPhase { Settle, Drive, Brake };
+    enum class EPhase { Settle, Drive, Brake, Pulse };
+    FString Pulse;
+    double PulseStartS=0;
     EPhase Phase=EPhase::Settle;
     TSharedPtr<class FJsonObject> Config;
     FString ConfigDigest,SamplePath,Samples;

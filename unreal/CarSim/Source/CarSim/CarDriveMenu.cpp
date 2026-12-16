@@ -251,7 +251,11 @@ void ACarPawn::QuickAction(FName Action)
         if(Action==TEXT("QuickRate")){bLogEveryFrame=!bLogEveryFrame;return;}
         for (int I=0;I<3;++I) {
             if (Action!=FName(*FString::Printf(TEXT("QuickLever%d"),I))) continue;
-            CastChecked<UCarMovement>(Movement())->SetRallyBrakeLevel(I);
+            auto* Drive=CastChecked<UCarMovement>(Movement());
+            if(Drive->RallyBrakeLevel!=I){
+                Drive->SetRallyBrakeLevel(I);
+                RecordControlChange();
+            }
             if (!bTestMode) {
                 GConfig->SetInt(TEXT("VehicleLab.Rally"),TEXT("Handbrake"),I,GGameUserSettingsIni);
                 GConfig->Flush(false,GGameUserSettingsIni);

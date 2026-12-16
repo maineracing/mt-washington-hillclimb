@@ -16,6 +16,8 @@ struct FCarPhysicsLog
         bool Contact, ABS, Clipped;
         const TCHAR* Surface;
         float RoadGrip, WearMm;
+        bool TraceHit;
+        float TraceTravelCm, PreBarN;
     };
     struct FSample
     {
@@ -37,6 +39,9 @@ struct FCarPhysicsLog
 
     // Consumer only. Format rows and write files away from the physics thread.
     FSample Last{};
+#if PLATFORM_WINDOWS
+    TSharedPtr<struct FWheelForce> TestWheel;
+#endif
     FString Buffer;
     bool HasLast=false;
     const TCHAR* Venue=TEXT("unknown");

@@ -6,6 +6,7 @@
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonSerializer.h"
+#include <limits>
 
 namespace
 {
@@ -50,6 +51,57 @@ namespace
         if (Model.Update(Road,.9f,.2f,25)!=0) return false;
         Road.Speed=0;
         return Model.Update(Road,1,Dt,25)==0;
+    }
+
+    bool CheckCornerCues(FJsonObject& Report)
+    {
+        for(const float Dt : {1.f/30,1.f/60,1.f/120}) {
+            FWheelForceInput Input{20,1};
+            for(auto& Tire:Input.Tires) Tire={true,0,.4f};
+            auto Steady=[&](float Front,float Use,float Rear,float Turn) {
+                Input.Slip=Front; Input.FrontUse=Use; Input.RearSlip=Rear;
+                FWheelForce Wheel;
+                float Value=0;
+                for(int32 I=0;I*Dt<1.f;++I) Value=Wheel.Update(Input,Turn,Dt,50);
+                return Value;
+            };
+            const float Normal=Steady(3.f,.6f,0.f,-.4f);
+            const float Loaded=Steady(3.f,1.f,0.f,-.4f);
+            const float Sliding=Steady(10.f,1.f,0.f,-.4f);
+            if(!(Normal>Loaded && Loaded>Sliding && Sliding>0 && Loaded<.8f*Normal))return false;
+            const float Partial=Steady(2.f,.7f,6.f,0);
+            const float Full=Steady(2.f,.7f,12.f,0);
+            if(!(Partial>0 && Full>Partial && Full<=.08001f) ||
+                !FMath::IsNearlyEqual(Full,-Steady(2.f,.7f,-12.f,0)) ||
+                Steady(9.f,1.f,9.f,0)!=0 || Steady(0,1,0,0)!=0)return false;
+            FWheelForce Model,Muted;
+            Model.Update(Input,0,Dt,50);
+            Muted.Update(Input,0,Dt,50,{100,0});
+            Input.Tires[1].RutMm=20;
+            const float Crossing=Model.Update(Input,0,Dt,50);
+            if(!FMath::IsNearlyEqual(Crossing,.054f,.0001f) || Muted.Update(Input,0,Dt,50,{100,0})!=0)return false;
+            for(int32 I=0;I*Dt<.5f;++I)Model.Update(Input,0,Dt,50);
+            if(FMath::Abs(Model.Groove)>.001f)return false;
+            Input.Tires[1].RutMm=0;
+            if(Model.Update(Input,0,Dt,50)>=-.02f)return false;
+            auto Shock=[&](float Velocity){
+                FWheelForce Wheel;
+                auto Bump=Input;
+                Wheel.Update(Bump,0,Dt,50);
+                Bump.Tires[1].Travel+=Velocity*Dt/Bump.Tires[1].StrokeM;
+                return Wheel.Update(Bump,0,Dt,50);
+            };
+            if(Shock(.1f)!=0 || !(Shock(1.f)>Shock(.5f) && Shock(.5f)>0))return false;
+            Input.RearSlip=std::numeric_limits<float>::quiet_NaN();
+            if(Model.Update(Input,.5f,Dt,50)!=0 || Model.Groove!=0 || Model.Counter!=0)return false;
+            Report.SetNumberField(TEXT("steering_normal_50"),Normal);
+            Report.SetNumberField(TEXT("steering_saturated_50"),Loaded);
+            Report.SetNumberField(TEXT("steering_sliding_50"),Sliding);
+            Report.SetNumberField(TEXT("rear_slide_partial_50"),Partial);
+            Report.SetNumberField(TEXT("rear_slide_full_50"),Full);
+            Report.SetNumberField(TEXT("rut_crossing_50"),Crossing);
+        }
+        return true;
     }
 
     bool CheckRoadFeel()
@@ -179,6 +231,8 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
         Click(Car,TEXT("LockMinus"));
         if (Draft.ForcePercent || !CheckTorque()) return Fail(TEXT("Force model"));
         if (!CheckRoadFeel()) return Fail(TEXT("Road feel or individual wheel response"));
+        if (!CheckCornerCues(Report)) return Fail(TEXT("Cornering, groove or suspension feedback"));
+        Report.SetBoolField(TEXT("corner_cues_30_60_120_hz"),true);
         Report.SetBoolField(TEXT("four_tire_road_feedback"),true);
         Devices->List.Add({WheelId,TEXT("Simulated G920"),true,true});
         for (int32 I=0; I<21; ++I) Click(Car,TEXT("ForcePlus"));

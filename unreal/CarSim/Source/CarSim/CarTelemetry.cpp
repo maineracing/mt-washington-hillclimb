@@ -11,6 +11,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WinWheel.h"
+#endif
 
 void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
 {
@@ -26,6 +29,9 @@ void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
                 Buffer.Appendf(TEXT(",%s_%s"),W,Channel);
         for(const TCHAR* W:{TEXT("FL"),TEXT("FR"),TEXT("RL"),TEXT("RR")})
             Buffer.Appendf(TEXT(",%s_road_grip,%s_wear_mm"),W,W);
+        for(const TCHAR* W:{TEXT("FL"),TEXT("FR"),TEXT("RL"),TEXT("RR")})
+            Buffer.Appendf(TEXT(",%s_trace_hit,%s_trace_compression_cm"),W,W);
+        Buffer+=TEXT(",FL_pre_bar_N,FR_pre_bar_N");
         Buffer+=TEXT("\n");
     }
     FSample S;
@@ -69,6 +75,14 @@ void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
             if(W.RoadGrip>0.f)Buffer.Appendf(TEXT(",%.4f,%.3f"),W.RoadGrip,W.WearMm);
             else Buffer+=TEXT(",,");
         }
+        for(const auto& W:S.Wheels){
+            Buffer.Appendf(TEXT(",%d,"),int32(W.TraceHit));
+            if(W.TraceHit)Buffer.Appendf(TEXT("%.4f"),W.TraceTravelCm);
+        }
+        for(int I=0;I<2;++I){
+            Buffer+=TEXT(",");
+            if(S.Wheels[I].PreBarN>=0.f)Buffer.Appendf(TEXT("%.3f"),S.Wheels[I].PreBarN);
+        }
         Buffer+=TEXT("\n");
         Last=S;
         HasLast=true;
@@ -97,7 +111,7 @@ void ACarPawn::StartTelemetry()
     for(const TCHAR* Corner:{TEXT("FL"),TEXT("FR"),TEXT("RL"),TEXT("RR")})
         for(const TCHAR* Field:{TEXT("wheel_m_s"),TEXT("slip_ratio"),TEXT("slip_deg"),TEXT("compression_cm"),TEXT("surface")})
             Telemetry.Appendf(TEXT(",%s_%s"),Corner,Field);
-    Telemetry+=TEXT("\n");
+    Telemetry+=TEXT(",ffb_source,ffb_turn,ffb_front_use,ffb_rear_slip_deg,ffb_grip,ffb_counter,ffb_rut_mm,ffb_groove,ffb_impact,ffb_road,ffb_limit_pct,ffb_command,ffb_motor_request,ffb_api_ok\n");
     bLogEveryFrame=FParse::Param(FCommandLine::Get(),TEXT("CarLogEveryFrame"));
     const FString Dir=FPaths::ProjectSavedDir()/TEXT("Telemetry");
     IFileManager::Get().MakeDirectory(*Dir,true);
@@ -171,6 +185,22 @@ void ACarPawn::AppendDrivingChannels()
         if(W.bInContact)Telemetry.Appendf(TEXT("%.4f"),FMath::RadiansToDegrees(W.SlipAngle));
         Telemetry.Appendf(TEXT(",%.3f,%s"),ReadCorner(I).CompressionCm,LogSurface(*this,W));
     }
+#if PLATFORM_WINDOWS
+    if(bLogEveryFrame && bTestMode && Reading && Reading->PhysicsLog && !bSetupOpen){
+        // A separate virtual wheel, reset with the physics vehicle. Never open
+        // a device in a scripted drive or infer motor output from the command.
+        auto& Probe=Reading->PhysicsLog->TestWheel;
+        if(!Probe) Probe=MakeShared<FWheelForce>();
+        const auto Input=FWheelForceInput::Read(*this);
+        const float Command=Probe->Update(Input,Steering,Continuous?float(Dt):0.f,50);
+        Telemetry+=TEXT(",virtual");
+        Probe->AppendTelemetry(Telemetry,Input,Steering,50,Command);
+        Telemetry+=TEXT(",,");
+    } else if(bLogEveryFrame && WinWheel && !WinWheel->ForceChannels.IsEmpty()){
+        Telemetry+=WinWheel->ForceChannels;
+    } else
+#endif
+        Telemetry+=TEXT(",off,,,,,,,,,,,,,");
     Telemetry+=TEXT("\n");
 }
 

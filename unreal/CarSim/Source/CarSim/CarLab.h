@@ -154,7 +154,8 @@ public:
     // The onboard clock starts with the car already moving at about 20 km/h.
     double HillGridOffsetCm() const { return bRaceHill ? -165. : -550.; }
     bool IsRaceHill() const { return HillCourse && bRaceHill; }
-    bool UsesRaceCar() const { return bRaceHill && (HillCourse || bOnCircuit || bDirtPad); }
+    bool bRacePadTest = false;
+    bool UsesRaceCar() const { return bRaceHill && (HillCourse || bOnCircuit || bDirtPad || bRacePadTest); }
     bool bHillSequential = false;
     void ToggleTransmission();
     void GearStickInput(float Value);
@@ -376,6 +377,7 @@ public:
     bool bSetupOpen=false,bReverse=false,bTestMode=false,bShowForces=true;
     int32 SetupRow=0;
     int32 SetupRevision=0;
+    void RecordControlChange();
     float Throttle=0,Brake=0,Steering=0;
     FString TelemetryPath;
     void MarkTelemetry();
@@ -528,6 +530,8 @@ private:
     void FinishTest(ACarPawn* Car);
     void FinishAITest(ACarPawn* Car);
     void TickCircuitHandlingTest(ACarPawn* Car);
+    TSharedPtr<struct FCarDrivingRun> DrivingRun;
+    void TickDrivingSuite(ACarPawn* Car,float Delta);
     void TickRallyTest(ACarPawn* Car,float Delta);
     void TickRallyGroundTest(ACarPawn* Car);
     UFUNCTION() void RecordRallyHit(AActor* Self,AActor* Other,FVector Impulse,const FHitResult& Hit);

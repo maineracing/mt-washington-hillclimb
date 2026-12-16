@@ -35,6 +35,7 @@ void ACarLabGameMode::Tick(float D){
     auto* PC=GetWorld()->GetFirstPlayerController();auto* C=PC?Cast<ACarPawn>(PC->GetPawn()):nullptr;
     if(!C||C->Movement()->Wheels.Num()!=4)return;
     C->bTestMode=true;Elapsed+=D;
+    if(TestName.StartsWith(TEXT("suite_"))){TickDrivingSuite(C,D);return;}
 #if PLATFORM_WINDOWS
     if (TestName==TEXT("wheel_input")) {
         if (!WorkflowReference) WorkflowReference=MakeShared<FJsonObject>();
@@ -64,7 +65,7 @@ void ACarLabGameMode::Tick(float D){
     if(TestName==TEXT("seasons")){TickSeasonTest(C);return;}
     if(TestName==TEXT("dirt_pad") || TestName==TEXT("pad_features")){TickDirtPadTest(C);return;}
     if(TestName==TEXT("rally_brake") || TestName==TEXT("rally_balance") || TestName==TEXT("rear_lock") ||
-       TestName==TEXT("brake_turn")){TickRallyBrakeTest(C);return;}
+       TestName==TEXT("brake_turn") || TestName==TEXT("snow_handbrake")){TickRallyBrakeTest(C);return;}
     if(TestName==TEXT("hill_response")){TickHillResponseTest(C);return;}
     if(TestName.StartsWith(TEXT("hill_turnaround_"))){TickHillTurnaroundTest(C);return;}
     if(TestName.StartsWith(TEXT("power_turn_"))){TickPowerTurnTest(C);return;}
@@ -114,7 +115,9 @@ void ACarLabGameMode::Tick(float D){
         WriteLabTest(TestName,Report,Clear&&ObstacleRejected&&Restored&&InvalidSign);return;
     }
     if(TestName.StartsWith(TEXT("skidpad"))){
+        const bool RaceCircle=TestName==TEXT("skidpad_race");
         if(!bBenchTestStarted){
+            C->bRacePadTest=RaceCircle;
             if(TestName==TEXT("skidpad_unsupported")){C->VehicleMassKg=2500;C->FrontWeightFraction=.7f;C->FrontSpringRate=C->RearSpringRate=10000;}
             FString Direction;FParse::Value(FCommandLine::Get(),TEXT("CarSkidDirection="),Direction);
             if(!Direction.IsEmpty()&&Direction!=TEXT("right")&&Direction!=TEXT("left")){auto Error=MakeShared<FJsonObject>();Error->SetStringField(TEXT("error"),TEXT("CarSkidDirection must be exactly right or left."));bWroteReport=true;WriteLabTest(TestName,Error,false);return;}
@@ -123,9 +126,13 @@ void ACarLabGameMode::Tick(float D){
         }
         if(TestName==TEXT("skidpad_cancel")&&Elapsed>2&&C->bBenchRunning){C->OpenGarage();return;}
         if(C->bBenchRunning)return;bWroteReport=true;
-        if(!C->LastBenchResult.IsValid()||C->LastBenchResult->GetStringField(TEXT("protocol"))!=TEXT("skidpad_v1")){auto Error=MakeShared<FJsonObject>();Error->SetStringField(TEXT("error"),C->GarageMessage);WriteLabTest(TestName,Error,false);return;}
+        const TCHAR* Protocol=RaceCircle ? TEXT("race_circle_v1") : TEXT("skidpad_v1");
+        if(!C->LastBenchResult.IsValid()||C->LastBenchResult->GetStringField(TEXT("protocol"))!=Protocol){auto Error=MakeShared<FJsonObject>();Error->SetStringField(TEXT("error"),C->GarageMessage);WriteLabTest(TestName,Error,false);return;}
         const auto Run=C->LastBenchResult;auto Checks=MakeShared<FJsonObject>();bool Pass=Run->GetBoolField(TEXT("completed"));
-        if(TestName==TEXT("skidpad_cancel"))Pass=!Pass&&C->bSetupOpen;
+        if(RaceCircle) {
+            Pass &= C->UsesRaceCar() && Run->GetObjectField(TEXT("execution_timing"))->GetBoolField(TEXT("physics_mode_restored"));
+        }
+        else if(TestName==TEXT("skidpad_cancel"))Pass=!Pass&&C->bSetupOpen;
         else if(TestName==TEXT("skidpad_unsupported"))Pass=!Pass&&!Run->GetObjectField(TEXT("metrics"))->GetBoolField(TEXT("static_support_valid"));
         else if(Pass){
             FString Reason,Text;auto Writer=TJsonWriterFactory<>::Create(&Text);FJsonSerializer::Serialize(Run.ToSharedRef(),Writer);

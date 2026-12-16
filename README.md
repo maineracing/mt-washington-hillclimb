@@ -111,9 +111,11 @@ Each tire leaves a track on soil, gravel and packed snow. Wheelspin, braking and
 
 Follow the yellow circle on the far side of the soil area for a 38 m radius banked turn. The slope reaches about 15° along the dashed line. Compare it with the flat figure eights. The map shows summer puddles in blue and winter ice in white. Turn slightly right after the starting gate for the nearest one. Each tire loses grip and throws spray as it crosses the water in summer.
 
-Fit **Dirt** tires and compare **Dirt balance** in the garage. **Stable** retains the previous calibration, **Sport** is the new default, and **Loose** sends more drive to the rear. These settings apply to the Dirt Pad and Mini Rally. Try holding the same speed and steering angle on a circle. The bars show the average slip angle at each axle. Use **F6** for individual wheels.
+Fit **Dirt** tires and compare **Dirt balance** in the garage. **Stable** resists slides, **Sport** is the default, and **Loose** sends more drive to the rear. These settings apply to the Dirt Pad and Mini Rally. Try holding the same speed and steering angle on a circle. The bars show the average slip angle at each axle. Use **F6** for individual wheels.
 
-With **Dirt** tires and **Sport** or **Loose**, the rear steps out more readily under the handbrake. With **ABS Off**, firm pedal braking can also bring the rear around as the rear wheels slow relative to the ground. Try the same bend at 50 km/h while coasting, then with a brief handbrake pull, then with a firm pedal press. Release the brake and unwind the steering to let the tires recover. Choose **Stable** to keep the previous response.
+With **Dirt** tires and **Sport** or **Loose**, the rear steps out more readily under the handbrake. With **ABS Off**, firm pedal braking can also bring the rear around as the rear wheels slow relative to the ground. Try the same bend at 50 km/h while coasting, then with a brief handbrake pull, then with a firm pedal press. Release the brake and unwind the steering to let the tires recover.
+
+On the **Winter Dirt Pad**, a stopped rear wheel slides more freely across the snow. Watch for **REAR LOCK** and release the lever before the car reaches the heading you want. The rear can keep coming around as the tires spin back up. See the [Firm handbrake comparison](docs/loose-braking.md#firm-handbrake-on-packed-snow).
 
 ### Mini Rally
 
@@ -189,6 +191,8 @@ builds\tests\prints.exe
 Each test exits silently with status zero on success. The [source checks](.github/workflows/source-checks.yml) run on macOS and Windows. They do not build Unreal or test gameplay.
 
 For the [packaged physics benchmarks](benchmarks/README.md), run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests physics` from PowerShell. The guide includes the original and current suspension measurements, skidpad results, tire audio checks and known failures. Raw recordings stay in `builds/tests/`.
+
+For the [670 HP automated driving suite](benchmarks/driving-suite.md), run `python -B scripts/driving_suite.py --package builds/windows-landing --workers 3` with a current Win64 package. It drives eight maneuvers both ways, repeats each condition three times and generates an offline HTML report from 120 Hz telemetry. See the [landing recovery study](benchmarks/landing-recovery.md) for the updated suspension reference. Run `python -B scripts/test_driving_suite.py` for the source-only checks.
 
 For an Unreal recording, launch the rebuilt editor in game mode with `-CarTest=grip_brake -UseFixedTimeStep -FPS=120 -DeterministicAudio -AllowAudio -ExecCmds="au.nrt.RenderEveryTick 0,au.NeverMuteNonRealtimeAudioDevices 1" -ini:Engine:[Audio]:UnfocusedVolumeMultiplier=1.0`. Check `Saved/Tests/grip_brake_abs.wav` and `grip_brake_lock.wav` for the same stop with High ABS and with ABS Off. The report compares slip, tire level during braking, fade as speed falls and silence at rest. Use `grip_front` or `grip_rear` for a progressive cornering slide on one axle.
 

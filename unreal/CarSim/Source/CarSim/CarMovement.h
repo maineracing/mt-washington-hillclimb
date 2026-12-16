@@ -24,6 +24,8 @@ struct FCarPowerReading
     TAtomic<float> HillAlignment{1.f};
     TAtomic<int32> RallyBrakeLevel{1};
     TAtomic<uint32> Packed{0};
+    // Last completed tire solve. Available even with telemetry recording off.
+    TAtomic<float> FrontUse{0.f};
     void Publish(float Spool, float Pedal)
     {
         Packed.Store((uint32(FMath::RoundToInt(Spool*10000.f))<<16) | uint32(FMath::RoundToInt(FMath::Clamp(Pedal,0.f,1.f)*10000.f)));

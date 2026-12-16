@@ -57,6 +57,7 @@ void ACarPawn::ToggleTransmission()
         M->SetUseAutomaticGears(!Sequential);
     }
     bHillSequential=Sequential;
+    RecordControlChange();
     // Input tests temporarily clear bTestMode to exercise the real handlers.
     FString Test;
     if (!FParse::Value(FCommandLine::Get(),TEXT("CarTest="),Test)) {

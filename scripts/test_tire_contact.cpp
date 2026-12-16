@@ -1,10 +1,49 @@
 // Exercises the same circular profile and unilateral damper used by CarMovement.
 #include "../unreal/CarSim/Source/CarSim/TireContact.h"
+#include "../unreal/CarSim/Source/CarSim/CarJounceStop.h"
 #include <cassert>
 
 int main()
 {
     using namespace TireContact;
+    // kg cm/s² in the movement code. Convert back to N at the test boundary.
+    assert(CarJounce::ExtraSpeed(-250.f)==0.f);
+    assert(CarJounce::ExtraSpeed(175.f)==0.f);
+    assert(CarJounce::ExtraSpeed(275.f)==80.f);
+    assert(CarJounce::Deflection(5.f,5.f)==0.f);
+    assert(CarJounce::Deflection(0.f,5.f)==2.5f);
+    assert(CarJounce::Deflection(-1.f,5.f)==3.5f);
+    for (int Hz : {120,240,480}) {
+        CarJounce::FStop Stop;
+        auto ForceN=[&](float Gap) {
+            return Stop.Force(Gap,22.5f,50000.f,3400.f,1.f/Hz,true)*.01f;
+        };
+        assert(ForceN(6.f)==0.f && ForceN(5.f)==0.f);
+        // Sweep through both knees and return to free travel. A closed
+        // compression cycle must dissipate work, never generate it.
+        float WorkJ=0.f, Gap=5.f;
+        for (int I=1; I<=Hz/2; ++I) {
+            const float Next=5.f-28.f*std::min(I,Hz/2-I)/Hz;
+            const float Load=ForceN(Next);
+            assert(Load>=0.f && std::isfinite(Load));
+            WorkJ+=Load*(Gap-Next)*.01f;
+            Gap=Next;
+        }
+        assert(WorkJ>0.f && ForceN(5.f)==0.f);
+        // Finite support beyond full bump. No static damping or tensile stop.
+        ForceN(0.f);
+        assert(std::abs(ForceN(0.f)-5000.f)<.01f);
+        ForceN(-1.f);
+        assert(std::abs(ForceN(-1.f)-7000.f)<.01f);
+        assert(ForceN(3.f)==0.f);
+        Stop={};
+        assert(Stop.Force(4.f,12.f,50000.f,3400.f,1.f/Hz,true)==0.f);
+        // Starting against the stop supplies only its elastic reaction.
+        assert(Stop.Force(0.f,22.5f,50000.f,3400.f,1.f/Hz,false)==500000.f);
+        assert(ForceN(0.f)==5000.f);
+        Stop={};
+        assert(ForceN(0.f)>5000.f); // same travel after actual flight
+    }
     constexpr float Radius=32.5f, Depth=45.f;
     const FRoad Flat{Depth,0.f,true};
     int Probes=0;

@@ -27,6 +27,15 @@ assert.ok(Number.isNaN(legacy.runs[0].c.long_g[2]))
 assert.ok(Number.isNaN(legacy.runs[0].c.lever[0]))
 assert.equal(legacy.records.get(1).setup.car,'670 HP')
 assert.throws(()=>parseSession('other.csv','time,value\n0,1'))
+for(const mode of ['off','virtual','g920']){
+  const frames=[0,1,2].map(i=>({...row(i),ffb_source:i?mode:'off',
+    ffb_command:i&&mode!=='off'?-.04:'',ffb_motor_request:i&&mode==='g920'?.04:''}))
+  const drive=parseSession('feedback.csv',csv(frames)).runs[0]
+  assert.equal(drive.feedback,mode==='off'?undefined:mode)
+  assert.equal(drive.c.ffb_source,undefined)
+  assert.equal(Number.isFinite(drive.c.ffb_motor_request[2]),mode==='g920')
+  if(mode!=='off')assert.equal(drive.c.ffb_command[1],-.04)
+}
 
 const samples = Array.from({length:16},(_,i)=>({
   ...row(i), step:i+1, dropped:0, handbrake:i>=2&&i<=5?1:0, marker:i===2?7:0,
@@ -65,6 +74,14 @@ function audit(baseDir, name) {
   const meta=read(driver+'.setups.jsonl')
   const physics=parseSession(raw,read(raw),meta)
   const frames=parseSession(driver,read(driver),meta)
+  if(frames.runs[0].c.ffb_command){
+    for(const r of frames.runs){
+      assert.equal(r.feedback,'virtual')
+      assert.ok(r.c.ffb_motor_request.every(Number.isNaN))
+      assert.ok(r.c.ffb_command.every(v=>Math.abs(v)<=.5))
+    }
+    assert.ok(physics.runs.every(r=>r.c.FL_trace_hit.every(v=>v===0||v===1)))
+  }
   assert.equal(physics.skipped+frames.skipped,0)
   assert.equal(physics.runs.length,12)
   const markers=[]

@@ -1,0 +1,7 @@
+case,station_m,step,kmh,min_N,zero_steps,longest_steps,ray_hits,solver_contacts,prebar_zero_steps,max_prebar_when_zero_N
+nobar-1,4075.187,14504,93.387,8.27,0,0,0,0,0,0
+nobar-2,4075.185,14503,93.386,8.52,0,0,0,0,0,0
+nobar-3,4075.180,14504,93.386,9.19,0,0,0,0,0,0
+summit-1,4074.762,14499,93.543,0.0,7,6,7,1,2,58.689
+summit-2,4074.761,14500,93.543,0.0,7,6,7,4,2,58.297
+summit-3,4074.704,14499,93.594,0.0,7,6,7,2,2,51.582

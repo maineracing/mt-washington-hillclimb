@@ -126,6 +126,7 @@ void ACarPawn::ToggleWheelPanel()
 
 void FWinWheel::Tick(ACarPawn& Car, bool Human)
 {
+    ForceChannels.Reset();
     if (Panel && Car.QuickPage==ACarPawn::EQuickPage::Closed &&
         (!Car.bSetupOpen || Car.bHistoryOpen || Car.bControllerMenuOpen)) Close();
     if (!Panel && !Enabled && !Driving) return;
@@ -137,6 +138,7 @@ void FWinWheel::Tick(ACarPawn& Car, bool Human)
             Devices->Release();
             PeakForce=0;
             Saved.ForcePercent=Draft.ForcePercent=0;
+            Car.RecordControlChange();
             if (!Saved.Save(ProfilePath()))
                 Message=TEXT("Feedback stopped. Save at 0% to keep it off after restart.");
         }
@@ -155,9 +157,18 @@ void FWinWheel::Tick(ACarPawn& Car, bool Human)
     }
     const float Dt=LastForceTime>0 ? float(Now-LastForceTime) : 0.f;
     LastForceTime=Now;
-    const float Torque=Feedback.Update(FWheelForceInput::Read(Car),Saved.Turn(Sample),Dt,
-        Driving && Armed ? Saved.ForcePercent : 0,Saved.Feel);
-    if (!Devices->SetForce(Saved.MotorForce(Torque))) {
+    const auto Input=FWheelForceInput::Read(Car);
+    const float Turn=Saved.Turn(Sample);
+    const int32 Percent=Driving && Armed ? Saved.ForcePercent : 0;
+    const float Torque=Feedback.Update(Input,Turn,Dt,Percent,Saved.Feel);
+    const float RequestTorque=Saved.MotorForce(Torque);
+    const bool Ok=Devices->SetForce(RequestTorque);
+    if(Car.bLogEveryFrame) {
+        ForceChannels=TEXT(",g920");
+        Feedback.AppendTelemetry(ForceChannels,Input,Turn,Percent,Torque);
+        ForceChannels.Appendf(TEXT(",%.5f,%d"),RequestTorque,int32(Ok));
+    }
+    if (!Ok) {
         Devices->Release();
         ForceFailed=true;
     } else {
@@ -247,7 +258,7 @@ bool FWinWheel::Click(ACarPawn& Car, FName Name)
     if (!Panel) return false;
     const FString Key=Name.ToString();
     if (Name==TEXT("Back")) Close();
-    else if (Name==TEXT("Off")) { if (Commit(false)) Close(); }
+    else if (Name==TEXT("Off")) { if (Commit(false)) { Close(); Car.RecordControlChange(); } }
     else if (Name==TEXT("Scan")) { Scan(); Select(WheelId,PedalId); }
     else if ((Name==TEXT("Wheel") || Name==TEXT("Pedals")) && Devices->List.Num()) {
         const bool Wheel=Name==TEXT("Wheel");
@@ -272,7 +283,7 @@ bool FWinWheel::Click(ACarPawn& Car, FName Name)
         Listening=-1;
         Step=EStep::Idle;
         Message.Reset();
-    } else if (Name==TEXT("Save")) { if (Commit(true)) Close(); }
+    } else if (Name==TEXT("Save")) { if (Commit(true)) { Close(); Car.RecordControlChange(); } }
     else if (Connected && Step==EStep::Idle) {
         for (int32 I=0; I<FWheelProfile::Count; ++I) {
             if (Key==FString::Printf(TEXT("Bind%d"),I)) Listening=Listening==I ? -1 : I;

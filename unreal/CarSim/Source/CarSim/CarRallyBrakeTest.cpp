@@ -249,21 +249,30 @@ void ACarLabGameMode::TickRallyBrakeTest(ACarPawn* C)
         WriteLabTest(TestName,WorkflowReference.ToSharedRef(),Passed);
     };
     auto* M=C->Movement();
-    if(TestName==TEXT("brake_turn")) {
+    const bool SnowHold=TestName==TEXT("snow_handbrake");
+    if(SnowHold || TestName==TEXT("brake_turn")) {
         // Same flat lane, entry speed and steering in both directions. Keep
         // coasting as the control so slowing down alone cannot pass the test.
         const int Run=WorkflowStage/3, Phase=WorkflowStage%3;
-        const bool Winter=Run>=6;
+        const bool Winter=SnowHold || Run>=6;
+        const float Entry=SnowHold ? 18.f : 14.f;
+        const float Release=SnowHold ? 1.15f : .65f;
         const float Side=Run%6<3 ? 1.f : -1.f;
         const FString Turn=FString(Winter?TEXT("snow_"):TEXT("soil_"))+(Side>0?TEXT("right_"):TEXT("left_"));
         const bool Lever=Run%3==1, Pedal=Run%3==2;
         const TCHAR* Input=Lever?TEXT("lever"):Pedal?TEXT("pedal"):TEXT("coast");
         const FString Key=Turn+Input;
         if(!Phase) {
+            if(SnowHold && !Run) {
+                // Snow & Ice chassis with Sport balance and both assists off.
+                C->ApplyPreset(3);
+                CastChecked<UCarMovement>(M)->SetRallyBrakeLevel(2);
+                Report.SetStringField(TEXT("handbrake"),TEXT("Firm"));
+            }
             C->TireType=ECarTire::Dirt;
             C->DirtBalance=EDirtBalance::Sport;
             C->DriverAids={ECarAssist::Off,ECarAssist::Off};
-            C->FrontBiasPct=0;
+            C->FrontBiasPct=SnowHold ? 58 : 0;
             C->StartDirtPad(Winter);
             if(!C->bDirtPad || C->OnSnow()!=Winter){Finish(false);return;}
             C->AddActorWorldOffset(FVector(0,-1600,0),false,nullptr,ETeleportType::TeleportPhysics);
@@ -278,19 +287,21 @@ void ACarLabGameMode::TickRallyBrakeTest(ACarPawn* C)
         if(Phase==1) {
             C->SetControls(0,0,0);
             if(Elapsed<.75f)return;
-            if(Elapsed<1.15f){C->GetMesh()->SetPhysicsLinearVelocity(FVector(1400,0,0));return;}
+            if(Elapsed<1.15f){C->GetMesh()->SetPhysicsLinearVelocity(FVector(Entry*100.f,0,0));return;}
             Result.SetNumberField(TEXT("entry_m_s"),Speed);
-            if(FMath::Abs(Speed-14.f)>.4f){Finish(false);return;}
+            if(FMath::Abs(Speed-Entry)>.4f){Finish(false);return;}
             StartYaw=C->GetActorRotation().Yaw;
             Elapsed=0;
             ++WorkflowStage;
         }
-        if(Lever && Elapsed>=.35f && Elapsed<.65f)C->HandbrakeOn();else C->HandbrakeOff();
+        if(Lever && Elapsed>=.35f && Elapsed<Release)C->HandbrakeOn();else C->HandbrakeOff();
         if(Lever && Elapsed>=.35f && !Result.HasField(TEXT("marker"))) {
             C->MarkTelemetry();
             Result.SetNumberField(TEXT("marker"),C->LogMarker);
         }
-        C->SetControls(0,Pedal && Elapsed>=.35f && Elapsed<.80f ? 1.f : 0.f,Elapsed<.85f ? Side*.46f : 0.f);
+        const float SteerUntil=SnowHold ? Release : .85f;
+        const float Steering=Side*(SnowHold ? .30f : .46f);
+        C->SetControls(0,Pedal && Elapsed>=.35f && Elapsed<.80f ? 1.f : 0.f,Elapsed<SteerUntil ? Steering : 0.f);
         for(int I=0;I<4;++I) {
             const auto& W=M->GetWheelState(I);
             if(!W.bInContact || !W.PhysMaterial.IsValid() || W.PhysMaterial->GetFName()!=TEXT("PM_OffRoad") ||
@@ -299,16 +310,34 @@ void ACarLabGameMode::TickRallyBrakeTest(ACarPawn* C)
         const float Yaw=Side*FMath::FindDeltaAngleDegrees(StartYaw,float(C->GetActorRotation().Yaw));
         const float Rate=FMath::Abs(C->GetMesh()->GetPhysicsAngularVelocityInDegrees().Z);
         AIPeakSlipDeg=FMath::Max3(AIPeakSlipDeg,C->ReadCorner(2).SlipDeg,C->ReadCorner(3).SlipDeg);
-        if(Elapsed>=.55f && Elapsed<.65f) {
+        if(Elapsed>=(SnowHold ? .50f : .55f) && Elapsed<Release) {
             auto Spin=[&](int I){return FMath::Abs(M->Wheels[I]->GetWheelAngularVelocity());};
             const float Front=FMath::Min(Spin(0),Spin(1)), Rear=FMath::Max(Spin(2),Spin(3));
-            Result.SetNumberField(TEXT("front_min_rad_s"),Front);
-            Result.SetNumberField(TEXT("rear_max_rad_s"),Rear);
-            if(Lever && (Front<10.f || Rear>.5f))Report.SetStringField(TEXT("wrong_lock"),Key);
+            double MinFront=Front,MaxRear=Rear;
+            Result.TryGetNumberField(TEXT("front_min_rad_s"),MinFront);
+            Result.TryGetNumberField(TEXT("rear_max_rad_s"),MaxRear);
+            Result.SetNumberField(TEXT("front_min_rad_s"),FMath::Min(MinFront,double(Front)));
+            Result.SetNumberField(TEXT("rear_max_rad_s"),FMath::Max(MaxRear,double(Rear)));
+            if(Lever && (Front<10.f || Rear>(SnowHold ? .001f : .5f)))Report.SetStringField(TEXT("wrong_lock"),Key);
+            if(SnowHold && Lever) {
+                for(int I=2;I<4;++I) {
+                    // Check the angle used by wheel animation as well as the hub speed.
+                    const TCHAR* Field=I==2 ? TEXT("locked_rl_deg") : TEXT("locked_rr_deg");
+                    const double Angle=M->Wheels[I]->GetRotationAngle();
+                    if(!Result.HasField(Field))Result.SetNumberField(Field,Angle);
+                    if(FMath::Abs(FMath::FindDeltaAngleDegrees(Result.GetNumberField(Field),Angle))>.01 ||
+                       FMath::Abs(M->GetWheelState(I).DriveTorque)>1.f)
+                        Report.SetStringField(TEXT("wrong_lock"),Key);
+                }
+            }
         }
         if(Elapsed<1.15f) {
             Result.SetNumberField(TEXT("yaw_deg"),Yaw);
             Result.SetNumberField(TEXT("travel_deg"),Side*C->GetVelocity().Rotation().Yaw);
+            if(SnowHold) {
+                Result.SetNumberField(TEXT("hold_yaw_rate_deg_s"),Side*C->GetMesh()->GetPhysicsAngularVelocityInDegrees().Z);
+                Result.SetNumberField(TEXT("hold_speed_m_s"),C->GetVelocity().Size2D()*.01);
+            }
         }
         if(Elapsed<2.25f)return;
         if(!Result.HasField(TEXT("exit_m_s"))) {
@@ -327,7 +356,16 @@ void ACarLabGameMode::TickRallyBrakeTest(ACarPawn* C)
         if((Lever || Pedal) && (Heading<Coast.GetNumberField(TEXT("yaw_deg"))+2.5 ||
             Slip<Coast.GetNumberField(TEXT("rear_slip_deg"))+4.))
             Report.SetStringField(TEXT("weak_rotation"),Key);
-        if(Heading<5 || Result.GetNumberField(TEXT("travel_deg"))<5 || Slip>20 ||
+        if(SnowHold && Lever) {
+            // A stopped axle should let the tail slide out, then roll again as we unwind.
+            if(Heading-Result.GetNumberField(TEXT("travel_deg"))<15. ||
+               Result.GetNumberField(TEXT("hold_yaw_rate_deg_s"))<Coast.GetNumberField(TEXT("hold_yaw_rate_deg_s"))+8. ||
+               Result.GetNumberField(TEXT("hold_speed_m_s"))>=Coast.GetNumberField(TEXT("hold_speed_m_s")))
+                Report.SetStringField(TEXT("weak_rotation"),Key);
+            for(int I=2;I<4;++I)
+                if(FMath::Abs(M->GetWheelState(I).SlipMagnitude)>100.f)Report.SetStringField(TEXT("slow_release"),Key);
+        }
+        if(Heading<5 || Result.GetNumberField(TEXT("travel_deg"))<5 || Slip>(SnowHold ? 40 : 20) ||
            Yaw>75 || Speed<5 || Rate>8 || !Result.HasField(TEXT("rear_max_rad_s")))
             Report.SetStringField(TEXT("unstable"),Key);
         if(Side<0) {
@@ -336,9 +374,9 @@ void ACarLabGameMode::TickRallyBrakeTest(ACarPawn* C)
                FMath::Abs(Slip-Right.GetNumberField(TEXT("rear_slip_deg")))>1.)
                 Report.SetStringField(TEXT("asymmetric"),Key);
         }
-        if(Run<11){++WorkflowStage;return;}
+        if(Run<(SnowHold ? 5 : 11)){++WorkflowStage;return;}
         Finish(!Report.HasField(TEXT("weak_rotation")) && !Report.HasField(TEXT("unstable")) &&
-               !Report.HasField(TEXT("wrong_lock")) && !Report.HasField(TEXT("asymmetric")));
+               !Report.HasField(TEXT("wrong_lock")) && !Report.HasField(TEXT("slow_release")) && !Report.HasField(TEXT("asymmetric")));
         return;
     }
     if(TestName==TEXT("rear_lock")) {

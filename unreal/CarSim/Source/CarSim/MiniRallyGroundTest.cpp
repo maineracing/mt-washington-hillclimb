@@ -83,6 +83,20 @@ bool PrepareImpact(ACarPawn& Car,FName Name,FJsonObject& Report,FVector& Target,
 
 void ACarLabGameMode::RecordRallyHit(AActor*,AActor*,FVector Impulse,const FHitResult& Hit)
 {
+    // Chassis collision notifications are separate from the per-wheel ray forces.
+    if(TestName==TEXT("suite_crest") && WorkflowReference && WorkflowReference->HasField(TEXT("coast_time_s"))){
+        auto& Report=*WorkflowReference;
+        const double Ns=Impulse.Size()*.01; // kg cm/s to N s
+        if(Ns>0.){
+            Report.SetNumberField(TEXT("chassis_hits"),1+Report.GetNumberField(TEXT("chassis_hits")));
+            Report.SetNumberField(TEXT("sum_impulse_ns"),Ns+Report.GetNumberField(TEXT("sum_impulse_ns")));
+            if(Ns>Report.GetNumberField(TEXT("peak_impulse_ns"))){
+                Report.SetNumberField(TEXT("peak_impulse_ns"),Ns);
+                Report.SetNumberField(TEXT("peak_after_coast_s"),GetWorld()->GetTimeSeconds()-Report.GetNumberField(TEXT("coast_time_s")));
+            }
+        }
+        return;
+    }
     if(WorkflowReference && Hit.GetComponent() && Hit.GetComponent()->GetFName()==ExpectedHillObstacle &&
        Impulse.SizeSquared()>0.)WorkflowReference->SetBoolField(TEXT("hit"),true);
 }

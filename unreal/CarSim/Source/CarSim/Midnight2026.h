@@ -63,6 +63,7 @@ namespace Midnight2026
             if (!H.Footprint || FParse::Param(FCommandLine::Get(),TEXT("HillSurfaceOnly")))
                 H.BarRate=H.Proportion=0.f;
             H.Compliant=!FParse::Param(FCommandLine::Get(),TEXT("HillBaseRide"));
+            if (FParse::Param(FCommandLine::Get(),TEXT("HillNoFrontBar"))) H.BarRate=0.f;
             const bool BaseFast=FParse::Param(FCommandLine::Get(),TEXT("HillBaseFast"));
             // Keep historical comparisons on the tire and drive limits they used.
             const bool BaseHairpin=BaseFast || FParse::Param(FCommandLine::Get(),TEXT("HillBaseRotation")) ||

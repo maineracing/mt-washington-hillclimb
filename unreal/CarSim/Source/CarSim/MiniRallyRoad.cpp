@@ -69,6 +69,7 @@ void FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
                 FMath::Exp(-FMath::Square((Y-Line-Side*1.22)/.64));
             const double Loose=FMath::SmoothStep(1.3,4.5,A);
             const double Relief=Corrugation+(.007+.009*Loose)*Grain+Depth*(.26*Lip-Rut)-.042*Pocket;
+            C.RutMm=1000.*(1.-Shoulder)*R.Fade*Depth*(Rut-.26*Lip);
             const double Grade=-.002*A*A-.018*Bend*Y;
             C.Z=Terrain(P.X,P.Y)+FMath::Lerp(R.Fade*(Relief+Grade),-.38,Shoulder);
             C.Shade=1.-.18*Shoulder+R.Fade*(-.44*Rut+.09*Lip-.27*Pocket+.052*Grain);
@@ -107,7 +108,7 @@ void FMiniRallyRoad::Publish(FPiece& Piece,USplineComponent* Path,UMaterialInter
                 RoadFields(0.f,1.f,R.Soft,Shade) : (Tint*Shade).ToFColor(false));
             // Compaction clears gravel. Looser displaced ridges give less bite.
             Samples.Add(FContact{FMath::Clamp(C.Grip+(R.Soft>.5f ? .9f : 2.8f)*Cut-6.f*Heap,.63f,1.10f),
-                1000.f*(Cut-Heap)});
+                1000.f*(Cut-Heap),C.RutMm});
         }
         Mesh.Connect(Width);
     }
@@ -365,7 +366,8 @@ FMiniRallyRoad::FContact FMiniRallyRoad::Contact(const FVector& WorldCm) const
     const float Fraction=float(Col-J);
     FReadScopeLock Guard(GripLock);
     const auto* Cell=Published.GetData()+Point.Row*Width+J;
-    return {FMath::Lerp(Cell[0].Grip,Cell[1].Grip,Fraction),FMath::Lerp(Cell[0].WearMm,Cell[1].WearMm,Fraction)};
+    return {FMath::Lerp(Cell[0].Grip,Cell[1].Grip,Fraction),FMath::Lerp(Cell[0].WearMm,Cell[1].WearMm,Fraction),
+        FMath::Lerp(Cell[0].RutMm,Cell[1].RutMm,Fraction)};
 }
 
 void FMiniRallyRoad::Stamp(int Row,double Offset,float Work)

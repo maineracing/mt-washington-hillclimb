@@ -72,7 +72,7 @@ float FWheelProfile::MotorForce(float Torque) const
     return ((Steering.Full<Steering.Rest)!=InvertForce) ? -Torque : Torque;
 }
 
-bool FWheelProfile::Save(const FString& Path) const
+TSharedRef<FJsonObject> FWheelProfile::ToJson() const
 {
     auto Data=MakeShared<FJsonObject>();
     auto Put=[&](const FString& Key, const FWheelRange& R) {
@@ -95,6 +95,12 @@ bool FWheelProfile::Save(const FString& Path) const
     Data->SetBoolField(TEXT("invertForce"),InvertForce);
     for (int32 I=0; I<Count; ++I)
         Data->SetNumberField(FString::Printf(TEXT("button%d"),I),Buttons[I]);
+    return Data;
+}
+
+bool FWheelProfile::Save(const FString& Path) const
+{
+    const auto Data=ToJson();
     FString Json;
     const FString Temp=Path+TEXT(".tmp");
     return FJsonSerializer::Serialize(Data,TJsonWriterFactory<>::Create(&Json)) &&

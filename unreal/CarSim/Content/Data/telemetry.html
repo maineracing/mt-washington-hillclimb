@@ -231,11 +231,13 @@ function parseSession(name,csv,jsonl='',trim=false){
   }
   for(const r of session.runs){
     const n=r.raw.length;
-    const numeric=keys.filter(k=>k!=='profile'&&k!=='venue'&&!k.endsWith('_surface'));
+    const numeric=keys.filter(k=>k!=='profile'&&k!=='venue'&&k!=='ffb_source'&&!k.endsWith('_surface'));
     for(const k of numeric)r.c[k]=new Float64Array(n);
     r.ground=[];
     for(let i=0;i<n;i++){
       const row=r.raw[i].split(',');
+      const mode=row[col.ffb_source];
+      if(mode==='virtual'||mode==='g920')r.feedback=mode;
       for(const k of numeric){
         const v=row[col[k]];
         r.c[k][i]=v!=='' && finite(+v)?+v:NaN;

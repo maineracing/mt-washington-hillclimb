@@ -5,8 +5,8 @@ param(
     [switch] $RallyKit,
     [switch] $StagePreview,
     [switch] $StageLab,
-    [ValidateSet('venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types', 'menu', 'tire_effects', 'rally_stage', 'physics', 'grip_front', 'grip_rear', 'grip_brake', 'grip_loose', 'hill_gravel_audio', 'hill_sound')]
-    [string[]] $Tests = @('venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types')
+    [ValidateSet('venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'snow_handbrake', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types', 'menu', 'tire_effects', 'rally_stage', 'physics', 'grip_front', 'grip_rear', 'grip_brake', 'grip_loose', 'hill_gravel_audio', 'hill_sound')]
+    [string[]] $Tests = @('venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'snow_handbrake', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types')
 )
 
 $ErrorActionPreference = 'Stop'

@@ -70,7 +70,9 @@ On the virtual hill course, cross the edge of the pavement at moderate speed. Lo
 
 After a drive, open **F2** in the garage. **Peak sent** shows the highest force the game successfully requested from the driver since the panel was last closed, as a percentage of the full output range. The reading resets when you close the panel or switch devices. Actual torque at the rim depends on the wheel and its driver settings.
 
-Steering weight increases with road speed and front tire load. Front slip and loose surfaces reduce centering. This is a steering feel model based on vehicle telemetry. Driver-side centering may still be present when game feedback is off.
+Steering weight increases with road speed and front tire load. The rim lightens as combined front tire force approaches available grip while turning. A slide with more slip at the rear adds a small, progressive pull toward the direction the tail moves. On Mini Rally, crossing a groove or displaced ridge gives a short pulse. A steady groove softens the gravel rumble. Fast suspension compression produces a stronger kick than slow body roll. Road feel at zero mutes these road effects and leaves the steering cues active.
+
+To review a test, enable Pro logging and press **Page Up** at turn-in. In the [telemetry viewer](../../docs/telemetry.md), use **Custom** to plot `ffb_command` on the driver run and `FL_tire_load_N` on the physics run. Check centering first at 5% on the Dynamics Pad. Then use the 670 HP car on Circuit and try a progressively tighter turn, followed by a gentle throttle exit. Use Mini Rally for gravel, grooves and impacts. Record which direction the rear moved, whether the cue helped and whether any impact obscured the steering. Driver-side centering can still be present when game feedback is off.
 
 Only the G920 steering X axis receives forces. The game requests exclusive foreground access to the wheel while driving with feedback enabled. If this fails, it falls back to input alone. Check the feedback row in **F2**, close other wheel apps, check G HUB and the wheel power supply, then save to retry.
 
@@ -106,6 +108,8 @@ The game and editor share the current Windows user's `%LOCALAPPDATA%\CarSim\Save
 Use `-Tests rally_brake` to compare the same gravel turn on Dirt tires while coasting and with a 0.30 s pull at each handbrake setting. The report compares rear slip and heading change and checks that rotation settles after release. The simulated wheel test covers handbrake binding, disconnect and loading older profiles.
 
 Use `-Tests brake_turn` to compare both cars in left and right turns on dry soil and packed snow. Each run starts at 14 m/s with Dirt tires, Sport balance, Auto brake bias and both assists off. The test compares coasting with a 0.30 s handbrake pull and a 0.45 s full pedal press. See the [matched runs](../../docs/loose-braking.md) for wheel lock, heading, direction of travel, peak rear slip, left/right symmetry and recovery after release.
+
+Use `-Tests snow_handbrake -ProTelemetry` for a [longer Firm pull on packed snow](../../docs/loose-braking.md#firm-handbrake-on-packed-snow). It uses the Snow & Ice suspension, 58/42 bias, Sport balance and both assists off. The test checks that both rear wheels stop turning, their animation angles stay fixed, the fronts keep rolling and the car rotates into the bend and recovers after release.
 
 Use `-Tests rally_balance` to repeat a 50 km/h turn with lift-off, throttle and a longer 0.65 s handbrake pull on gravel and soil. The test measures peak rear tire slip, heading change, exit speed and residual yaw rate on all three tire types.
 

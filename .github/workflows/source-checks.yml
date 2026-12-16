@@ -20,6 +20,10 @@ jobs:
           node venue-importers/rallykit/test.mjs
       - name: Test driving telemetry and event detection
         run: node scripts/test_telemetry.mjs
+      - name: Check public source and packaged data
+        run: python -B scripts/check_public.py
+      - name: Check driving suite coverage and telemetry validation
+        run: python -B scripts/test_driving_suite.py
       - name: Verify the external stage importer
         run: python venue-importers/rally-stage/test_stage.py
       - name: Validate the base venue registry and route schema

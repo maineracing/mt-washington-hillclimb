@@ -111,6 +111,19 @@
     "meaning": "The slopes multiply excess speed within each interval. The front resists initial extension more strongly than the rear. Front rebound relief starts at 0.375 times spring force divided by the native damper coefficient, bounded between 0.12 and 0.50 m/s. Rear relief stays at 0.50 m/s. Net support can reach zero. The compliant hill car uses its own curve.",
     "evidence": "The first knee follows the hill-car assumption. Other values are Lab tuning estimates selected using heave, pitch, vertical acceleration and per-wheel support on 25, 50 and 75 mm simulated obstacles at 120, 240 and 480 Hz. No measured damper curves were available."
   },
+  "race_end_travel": {
+    "status": "assumed",
+    "model": "progressive_compression_v1",
+    "scope": "670 HP car with compliant suspension, all venues",
+    "fast_bump_knee_m_s": 1.75,
+    "fast_bump_slope_increment": 0.8,
+    "stop_stroke_limit_cm": 5.0,
+    "stop_stroke_fraction_limit": 0.25,
+    "stop_rate_factor": 4.0,
+    "stop_damping_factor": 1.0,
+    "meaning": "The fast compression branch adds 0.8 of the native damper coefficient above 1.75 m/s to the existing 0.12 slope. The stop adds a rising wheel rate over at most the final 50 mm. At full engagement its tangent rate is four times the main wheel rate. The remaining deflection approximates tire and mount compliance after travel runs out.",
+    "evidence": "Simulation assumptions tested in benchmarks/landing-recovery.md at 120, 240 and 480 Hz. No measured shock dyno, bump rubber, tire carcass or mount data. No independent wheel mass or failure model."
+  },
   "reference_geometry": {
     "status": "illustrative_asset_reference_not_verified_real_car",
     "wheelbase_cm": 267.5,
