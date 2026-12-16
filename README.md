@@ -1,6 +1,6 @@
 # Mt Washington Hillclimb
 
-**[Play in Browser](https://mount-washington-hillclimb.maineracing.chatgpt.site/)** · [Contribute to the browser game](browser/README.md) · [All platforms](platforms/README.md)
+**[Play in Browser](https://mount-washington-hillclimb.maineracing.chatgpt.site/)** · [Contribute to the browser game](browser/README.md) · [All platforms](platforms/README.md) | [Race notebook and telemetry](vehicle-lab/README.md)
 
 Drive the **Hill Climb Car** from the Toll House to the summit of Mount Washington. Race the clock on the Auto Road, practice individual sectors, or tune the suspension and brakes in the garage and compare setups on the test pad.
 
