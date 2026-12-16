@@ -13,8 +13,8 @@ if [ ! -f "$share/vehicle-lab-sync-v1" ]; then
     exit 1
 fi
 mkdir -p "$dest/scripts" "$dest/web"
-cp scripts/notebook.py scripts/lab_sync.py "$dest/scripts/"
-cp web/telemetry.html "$dest/web/"
+cp scripts/notebook.py scripts/lab_sync.py scripts/telemetry_report.py "$dest/scripts/"
+cp web/telemetry.html web/replay.js web/drive_review.js "$dest/web/"
 cp "Open Race Notebook.command" "$dest/"
 chmod +x "$dest/Open Race Notebook.command"
 cd "$dest"

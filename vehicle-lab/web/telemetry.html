@@ -284,11 +284,13 @@ function parseSession(name,csv,jsonl='',trim=false){
   }
   for(const r of session.runs){
     const n=r.raw.length;
-    const numeric=keys.filter(k=>k!=='profile'&&k!=='venue'&&k!=='ffb_source'&&!k.endsWith('_surface'));
+    const numeric=keys.filter(k=>k!=='impacts'&&k!=='profile'&&k!=='venue'&&k!=='ffb_source'&&!k.endsWith('_surface'));
     for(const k of numeric)r.c[k]=new Float64Array(n);
+    r.hits=[];
     r.ground=[];
     for(let i=0;i<n;i++){
       const row=r.raw[i].split(',');
+      r.hits.push(row[col.impacts]||"");
       const mode=row[col.ffb_source];
       if(mode==='virtual'||mode==='g920')r.feedback=mode;
       for(const k of numeric){
@@ -398,6 +400,44 @@ function prepare(r){
     if(r.session.legacy && at('RL_brake_Nm',i)>2000 && at('RR_brake_Nm',i)>2000 &&
        !(at('RL_brake_Nm',i-1)>2000 && at('RR_brake_Nm',i-1)>2000) && c.kmh[i]>5)
       add(i,'torque','High rear torque');
+  }
+  // A callback belongs to the next written sample. Group sustained contacts by object.
+  const recent=new Map(), hitTimes=[];
+  let start=0;
+  for(let i=0;i<n;i++){
+    const t=c.time[i];
+    if(i && t-c.time[i-1]>.12){start=i;recent.clear()}
+    for(const entry of r.hits[i].split(';')){
+      const [id,impulse,x,y,z,stamp]=entry.split('|');
+      if(!id || ![impulse,x,y,z,stamp].every(v=>v && finite(+v)))continue;
+      hitTimes.push(t);
+      const last=recent.get(id);
+      recent.set(id,t);
+      if(t-last<.15)continue;
+      const part=(+x>.5?'Front':+x<-.5?'Rear':'Center')+(+y<-.25?' left':+y>.25?' right':'');
+      const k=c.kmh, before=i>start?k[i-1].toFixed(1):'?';
+      let low=k[i];
+      for(let j=i+1;j<n && c.time[j]-t<=.050001;j++)low=Math.min(low,k[j]);
+      const object=id.replace('ForestTrunks','Tree').replace('ForestBoulders','Boulder').replace('ForestGate','Gate');
+      add(i,'impact','Hit · '+object+' · '+part+' · '+impulse+' N·s · '+before+' → '+low.toFixed(1)+' km/h (50 ms min)');
+      r.lastMove=Math.max(r.lastMove,i);
+    }
+  }
+  // Walk back from the first near-stop sample to the most recent qualifying speed.
+  let armed=true;
+  for(let i=1;i<n;i++){
+    if(c.kmh[i]>=25)armed=true;
+    if(!armed || c.kmh[i]>7)continue;
+    for(let j=i-1;j>=0 && c.time[i]-c.time[j]<=.200001;j--){
+      if(c.time[j+1]-c.time[j]>.12)break;
+      if(c.kmh[j]-c.kmh[i]<25)continue;
+      armed=false;
+      if(hitTimes.some(t=>t>=c.time[j]-.05 && t<=c.time[i]+.10))break;
+      const reason=r.session.header.split(',').includes('impacts')?'no recorded impact':'impact data unavailable';
+      add(i,'stop','Abrupt stop · '+reason+' · '+c.kmh[j].toFixed(1)+' → '+c.kmh[i].toFixed(1)+' km/h');
+      r.lastMove=Math.max(r.lastMove,i);
+      break;
+    }
   }
   r.events.sort((a,b)=>a.i-b.i);
   r.route=r.route && c.route[n-1]-c.route[0]>5;
@@ -571,6 +611,7 @@ function choose(){
     ...A.events.map((e,i)=>new Option(fmt(A.c.time[e.i],2)+' s  ·  '+e.label,String(i))));
   $('events').replaceChildren(...A.events.slice(0,160).map((e,i)=>{
     const b=row('button',e.label+'  '+fmt(A.c.time[e.i],1)+' s',e.type==='mark'?'b':'');
+    if(e.type==='stop'||e.type==='impact')b.style.color=e.type==='stop'?'#ff6276':'#ffbc68';
     b.onclick=()=>jump(i);return b;
   }));
   if(!A.events.length)$('events').append(row('span','No braking, jump or marker events in this run.','sub'));
@@ -615,6 +656,7 @@ function setAxis(){
     A.c.delta[i]=A.c.time[i]-(B.c.time[j-1]+f*(B.c.time[j]-B.c.time[j-1]));
   }
   reset(true);
+  window.dispatchEvent(new Event('drive-axis'));
 }
 function reset(initial=false){
   lo=A.x[0];hi=Math.max(lo+.01,A.x.at(-1));
@@ -654,6 +696,7 @@ function jump(i){
   hoverEvent=i;$('event').value=i;cursor=A.x[e.i];pinned=true;
   const span=unit==='s'?1.6:30;
   zoom(cursor-span,cursor+span*2);
+  window.dispatchEvent(new Event('drive-sample'));
   const chip=$('events').children[i];
   if(chip)$('events').scrollLeft=chip.offsetLeft-$('events').offsetLeft-15;
 }
@@ -715,9 +758,13 @@ function traces(){
     text(g,fmt(lo+(hi-lo)*j/count,hi-lo>100?0:hi-lo>10?1:2)+unit,x,h-13,muted,j===count?'right':'center');
   }
   for(const e of A.events){
-    if(!['mark','land','lever','brake','torque'].includes(e.type))continue;
+    if(!['impact','stop','mark','land','lever','brake','torque'].includes(e.type))continue;
     const v=A.x[e.i];if(v<lo||v>hi)continue;
     const x=atX(v);
+    if(e.type==='impact'||e.type==='stop'){
+      const color=e.type==='stop'?'#ff6276':'#ffbc68';
+      line(g,x,0,x,bottom-4,color);dot(g,x,6,color);continue;
+    }
     line(g,x,0,x,bottom-4,e.type==='mark'?'#ffbc6888':'#ffbc6828');
     if(e.type==='mark')dot(g,x,6,amber);
   }
@@ -776,6 +823,7 @@ function traces(){
   backdrop.getContext('2d').drawImage(plot,0,0);
 }
 function cursorLayer(){
+  window.dispatchEvent(new Event('drive-cursor'));
   if(!backdrop?.width||!backdrop.height||!plot.clientWidth||!plot.clientHeight)return;
   const [g,w,h]=ctx(plot);
   g.drawImage(backdrop,0,0,w,h);
@@ -1048,6 +1096,7 @@ async function revisit(note){
   refresh(first.r,second?.r||null);
   reset();
   cursor=A.x[first.i];pinned=true;cursorLayer();
+  window.dispatchEvent(new Event('drive-sample'));
   statusNote(!second&&note.links.length===2?'Showing A only. Open the comparison recording to restore B.':'');
   plot.scrollIntoView({block:'center'});
 }

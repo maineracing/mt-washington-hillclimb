@@ -10,9 +10,9 @@ import re
 import sqlite3
 import sys
 import webbrowser
+from telemetry_report import TEMPLATE as VIEWER, viewer_page
 from lab_sync import DRIVER, RECORDING, Sync, pair
 
-VIEWER = Path(__file__).resolve().parents[1] / "web/telemetry.html"
 FORMAT = "vehicle-lab-notes-v1"
 LOG = DRIVER
 LIMIT = 16 * 1024 * 1024
@@ -114,8 +114,8 @@ class Handler(BaseHTTPRequestHandler):
         sync = getattr(self.server, "sync", None)
         try:
             if self.path == "/":
-                page = VIEWER.read_bytes().replace(b'<body>', b'<body data-notebook="sqlite">')
-                return self.reply(page.replace(b"connect-src 'none'", b"connect-src 'self'"), "text/html")
+                page = viewer_page().replace('<body>', '<body data-notebook="sqlite">')
+                return self.reply(page.replace("connect-src 'none'", "connect-src 'self'").encode(), "text/html")
             if self.path == "/api/sync":
                 return self.reply(sync.status if sync else {"state": "Local only"})
             if self.path == "/api/notes":

@@ -404,10 +404,11 @@ void ACarPawn::ApplySetup(){
     GetMesh()->SetUseCCD(Road || OnRally());
     M->SetUseAutomaticGears(UseAuto);
     AxleScrub = FVector2f::ZeroVector;
+    GetMesh()->SetAllBodiesNotifyRigidBodyCollision(true);
     if (TireEffects) TireEffects->ResetEffects();
     if (DrivingAudio)
     {
-        GetMesh()->SetAllBodiesNotifyRigidBodyCollision(true);
+
         DrivingAudio->ResetContacts();
     }
     M->SetTargetGear(bReverse?-1:1,true);
@@ -784,6 +785,20 @@ void ACarPawn::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveC
     bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
 {
     Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
+
+    if (MyComp == GetMesh() && !bSetupOpen && !TelemetryPath.IsEmpty() && Other != this)
+    {
+        FString ObjectId = GetNameSafe(Other) + FString(TEXT("/")) + GetNameSafe(OtherComp);
+        if (Hit.Item >= 0) ObjectId.Appendf(TEXT("#%d"), Hit.Item);
+        for (TCHAR& Ch : ObjectId)
+            if (!FChar::IsAlnum(Ch) && !FString(TEXT("_-/#.")).Contains(FString::Chr(Ch))) Ch = '_';
+        const FVector PointM = GetActorTransform().InverseTransformPosition(HitLocation)*.01;
+        const FString Entry = FString::Printf(TEXT("%s|%.3f|%.2f|%.2f|%.2f|%.4f;"),
+            *ObjectId, NormalImpulse.Size()*.01, PointM.X, PointM.Y, PointM.Z,
+            double(GetWorld()->GetTimeSeconds()));
+        DrivingHits += Entry;
+        if (bLogEveryFrame) PhysicsHits += Entry;
+    }
     if (DrivingAudio && MyComp == GetMesh() && !bSetupOpen)
         DrivingAudio->ChassisImpact(NormalImpulse.Size() / VehicleMassKg);
 }
@@ -794,7 +809,7 @@ void ACarPawn::RecordControlChange(){
 }
 void ACarPawn::WriteSetupEvent(){
     if(TelemetryPath.IsEmpty())return;
-    LogLastTime=-1.;
+    LogLastTime=-1.; DrivingHits.Reset(); PhysicsHits.Reset();
     LogDistanceM=0.;
     FlushTelemetry();
     auto Event=MakeShared<FJsonObject>();Event->SetNumberField(TEXT("simulation_time_s"),GetWorld()?GetWorld()->GetTimeSeconds():0);

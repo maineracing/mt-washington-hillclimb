@@ -389,6 +389,7 @@ public:
     void RecordControlChange();
     float Throttle=0,Brake=0,Steering=0;
     FString TelemetryPath;
+    FString DrivingHits, PhysicsHits;
     void MarkTelemetry();
     void ReviewTelemetry();
     void ShowTelemetryFolder();

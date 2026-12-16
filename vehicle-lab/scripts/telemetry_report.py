@@ -9,6 +9,15 @@ from pathlib import Path
 TEMPLATE = Path(__file__).resolve().parents[1] / "web/telemetry.html"
 
 
+def viewer_page():
+    """Embed the local replay and clip controls in the viewer and standalone reports."""
+    page = TEMPLATE.read_text(encoding="utf-8")
+    scripts = "\n".join(TEMPLATE.with_name(name).read_text(encoding="utf-8")
+                        for name in ("replay.js", "drive_review.js"))
+    page = page.replace("connect-src 'none'", "media-src blob:; connect-src 'none'")
+    return page.replace("</body>", "<script>\n" + scripts + "\n</script></body>")
+
+
 def build_report(csv_path, output, revision=None, compare=None, start=None, landing=False, road=False, wheel=False):
     if csv_path.suffix.lower() != ".csv" or output.suffix.lower() != ".html":
         raise ValueError("Expected a driving CSV and an HTML destination")
@@ -18,7 +27,7 @@ def build_report(csv_path, output, revision=None, compare=None, start=None, land
         csv_path = csv_path.with_name(csv_path.name[:-len(".physics.csv")])
     if not csv_path.is_file():
         raise FileNotFoundError(csv_path)
-    page = TEMPLATE.read_text(encoding="utf-8")
+    page = viewer_page()
     if revision is not None:
         page = page.replace('data-pick=""', f'data-pick="{int(revision)}"')
     if compare is not None:

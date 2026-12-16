@@ -51,6 +51,9 @@ class NotebookTests(unittest.TestCase):
         for marker in (FORMAT, 'data-wheel="yes"', 'Feedback:', 'Support:', 'id="capture"'):
             self.assertIn(marker, page)
         self.assertNotIn('data-notebook="sqlite"', page)
+        self.assertIn('id="replayScene"', page)
+        self.assertIn('id="clipMarker"', page)
+        self.assertIn("media-src blob:; connect-src 'none'", page)
 
     def test_wheel_preference(self):
         active = self.folder / "active.txt"

@@ -149,3 +149,22 @@ function audit(baseDir, name) {
   console.log('PASS',name,steps.size,'solver samples and',links,'driver links')
 }
 if (process.argv[2])for(const name of ['brake_turn','brake_turn_lab'])audit(process.argv[2],name)
+
+const impact='Road/ForestTrunks#3|9000|1.2|-0.5|0|0.1;'
+function incidents(speeds, hits={}, rate=20, legacy=false){
+  const samples=speeds.map((v,i)=>({...row(i),time_s:i/rate,vx_m_s:v,speed_m_s:v,
+    ...(rate===120?{step:i}:{}),...(legacy?{}:{impacts:hits[i]||''})}))
+  return parseSession('test.csv',csv(samples),setup).runs.flatMap(r=>r.events.filter(e=>['impact','stop'].includes(e.type)))
+}
+for(const hz of [20,120]){
+  const hit=incidents([20,20,0,0],{2:impact,3:impact},hz)
+  assert.equal(hit.length,1)
+  assert.match(hit[0].label,/Tree#3.*Front left.*9000/)
+  assert.equal(incidents([20,20,0,0],{},hz)[0].type,'stop')
+  assert.equal(incidents([20,20,0,0],{3:impact},hz).length,1)
+  assert.equal(incidents([20,20,19,18],{1:impact+impact.replace('Trunks','Gate')},hz).length,2)
+}
+assert.match(incidents([20,0],{},20,true)[0].label,/unavailable/)
+assert.equal(incidents([20,0],{},2).length,0)
+assert.equal(incidents(Array.from({length:41},(_,i)=>20-i*.5)).length,0)
+console.log('PASS impacts and unexplained stops')

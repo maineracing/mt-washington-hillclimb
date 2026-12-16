@@ -75,3 +75,5 @@ node scripts/test_telemetry.mjs
 sh -n "Open Race Notebook.command"
 sh -n "Connect Mac.command"
 ```
+
+See [video and replay](docs/drive-review.md) and [impact markers](docs/impact-telemetry.md). Run python -B scripts/test_drive_review.py with a local Chromium browser for a synthetic video check.

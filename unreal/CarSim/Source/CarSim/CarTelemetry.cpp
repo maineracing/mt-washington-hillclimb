@@ -38,7 +38,7 @@ void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
             Buffer.Appendf(TEXT(",%s_road_grip,%s_wear_mm"),W,W);
         for(const TCHAR* W:{TEXT("FL"),TEXT("FR"),TEXT("RL"),TEXT("RR")})
             Buffer.Appendf(TEXT(",%s_trace_hit,%s_trace_compression_cm"),W,W);
-        Buffer+=TEXT(",FL_pre_bar_N,FR_pre_bar_N");
+        Buffer+=TEXT(",FL_pre_bar_N,FR_pre_bar_N,impacts");
         Buffer+=TEXT("\n");
     }
     FSample S;
@@ -89,6 +89,11 @@ void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
         for(int I=0;I<2;++I){
             Buffer+=TEXT(",");
             if(S.Wheels[I].PreBarN>=0.f)Buffer.Appendf(TEXT("%.3f"),S.Wheels[I].PreBarN);
+        }
+        Buffer+=TEXT(",");
+        if(Samples.IsEmpty()){
+            Buffer+=Car.PhysicsHits;
+            Car.PhysicsHits.Reset();
         }
         Buffer+=TEXT("\n");
         if(S.Marker && S.Marker==Car.PhysicsMarkerPending) {
@@ -152,7 +157,7 @@ void ACarPawn::StartTelemetry()
     for(const TCHAR* Corner:{TEXT("FL"),TEXT("FR"),TEXT("RL"),TEXT("RR")})
         for(const TCHAR* Field:{TEXT("wheel_m_s"),TEXT("slip_ratio"),TEXT("slip_deg"),TEXT("compression_cm"),TEXT("surface")})
             Telemetry.Appendf(TEXT(",%s_%s"),Corner,Field);
-    Telemetry+=TEXT(",ffb_source,ffb_turn,ffb_front_use,ffb_rear_slip_deg,ffb_grip,ffb_counter,ffb_rut_mm,ffb_groove,ffb_impact,ffb_road,ffb_limit_pct,ffb_command,ffb_motor_request,ffb_api_ok\n");
+    Telemetry+=TEXT(",ffb_source,ffb_turn,ffb_front_use,ffb_rear_slip_deg,ffb_grip,ffb_counter,ffb_rut_mm,ffb_groove,ffb_impact,ffb_road,ffb_limit_pct,ffb_command,ffb_motor_request,ffb_api_ok,impacts\n");
     bLogEveryFrame=FParse::Param(FCommandLine::Get(),TEXT("CarLogEveryFrame"));
     const FString Dir=FPaths::ProjectSavedDir()/TEXT("Telemetry");
     IFileManager::Get().MakeDirectory(*Dir,true);
@@ -239,6 +244,9 @@ void ACarPawn::AppendDrivingChannels()
     } else
 #endif
         Telemetry+=TEXT(",off,,,,,,,,,,,,,");
+    Telemetry+=TEXT(",");
+    Telemetry+=DrivingHits;
+    DrivingHits.Reset();
     Telemetry+=TEXT("\n");
 }
 
