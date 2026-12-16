@@ -9,10 +9,11 @@ const panel=$('panel'),engine=new Engine()
 const keys=new Set(),touch=new Map()
 const views=['chase','far','bumper']
 let scene,run,road,hero,mode='menu',camera=0,sound=true,previous=0,accum=0,notice='',until=0
-let pad=null,attempt=null,lastHUD=0,level='easy'
+let pad=null,attempt=null,lastHUD=0,level='easy',autoRejoinUntil=0
 const levels=Object.keys(modes)
 const penaltyLabel='+'+recoverySeconds+' s'
 const rule=recoveryLimit+' rejoins ('+penaltyLabel+' each) · DNF on the fifth'
+const recoveryHelp='The car rejoins automatically if you go completely off the road, hit a barrier hard or get stuck off-road. Light scrapes are free. Automatic and manual rejoins share the same limit once the clock starts.'
 $('rule').textContent=rule
 const bestKey=id=>id==='easy'?'mw.best.1':'mw.best.1.'+id
 const bests={easy:[],medium:[],hard:[]}
@@ -94,7 +95,7 @@ function menu(){
 function start(n){
   panel.close();clearControls()
   attempt=n?null:beginAttempt(level)
-  run=new Run(road,n,level);mode='race';accum=previous=until=lastHUD=0
+  run=new Run(road,n,level);mode='race';accum=previous=until=lastHUD=autoRejoinUntil=0
   document.body.className='race';$('hud').hidden=false
   $('stage').textContent=n?'Practice · '+names[n]:'Toll House'
   $('raceLevel').textContent=n?modes[run.level].label:modeTitle(run.level)
@@ -121,14 +122,14 @@ function guide(){
   dialog('Controls',[
     ['Accelerate / brake','W / S  ·  ↑ / ↓'],['Steer','A / D  ·  ← / →'],['Camera','C'],['Rejoin ('+penaltyLabel+')','E'],['Restart','R'],['Pause','Esc / P'],['Sound','M']
   ].map(([name,bind])=>'<div class="row">'+name+'<span>'+bind+'</span></div>').join('')+
-    '<p><strong>'+rule+'.</strong> Only using Rejoin after the clock starts counts. Drive back onto the road yourself to avoid a penalty.</p>'+
-    '<p>Select difficulty on the title screen with left and right or the bumpers. Medium halves steering help. Hard gives you almost full control and removes automatic centering. If you hit the edge, steer back and accelerate or rejoin.</p><p><strong id="padState">Connect a controller and press a button.</strong></p><p>Steer with the left stick. Accelerate with RT / R2 and brake with LT / L2. Y / △ changes cameras, D-pad up rejoins, X / □ restarts and Menu / Options pauses.</p><p>Use the D-pad and A / × in menus. For initials, cycle letters with left and right, then advance with A / ×.</p>',
+    '<p><strong>'+rule+'.</strong> '+recoveryHelp+'</p>'+
+    '<p>Select difficulty on the title screen with left and right or the bumpers. Medium halves steering help. Hard gives you almost full control and removes automatic centering.</p><p><strong id="padState">Connect a controller and press a button.</strong></p><p>Steer with the left stick. Accelerate with RT / R2 and brake with LT / L2. Y / △ changes cameras, D-pad up rejoins, X / □ restarts and Menu / Options pauses.</p><p>Use the D-pad and A / × in menus. For initials, cycle letters with left and right, then advance with A / ×.</p>',
     [['Back',mode==='paused'?pause:close,'primary']])
 }
 function pause(){
   if(!['race','paused'].includes(mode))return
   mode='paused';engine.silence();clearControls()
-  dialog('Paused','<p>'+(run.start?modes[run.level].label:modeTitle(run.level))+'</p><p>'+names[run.start]+' to '+names[run.end]+' · '+time(run.elapsed)+'</p><p>'+offStatus()+'</p>',
+  dialog('Paused','<p>'+(run.start?modes[run.level].label:modeTitle(run.level))+'</p><p>'+names[run.start]+' to '+names[run.end]+' · '+time(run.elapsed)+'</p><p>'+offStatus()+'</p><p class="scoreHelp">'+recoveryHelp+'</p>',
     [['Resume',resume,'primary'],['Restart',()=>start(run.start)],['Controls',guide],['Main menu',menu]])
 }
 function resume(){
@@ -142,7 +143,7 @@ function finish(){
     const stage=run.start?'sector':'climb'
     dialog('DNF · Wheel damage',
       '<div class="damage">Did not finish · '+modes[run.level].label+'</div>'+
-      '<p>After five timed rejoins, a bent wheel ended your run. Drive back onto the road yourself to save your rejoins.</p>'+
+      '<p>A bent wheel ended your run. You used all four rejoins and needed a fifth.</p>'+
       '<p>No score recorded. Restart the '+stage+' with a repaired car.</p>',
       [['Restart '+stage,()=>start(run.start),'primary'],['Main menu',menu]])
     return
@@ -169,6 +170,8 @@ function tell(msg,seconds=2){
 }
 function rejoin(){
   if(mode!=='race')return
+  // A button press arriving just after the car resets is the same incident.
+  if(!run.off&&performance.now()<autoRejoinUntil)return
   run.recover()
   if(run.dnf){finish();return}
   if(run.next===run.start)tell('Rejoined · No penalty',1.4)
@@ -335,7 +338,7 @@ function updateHUD(now){
     const note=road.note(s,v)
     const warn=note&&note.speed<v*3.6&&note.dist<Math.max(25,v*2.6)
     $('note').classList.toggle('alert',!!warn)
-    $('note').textContent=run.off?'Gravel':note&&s+note.dist<gates[end]?
+    $('note').textContent=run.stuckTime>.25?'Stuck · Auto rejoin soon':run.off?'Gravel':note&&s+note.dist<gates[end]?
       note.dir+' '+note.dist+' m  ·  '+note.speed+' km/h':''
     map()
   }
@@ -346,11 +349,15 @@ function frame(now){
   if(mode!=='race')return
   accum+=previous?clamp((now-previous)*.001,0,.2):0
   previous=now
-  const next=run.next
+  const next=run.next,rejoins=run.recoveries
   while(accum>=1/120){
     run.step(1/120,gas,brake,steer);accum-=1/120
   }
-  if(run.next!==next){
+  if(run.dnf){finish();return}
+  if(run.recoveries!==rejoins){
+    autoRejoinUntil=performance.now()+1000
+    tell('Auto rejoin '+penaltyLabel+' · '+run.recoveries+'/'+recoveryLimit,2)
+  }else if(run.next!==next){
     if(next===run.start)tell('Go!',.75)
     else{
       $('stage').textContent=names[next]

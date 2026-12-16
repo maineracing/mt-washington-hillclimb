@@ -72,6 +72,46 @@ for(const level of ['easy','medium','hard'])for(const start of [0,2]){
 }
 console.log('Only five-second rejoins count. The fifth ends the run.')
 
+for(const level of ['easy','medium','hard'])for(const start of [0,2]){
+  const r=new Run(road,start,level)
+  const hitShoulder=side=>{
+    r.d=side*(road.point(r.s).w+1.16)
+    r.step(dt,0,0,0)
+  }
+  // An incident before the timer starts cannot cost a rejoin.
+  r.s=gates[start]-2
+  r.d=road.point(r.s).w+1.16;r.v=20;r.heading=.35
+  r.step(dt,0,0,0)
+  assert.ok(!r.off&&r.penalty===0&&r.recoveries===0)
+  r.s=gates[start]+100;r.next=start+1
+  for(const side of [-1,1]){
+    const before=r.elapsed,count=r.recoveries
+    hitShoulder(side)
+    assert.equal(r.recoveries,count+1)
+    assert.equal(r.elapsed,before+dt+5)
+    assert.ok(r.d===0&&r.v===0&&!r.contact&&!r.off)
+  }
+  const width=road.point(r.s).w
+  // A brief stop and a second stall must not accumulate across trips.
+  r.d=width+.15
+  for(let i=0;i<120;i++)r.step(dt,0,1,0)
+  r.d=0;r.step(dt,0,1,0)
+  r.d=-width-.15
+  for(let i=0;i<120;i++)r.step(dt,0,1,0)
+  assert.equal(r.recoveries,2)
+  for(let i=0;i<240;i++)r.step(dt,0,1,0)
+  assert.ok(r.recoveries===3&&r.penalty===15&&!r.off)
+  r.recover()
+  assert.ok(r.recoveries===4&&r.penalty===20&&!r.dnf)
+  hitShoulder(1)
+  assert.ok(r.dnf&&!r.finished&&r.recoveries===5)
+}
+const scrape=new Run(road)
+scrape.next=1;scrape.s=2;scrape.d=road.point(2).w+.36;scrape.v=12
+scrape.step(dt,0,0,0)
+assert.ok(scrape.contact&&scrape.recoveries===0,'A glancing touch at a gate is free')
+console.log('Major departures and stalls trigger one recovery each, sharing the manual limit')
+
 // Exercise the opening left at full throttle with a real key-sized tap.
 // This checks driver authority independently of the simulated driver's model.
 function openingOffset(direction,level='easy',ticks=360){
@@ -118,8 +158,12 @@ function simulate(start,steering=true,level='easy'){
     assert.ok(run.rpm>=1500&&run.rpm<=9500)
     if(run.s<gates[start])assert.equal(run.elapsed,0)
   }
-  assert.equal(run.recoveries,0)
-  if(!steering)assert.ok(off>0)
+  assert.equal(run.penalty,run.recoveries*5)
+  if(!steering){
+    assert.ok(off>0&&run.dnf&&!run.finished&&run.recoveries===5)
+    return
+  }
+  if(level!=='hard')assert.equal(run.recoveries,0)
   assert.ok(run.finished&&!run.dnf)
   assert.equal(run.s,gates[run.end])
   assert.equal(run.splits.length,start?1:5)
@@ -136,15 +180,15 @@ simulate(0)
 for(let i=1;i<=4;i++)simulate(i)
 simulate(0,false)
 for(const level of ['medium','hard']){
+  simulate(0,false,level)
   for(let i=0;i<=4;i++)simulate(i,true,level)
 }
 const wall=new Run(road,0,'hard')
-for(let i=0;i<1200;i++)wall.step(dt,1,0,0)
-assert.ok(wall.contact&&wall.v===0&&wall.s<150)
+for(let i=0;i<1200&&!wall.recoveries;i++)wall.step(dt,1,0,0)
+assert.ok(wall.recoveries===1&&wall.penalty===5&&wall.v===0&&wall.d===0&&wall.s<12)
 const stoppedAt=wall.s
-for(let i=0;i<240;i++)wall.step(dt,1,0,-Math.sign(wall.d))
-assert.ok(!wall.contact&&wall.s>stoppedAt)
-wall.recover()
+for(let i=0;i<120;i++)wall.step(dt,1,0,0)
+assert.ok(!wall.contact&&wall.s>stoppedAt&&wall.recoveries===1)
 assert.equal(wall.level,'hard')
 const r=new Run(road)
 for(let i=0;i<380;i++)r.step(dt,1,0,0)

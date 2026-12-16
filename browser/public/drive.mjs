@@ -6,6 +6,9 @@ export const wallLength=12
 export const wallInset=1.45 // clearance from asphalt to inside face, in metres
 export const gateOffset=wallInset+.25
 export const atWall=s=>Math.abs(s)<=wallLength||Math.abs(s-gates.at(-1))<=wallLength
+const shoulderDepth=1.15 // metres beyond the asphalt, the whole car is off
+const wallImpactSpeed=3 // outward speed in m/s at the narrower gate barriers
+const stuckSeconds=1.5
 export const names=['Toll House','Lower Forest','Signal Corps','Cragway Turn','Cow Pasture','Summit']
 export const time=t=>[Math.floor(t/60),Math.floor(t%60),Math.floor(t*1000)%1000].map((n,i)=>String(n).padStart(i===2?3:2,'0')).join(':').replace(/:(\d{3})$/,'.$1')
 export function makeRoad(points) {
@@ -64,6 +67,7 @@ export class Run {
   center() {
     this.v=this.d=this.heading=this.steer=this.throttle=this.gear=this.shift=this.acc=this.lateral=0
     this.rpm=1500
+    this.stuckTime=0
     this.off=this.contact=false
   }
   recover() {
@@ -112,24 +116,33 @@ export class Run {
     this.spin+=dt*v/.325
     const damping=tune.alignment*(2.5+Math.min(2,v/15))
     this.heading=clamp(this.heading+dt*((lat-demand)/Math.max(4,v)-damping*this.heading),-.6,.6)
-    this.d+=v*Math.sin(this.heading)*dt
-    const edge=p.w+(atWall(s)?wallInset-1.1:1.15)
+    const sideways=v*Math.sin(this.heading)
+    this.d+=sideways*dt
+    const wall=atWall(s)
+    const edge=p.w+(wall?wallInset-1.1:shoulderDepth)
+    this.off=Math.abs(this.d)>p.w
+    if(this.next>this.start)this.elapsed+=dt
+    // A shallow slide is drivable. Only a full departure, a hard impact
+    // or a sustained off-road stall requires an automatic recovery.
+    this.stuckTime=this.off&&this.v<1?this.stuckTime+dt:0
+    if(this.stuckTime>=stuckSeconds||
+       (Math.abs(this.d)>=edge&&(!wall||Math.sign(this.d)*sideways>=wallImpactSpeed))){
+      this.recover()
+      return
+    }
     if(Math.abs(this.d)>edge){
       this.d=Math.sign(this.d)*edge
       this.heading=0
       if(!this.contact)this.v*=.27
       this.contact=true
     }else if(Math.abs(this.d)<edge-.2)this.contact=false
-    this.off=Math.abs(this.d)>p.w
     // A barrier must not guide the car through a whole sector on the throttle.
     // Steering back onto the road or recovering releases a Hard-mode stop.
     if(this.level==='hard'&&this.contact&&Math.sign(this.d)*steering>=0){
       this.v=0
-      if(this.next>this.start)this.elapsed+=dt
       return
     }
     this.s+=v*Math.cos(this.heading)*dt/Math.max(.68,1-k*this.d)
-    if(this.next>this.start)this.elapsed+=dt
     if(this.s>=gates[this.next]){
       const overshoot=dt*(this.s-gates[this.next])/Math.max(1e-8,this.s-s)
       // The start and finish pillars sit behind the roadside barriers.

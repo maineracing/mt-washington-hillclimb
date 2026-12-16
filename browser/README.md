@@ -23,11 +23,13 @@ git sparse-checkout set browser
 
 ## Drive
 
-Choose a difficulty on the title screen. Easy keeps the original steering assist. Medium halves the cornering help and reduces automatic centering. Hard has minimal cornering help and no automatic centering. Steer back toward the road or rejoin if you get stuck against a barrier.
+Choose a difficulty on the title screen. Easy keeps the original steering assist. Medium halves the cornering help and reduces automatic centering. Hard has minimal cornering help and no automatic centering.
 
 Select **Start climb** and accelerate through the first gate. The gearbox shifts automatically. Tap steering for small corrections and brake before tight bends. Suggested speeds are estimates. **Practice** starts a single timed sector. On touchscreens, hold the steering and pedal buttons.
 
-**Only five-second rejoins count toward a DNF.** Driving back onto the pavement yourself is free. Rejoining before the timer starts is also free. Once the timer starts, each use of Rejoin adds five seconds. The counter turns red at 4/4. A fifth timed rejoin causes wheel damage and a DNF (did not finish). Restart the climb or practice sector to reset the count. A DNF earns no points and cannot replace a personal best.
+**Four timed rejoins are allowed.** Each automatic or manual rejoin adds five seconds after the clock starts. The counter turns red at 4/4. A fifth timed rejoin causes wheel damage and a DNF (did not finish). Restart the climb or practice sector to reset the count. A DNF earns no points and cannot replace a personal best.
+
+Light scrapes and brief slides onto gravel are free. The car automatically returns to the center of the road after a major incident. This happens when its center reaches the outer edge of the shoulder (1.15 m beyond the pavement), it hits a start or finish barrier at 3 m/s or more sideways, or it stays off the pavement below 1 m/s for 1.5 seconds. You can also use Rejoin manually.
 
 | Action | Keyboard | Xbox | PlayStation |
 | --- | --- | --- | --- |
