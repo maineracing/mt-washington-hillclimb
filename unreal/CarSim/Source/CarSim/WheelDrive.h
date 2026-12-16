@@ -8,10 +8,10 @@ namespace WheelDrive
     {
         float LiftTime=0.f, Boost=0.f;
 
-        float Step(float Rpm, float Pedal, bool Response, bool Shifting, float Dt)
+        float Step(float Rpm, float Pedal, bool Response, bool Shifting, float Dt, float Start=2600.f, float Full=5200.f)
         {
             using namespace WheelMath;
-            const float Spool=Ramp(2600.f,5200.f,Rpm);
+            const float Spool=Ramp(Start,Full,Rpm);
             float Demand=Spool*std::max(.75f,Ramp(.1f,.65f,Pedal));
             float Tau=Demand>Boost ? .12f : .32f;
             if(Response) {

@@ -50,6 +50,10 @@ void ACarLabGameMode::Tick(float D){
         WriteLabTest(TestName,Report,Rendered);
         return;
     }
+    if(TestName==TEXT("car_selection")){
+        #include "RoadCarsTest.inl"
+        return;
+    }
     if(TestName.StartsWith(TEXT("suite_"))){TickDrivingSuite(C,D);return;}
 #if PLATFORM_WINDOWS
     if (TestName==TEXT("wheel_input")) {

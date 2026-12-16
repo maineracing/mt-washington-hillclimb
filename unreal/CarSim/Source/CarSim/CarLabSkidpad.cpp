@@ -192,7 +192,7 @@ void ACarPawn::FinishSkidpadTest(bool Completed,const FString& Reason){
     if(bRacePadTest){
         Conditions->RemoveField(TEXT("course_digest_md5"));
         Conditions->SetStringField(TEXT("base_course_digest_md5"),S.ConfigDigest);
-        Conditions->SetStringField(TEXT("active_car"),TEXT("670 HP"));
+        Conditions->SetStringField(TEXT("active_car"),SelectedCarName());
         Conditions->SetNumberField(TEXT("peak_torque_nm"),Movement()->EngineSetup.MaxTorque);
         Conditions->SetNumberField(TEXT("nominal_rear_share"),Movement()->DifferentialSetup.FrontRearSplit);
         Conditions->SetStringField(TEXT("post_lap_pedal"),S.Pulse);

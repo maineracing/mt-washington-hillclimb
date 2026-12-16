@@ -62,8 +62,10 @@ static bool ValidHillGeometry(const ACarHillCourse& Course)
     return true;
 }
 
-static FString HillRecordPath(bool Race, const FString& Key)
+static FString HillRecordPath(bool Race, const FString& Key, ERoadCar Car)
 {
+    if (Race && Car!=ERoadCar::Midnight)
+        return FPaths::ProjectSavedDir()/TEXT("HillClimb")/Key/(FString(RoadCars::Key(Car))+TEXT(".best"));
     if(CornerRoad::Known(Key) && CornerRoad::Enabled())
         return FPaths::ProjectSavedDir()/TEXT("HillClimb")/Key/(FParse::Param(FCommandLine::Get(),TEXT("GravelRide"))?(FParse::Param(FCommandLine::Get(),TEXT("RallyBalance"))?TEXT("RallyBalance1"):TEXT("GravelRide1")):TEXT("CornerMix1"))/(Race?TEXT("Midnight2026.best"):TEXT("Lab.best"));
     if (Key!=FCarVenueRegistry::Get().Base(ECarRouteSource::Hill).Key)
@@ -227,7 +229,8 @@ void ACarPawn::DriveHillRoute(const FCarRoute& Route)
     if (Study.Active() || Tour.Active || SpringComparison.Active) return;
     CancelBench();
     if (HillCourse && HillRouteKey!=Route.Key) LeaveHillClimb();
-    const bool LoadRecord=!HillCourse || CastChecked<UCarMovement>(Movement())->bMidnight2026!=bRaceHill;
+    const bool LoadRecord=!HillCourse || CastChecked<UCarMovement>(Movement())->bMidnight2026!=bRaceHill ||
+        CastChecked<UCarMovement>(Movement())->Handling.Model!=RoadCar;
     if (!HillCourse) {
         bool Found = false;
         if (RallyStage) HillCourse=CarRallyStage::Spawn(GetWorld(),Route);
@@ -271,7 +274,7 @@ void ACarPawn::DriveHillRoute(const FCarRoute& Route)
     }
     if (LoadRecord) {
         HillBest={};
-        if (!bTestMode) HillBest.Load(*HillCourse,HillRecordPath(bRaceHill,HillRouteKey));
+        if (!bTestMode) HillBest.Load(*HillCourse,HillRecordPath(bRaceHill,HillRouteKey,RoadCar));
     }
     bHistoryOpen = bTraceOpen = bSetupOpen = bOnCircuit = bControllerMenuOpen = bDirtPad = false;
     CircuitDriver = ECarCircuitDriver::Human;
@@ -388,7 +391,7 @@ void ACarPawn::UpdateHillClimb(float Delta)
         if (Attempt.Valid(*HillCourse) && (HillBest.Times.IsEmpty() || Hill.Time<HillBest.Times.Last())) {
             Hill.NewBest=true;
             HillBest=MoveTemp(Attempt);
-            Hill.SaveFailed=!bTestMode && !HillBest.Save(*HillCourse,HillRecordPath(bRaceHill,HillRouteKey));
+            Hill.SaveFailed=!bTestMode && !HillBest.Save(*HillCourse,HillRecordPath(bRaceHill,HillRouteKey,RoadCar));
         }
     }
 }

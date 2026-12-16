@@ -90,6 +90,7 @@ void ACarPawn::UpdateGhostLap(float Delta,float Distance,float Length,const FVec
         FString Directory=FPaths::ProjectSavedDir()/TEXT("Ghosts")/FString::Printf(TEXT("%08x"),G.Course);
         if(OnRally() && CornerRoad::Enabled())Directory/=(FParse::Param(FCommandLine::Get(),TEXT("GravelRide"))?(FParse::Param(FCommandLine::Get(),TEXT("RallyBalance"))?TEXT("RallyBalance1"):TEXT("GravelRide1")):TEXT("CornerMix1"));
         if(UsesRaceCar())Directory/=TEXT("midnight26");
+        if(UsesRaceCar())Directory/=RoadCars::Key(RoadCar);
         Directory/=DriverFolder(CircuitDriver);
         if(G.Directory!=Directory){
             G.Directory=Directory;G.SaveFailed=false;

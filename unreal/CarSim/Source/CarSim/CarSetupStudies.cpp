@@ -1,4 +1,5 @@
 #include "CarSetupStudies.h"
+#include "Engine/SkeletalMesh.h"
 #include "CarLab.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"

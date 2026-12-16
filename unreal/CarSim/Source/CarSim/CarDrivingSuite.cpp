@@ -18,7 +18,7 @@ namespace
     // Metres, +X along the approach, +Y right. Keep the proving ground
     // clear of the production level. No changes to the cooked map.
     constexpr double DeckZ=300.;
-    bool MakeDeck(ACarPawn* Car, int GravelSide)
+    bool MakeDeck(ACarPawn* Car, int GravelSide, bool LooseExit)
     {
         UWorld* World=Car->GetWorld();
         auto* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -40,6 +40,7 @@ namespace
             Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
             return true;
         };
+        if(LooseExit)return Strip(-140,240,-150,150,Loose);
         return Strip(-140,-5,-150,150,Paved)
             && Strip(-5,240,-150,0,GravelSide<0?Loose:Paved)
             && Strip(-5,240,0,150,GravelSide>0?Loose:Paved);
@@ -109,8 +110,9 @@ struct FCarDrivingRun
 
 void ACarLabGameMode::TickDrivingSuite(ACarPawn* Car,float Delta)
 {
+    const bool LooseExit=TestName==TEXT("suite_loose_exit");
     const bool Slalom=TestName==TEXT("suite_slalom"),Split=TestName==TEXT("suite_split");
-    const bool Trail=TestName==TEXT("suite_trail"),Lift=TestName==TEXT("suite_lift"),Power=TestName==TEXT("suite_exit");
+    const bool Trail=TestName==TEXT("suite_trail"),Lift=TestName==TEXT("suite_lift"),Power=LooseExit || TestName==TEXT("suite_exit");
     const bool Gravel=TestName==TEXT("suite_gravel"),Crest=TestName==TEXT("suite_crest");
     if(!DrivingRun)DrivingRun=MakeShared<FCarDrivingRun>();
     auto& S=*DrivingRun;
@@ -131,7 +133,7 @@ void ACarLabGameMode::TickDrivingSuite(ACarPawn* Car,float Delta)
             || (S.Control && (Crest||Slalom)) || !FParse::Param(FCommandLine::Get(),TEXT("CarLogEveryFrame"))){
             Finish(false,TEXT("Invalid suite case, side, control or telemetry"));return;
         }
-        S.Report->SetStringField(TEXT("protocol"),TEXT("driving_suite_v1"));
+        S.Report->SetStringField(TEXT("protocol"),LooseExit ? TEXT("loose_exit_v1") : TEXT("driving_suite_v1"));
         S.Report->SetStringField(TEXT("side"),Side);
         S.Report->SetBoolField(TEXT("control"),S.Control);
         float OffsetCm=0;
@@ -168,7 +170,8 @@ void ACarLabGameMode::TickDrivingSuite(ACarPawn* Car,float Delta)
         }else{
             Car->bRacePadTest=true;
             Car->DrivePad();
-            if(!MakeDeck(Car,Split && !S.Control?S.Sign:0)){Finish(false,TEXT("Missing test surface"));return;}
+            if(LooseExit) { Car->bDirtPad=true; Car->ResetCar(); }
+            if(!MakeDeck(Car,Split && !S.Control?S.Sign:0,LooseExit)){Finish(false,TEXT("Missing test surface"));return;}
             S.Place(Car,FVector(-10000,0,DeckZ*100+15),FRotator::ZeroRotator);
         }
         auto* Move=Car->Movement();
@@ -226,7 +229,7 @@ void ACarLabGameMode::TickDrivingSuite(ACarPawn* Car,float Delta)
         return;
     }
     if(S.Entry<0){
-        if(P.X<0){S.Follow(Car,Speed,Split||Trail?80:60,0,Delta);return;}
+        if(P.X<0){S.Follow(Car,Speed,LooseExit?45:Split||Trail?80:60,0,Delta);return;}
         S.Entry=S.Frame;
         Car->MarkTelemetry();
     }
@@ -241,9 +244,9 @@ void ACarLabGameMode::TickDrivingSuite(ACarPawn* Car,float Delta)
         Car->SetControls(0,S.Control?0:.42*(1-Turn),S.Sign*.48*Turn*(1-Release));
         if(N>=360)Finish(true,TEXT("Completed corner entry"));
     }else{
-        const double Steer=S.Sign*.55*FMath::Clamp(T/.65,0.,1.);
+        const double Steer=S.Sign*(LooseExit?.48:.55)*FMath::Clamp(T/.65,0.,1.);
         if(N<240){
-            S.Follow(Car,Speed,60,Steer,Delta);
+            S.Follow(Car,Speed,LooseExit?45:60,Steer,Delta);
             return;
         }
         if(N==240){

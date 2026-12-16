@@ -7,7 +7,7 @@
 #include "Misc/SecureHash.h"
 
 namespace {
-constexpr int32 MaxSamples=4096,MaxBytes=4*1024*1024;
+constexpr int32 CarLabTraceMaxSamples=4096,CarLabTraceMaxBytes=4*1024*1024;
 const TCHAR* TraceCsvHeader=TEXT("simulation_time_s,protocol_time_s,dt_s,x_m,speed_kmh,com_z_m,com_vz_m_s,vertical_a_raw_m_s2,vertical_a_filtered_m_s2,pitch_deg,roll_deg,FL_travel_cm,FR_travel_cm,RL_travel_cm,RR_travel_cm,FL_load_N,FR_load_N,RL_load_N,RR_load_N,FL_contact,FR_contact,RL_contact,RR_contact");
 bool Number(const FString& Text,double& Value){
     // Validate the complete decimal grammar before Atod; no partial parsing.
@@ -41,8 +41,8 @@ bool FCarBumpTrace::Load(const TSharedPtr<FJsonObject>& Result,FCarBumpTrace& Ou
     const FString Expected=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Experiments")/(Result->GetStringField(TEXT("run_id"))+TEXT(".samples.csv")));
     if(FPaths::GetCleanFilename(Declared)!=FPaths::GetCleanFilename(Expected)){Reason=TEXT("The sample path does not belong to this run.");return false;}
     const int64 Size=IFileManager::Get().FileSize(*Expected);
-    if(Size<=0||Size>MaxBytes){Reason=TEXT("The sample file is missing or exceeds the 4 MB limit.");return false;}
-    TArray<uint8> Bytes;if(!FFileHelper::LoadFileToArray(Bytes,*Expected)||Bytes.Num()>MaxBytes){Reason=TEXT("The sample file could not be read.");return false;}
+    if(Size<=0||Size>CarLabTraceMaxBytes){Reason=TEXT("The sample file is missing or exceeds the 4 MB limit.");return false;}
+    TArray<uint8> Bytes;if(!FFileHelper::LoadFileToArray(Bytes,*Expected)||Bytes.Num()>CarLabTraceMaxBytes){Reason=TEXT("The sample file could not be read.");return false;}
     FString Digest;const bool HasDigest=Result->HasField(TEXT("samples_digest_md5"));
     if(Schema==2 && !HasDigest){Reason=TEXT("Missing sample checksum.");return false;}
     if(HasDigest&&(!Result->TryGetStringField(TEXT("samples_digest_md5"),Digest)||!FMD5::HashBytes(Bytes.GetData(),Bytes.Num()).Equals(Digest,ESearchCase::IgnoreCase))){Reason=TEXT("The sample file differs from its saved checksum.");return false;}
@@ -54,10 +54,10 @@ bool FCarBumpTrace::Load(const TSharedPtr<FJsonObject>& Result,FCarBumpTrace& Ou
 bool FCarBumpTrace::Parse(const FString& Text,const TSharedPtr<FJsonObject>& Result,FCarBumpTrace& Out,FString& Reason){
     Out=FCarBumpTrace();
     auto Fail=[&](const FString& Message){Out=FCarBumpTrace();Reason=Message;return false;};
-    if(Text.Len()>MaxBytes||!ACarPawn::IsBenchResultValid(Result)||!ACarPawn::IsBumpProtocol(Result->GetStringField(TEXT("protocol"))))return Fail(TEXT("Unsupported or invalid bump result."));
+    if(Text.Len()>CarLabTraceMaxBytes||!ACarPawn::IsBenchResultValid(Result)||!ACarPawn::IsBumpProtocol(Result->GetStringField(TEXT("protocol"))))return Fail(TEXT("Unsupported or invalid bump result."));
     const auto M=Obj(Result,TEXT("metrics")),C=Obj(Obj(Result,TEXT("conditions")),TEXT("course"));
     double Count=0,RestZ=0,RestPitch=0,StartTime=0,EndTime=0,Target=0,MaxDt=0;
-    if(!Num(M,TEXT("sample_count"),Count)||Count<0||Count>MaxSamples||Count!=FMath::FloorToDouble(Count))return Fail(TEXT("The recorded sample count is invalid."));
+    if(!Num(M,TEXT("sample_count"),Count)||Count<0||Count>CarLabTraceMaxSamples||Count!=FMath::FloorToDouble(Count))return Fail(TEXT("The recorded sample count is invalid."));
     if(!Count)return Fail(TEXT("No samples were measured before this experiment ended."));
     if(!Num(M,TEXT("static_rest_com_z_m"),RestZ)||!Num(M,TEXT("static_rest_pitch_deg"),RestPitch)||!Num(Result,TEXT("simulation_start_s"),StartTime)||!Num(Result,TEXT("simulation_end_s"),EndTime)||EndTime<=StartTime||!Num(C,TEXT("measurement_start_x_m"),Out.StartX)||!Num(C,TEXT("measurement_end_x_m"),Out.EndX)||Out.EndX<=Out.StartX||!Num(C,TEXT("vertical_acceleration_filter_hz"),Out.FilterHz)||Out.FilterHz<=0||!Num(C,TEXT("target_speed_kmh"),Target)||!Num(C,TEXT("max_sample_interval_s"),MaxDt)||MaxDt<=0)return Fail(TEXT("Measurement window or reference metadata is missing."));
     TArray<FString> Lines;Text.ParseIntoArrayLines(Lines,false);

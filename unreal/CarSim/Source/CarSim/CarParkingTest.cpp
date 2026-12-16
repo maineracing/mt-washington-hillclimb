@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "Components/StaticMeshComponent.h"
 #include "CarGamepadTest.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"

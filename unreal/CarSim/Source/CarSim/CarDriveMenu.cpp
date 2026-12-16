@@ -99,7 +99,7 @@ bool ACarPawn::SelectQuickPage(EQuickPage Page)
             EKeys::Left,EKeys::Right,EKeys::Enter,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Down,
             EKeys::Gamepad_DPad_Left,EKeys::Gamepad_DPad_Right,EKeys::Gamepad_FaceButton_Bottom,
             EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder,
-            EKeys::Gamepad_Special_Right,EKeys::Insert,EKeys::PageDown,EKeys::K,EKeys::L,EKeys::N,EKeys::S,EKeys::W,
+            EKeys::Gamepad_Special_Right,EKeys::Insert,EKeys::PageDown,EKeys::K,EKeys::L,EKeys::N,EKeys::S,EKeys::W,EKeys::C,
             EKeys::Gamepad_FaceButton_Left,EKeys::Gamepad_FaceButton_Top})
             QuickInput->BindKey(Key,IE_Pressed,this,&ACarPawn::QuickKey).bExecuteWhenPaused=true;
     }
@@ -186,7 +186,8 @@ void ACarPawn::QuickKey(FKey Key)
             PresetChoice=(PresetChoice+CarPresets::Count+(Up?-2:Down?2:Left?-1:1))%CarPresets::Count;
     }
     else if (QuickPage==EQuickPage::Setups) {
-        if (Key==EKeys::K || Key==EKeys::Gamepad_FaceButton_Left) QuickAction(TEXT("QuickSave"));
+        if (Key==EKeys::C) QuickAction(TEXT("QuickCar"));
+        else if (Key==EKeys::K || Key==EKeys::Gamepad_FaceButton_Left) QuickAction(TEXT("QuickSave"));
         else if (Key==EKeys::N) QuickAction(TEXT("QuickRename"));
         else if (Key==EKeys::S || Key==EKeys::Gamepad_FaceButton_Top) QuickAction(TEXT("QuickStartup"));
         else if (Key==EKeys::L || Key==EKeys::Enter || Key==EKeys::Gamepad_FaceButton_Bottom) QuickAction(TEXT("QuickLoad"));
@@ -252,6 +253,7 @@ void ACarPawn::QuickAction(FName Action)
         for(int I=0;I<SlotCount;++I)
             if(Action==FName(*FString::Printf(TEXT("QuickSlot%d"),I))) { SetupSlot=I; SlotMessage.Reset(); return; }
         if(bHistoryOpen || bBenchRunning) return;
+        if(Action==TEXT("QuickCar") && bSetupOpen) { CycleCar(); SlotMessage=GarageMessage; }
         if(Action==TEXT("QuickSave")) SaveSetup();
         if(Action==TEXT("QuickLoad")) LoadSetup();
         if(Action==TEXT("QuickRename")) BeginRenameSetup();
@@ -478,8 +480,13 @@ void ACarLabHUD::DrawQuickMenu(ACarPawn& Car)
         Button(Saving?TEXT("QuickSetups"):TEXT("QuickPresets"),Saving?TEXT("SETUPS   ENTER / A"):TEXT("PRESETS   ENTER / A"),296,469,255,true);
     } else if(Setups) {
         Text(FString::Printf(TEXT("Current    /    %s    /    %s tires    /    %s dirt balance    /    %.0f kg"),
-            Car.bRaceHill?TEXT("670 HP"):TEXT("Lab"),CarTires::Name(Car.TireType),CarTires::BalanceName(Car.DirtBalance),Car.VehicleMassKg),
-            35,134,1.f,Ink);
+            Car.SelectedCarName(),CarTires::Name(Car.TireType),CarTires::BalanceName(Car.DirtBalance),Car.VehicleMassKg),
+            35,134,.94f,Ink);
+        if(Car.bSetupOpen && !Car.bHistoryOpen && !Car.bBenchRunning){
+            Rect(748,122,217,40,Selected);
+            Text(TEXT("NEXT CAR     /     C"),775,133,.94f,Mint);
+            Hit(TEXT("QuickCar"),748,122,217,40);
+        }
         for(int I=0;I<Car.SlotCount;++I) {
             const float L=35+(I%2)*473,T=171+(I/2)*103;
             const bool Chosen=Car.SetupSlot==I;

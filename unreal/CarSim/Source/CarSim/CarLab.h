@@ -16,6 +16,7 @@
 #include "CarDriverAids.h"
 #include "CarTires.h"
 #include "CarLogBuffer.h"
+#include "RoadCars.h"
 #include "CarLab.generated.h"
 
 UCLASS() class CARSIM_API UCarFrontWheel : public UChaosVehicleWheel {
@@ -152,6 +153,11 @@ public:
     void ShiftUp(){ShiftGear(1);}
     void ShiftDown(){ShiftGear(-1);}
     bool bRaceHill = true;
+    ERoadCar RoadCar=ERoadCar::Midnight;
+    const TCHAR* SelectedCarName() const { return bRaceHill ? RoadCars::Name(RoadCar) : TEXT("Lab"); }
+    void SetCarDefaults();
+    void CycleCar();
+    TSharedPtr<class FJsonObject> OriginalSetup;
     // The onboard clock starts with the car already moving at about 20 km/h.
     double HillGridOffsetCm() const { return bRaceHill ? -165. : -550.; }
     bool IsRaceHill() const { return HillCourse && bRaceHill; }

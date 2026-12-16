@@ -7,8 +7,8 @@
 #include <limits>
 
 namespace {
-constexpr double Tau=6.2831853071795864769;
-constexpr int32 MaxSamples=8192,MaxBytes=8*1024*1024;
+constexpr double SkidTraceTau=6.2831853071795864769;
+constexpr int32 CarLabSkidTraceMaxSamples=8192,CarLabSkidTraceMaxBytes=8*1024*1024;
 const TCHAR* SkidTraceCsvHeader=TEXT("simulation_time_s,protocol_time_s,dt_s,progress_rad,root_x_m,root_y_m,com_x_m,com_y_m,speed_kmh,com_vx_m_s,com_vy_m_s,yaw_deg,yaw_rate_rad_s,radial_error_m,heading_error_deg,steering_input,FL_steer_deg,FR_steer_deg,lateral_accel_right_m_s2,roll_deg,roll_excursion_deg,body_sideslip_deg,FL_load_N,FR_load_N,RL_load_N,RR_load_N,FL_contact,FR_contact,RL_contact,RR_contact");
 bool Decimal(const FString& Text,double& Value){
     int32 I=0,Digits=0;const int32 N=Text.Len();
@@ -39,9 +39,9 @@ bool FCarSkidpadTrace::Load(const TSharedPtr<FJsonObject>& Result,FCarSkidpadTra
     const FString Expected=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Experiments")/(Result->GetStringField(TEXT("run_id"))+TEXT(".skidpad.csv")));
     if(!Result->TryGetStringField(TEXT("samples_csv"),Declared)||FPaths::GetCleanFilename(Declared)!=FPaths::GetCleanFilename(Expected)){Reason=TEXT("The sample path does not belong to this run.");return false;}
     const int64 Size=IFileManager::Get().FileSize(*Expected);
-    if(Size<=0||Size>MaxBytes){Reason=TEXT("The sample file is missing or exceeds 8 MB.");return false;}
+    if(Size<=0||Size>CarLabSkidTraceMaxBytes){Reason=TEXT("The sample file is missing or exceeds 8 MB.");return false;}
     TArray<uint8> Bytes;
-    if(!FFileHelper::LoadFileToArray(Bytes,*Expected)||Bytes.Num()>MaxBytes||!Result->TryGetStringField(TEXT("samples_digest_md5"),Digest)||!FMD5::HashBytes(Bytes.GetData(),Bytes.Num()).Equals(Digest,ESearchCase::IgnoreCase)){Reason=TEXT("The sample checksum is missing or differs from the saved file.");return false;}
+    if(!FFileHelper::LoadFileToArray(Bytes,*Expected)||Bytes.Num()>CarLabSkidTraceMaxBytes||!Result->TryGetStringField(TEXT("samples_digest_md5"),Digest)||!FMD5::HashBytes(Bytes.GetData(),Bytes.Num()).Equals(Digest,ESearchCase::IgnoreCase)){Reason=TEXT("The sample checksum is missing or differs from the saved file.");return false;}
     FString Text;FFileHelper::BufferToString(Text,Bytes.GetData(),Bytes.Num());
     if(!Parse(Text,Result,Out,Reason))return false;
     Out.SourcePath=Expected;Out.bChecksumVerified=true;return true;
@@ -49,13 +49,13 @@ bool FCarSkidpadTrace::Load(const TSharedPtr<FJsonObject>& Result,FCarSkidpadTra
 bool FCarSkidpadTrace::Parse(const FString& Text,const TSharedPtr<FJsonObject>& Result,FCarSkidpadTrace& Out,FString& Reason){
     Out=FCarSkidpadTrace();
     auto Fail=[&](const TCHAR* Message){Out=FCarSkidpadTrace();Reason=Message;return false;};
-    if(Text.Len()>MaxBytes||!ACarPawn::IsBenchResultValid(Result)||Result->GetStringField(TEXT("protocol"))!=TEXT("skidpad_v1")||!Result->GetBoolField(TEXT("completed")))return Fail(TEXT("A completed skidpad result is required."));
+    if(Text.Len()>CarLabSkidTraceMaxBytes||!ACarPawn::IsBenchResultValid(Result)||Result->GetStringField(TEXT("protocol"))!=TEXT("skidpad_v1")||!Result->GetBoolField(TEXT("completed")))return Fail(TEXT("A completed skidpad result is required."));
     const auto M=Object(Result,TEXT("metrics")),Conditions=Object(Result,TEXT("conditions")),Course=Object(Conditions,TEXT("course"));
     const double Count=Number(M,TEXT("sample_count")),Sign=Number(Conditions,TEXT("turn_sign"));
     const double Warm=Number(Course,TEXT("warmup_laps")),Laps=Number(Course,TEXT("measurement_laps")),Radius=Number(Course,TEXT("radius_m"));
     const double CX=Number(Course,TEXT("center_x_m")),CY=Number(Course,TEXT("center_y_m")),RestRoll=Number(M,TEXT("static_rest_roll_deg"));
     const double Start=Number(Result,TEXT("simulation_start_s")),End=Number(Result,TEXT("simulation_end_s")),Target=Number(Course,TEXT("target_speed_kmh")),MaxDt=Number(Course,TEXT("max_sample_interval_s"));
-    if(!FMath::IsFinite(Count)||Count<=1000||Count>MaxSamples||Count!=FMath::FloorToDouble(Count)||(Sign!=1&&Sign!=-1)||!FMath::IsFinite(Warm)||Warm<0||!FMath::IsFinite(Laps)||Laps<=0||!FMath::IsFinite(Radius)||Radius<=0||!FMath::IsFinite(CX)||!FMath::IsFinite(CY)||!FMath::IsFinite(RestRoll)||!FMath::IsFinite(Start)||!FMath::IsFinite(End)||End<=Start||!FMath::IsFinite(Target)||Target<=0||!FMath::IsFinite(MaxDt)||MaxDt<=0)return Fail(TEXT("Invalid sample count, circle or reference metadata."));
+    if(!FMath::IsFinite(Count)||Count<=1000||Count>CarLabSkidTraceMaxSamples||Count!=FMath::FloorToDouble(Count)||(Sign!=1&&Sign!=-1)||!FMath::IsFinite(Warm)||Warm<0||!FMath::IsFinite(Laps)||Laps<=0||!FMath::IsFinite(Radius)||Radius<=0||!FMath::IsFinite(CX)||!FMath::IsFinite(CY)||!FMath::IsFinite(RestRoll)||!FMath::IsFinite(Start)||!FMath::IsFinite(End)||End<=Start||!FMath::IsFinite(Target)||Target<=0||!FMath::IsFinite(MaxDt)||MaxDt<=0)return Fail(TEXT("Invalid sample count, circle or reference metadata."));
     TArray<FString> Lines;Text.ParseIntoArrayLines(Lines,false);
     while(!Lines.IsEmpty()&&Lines.Last().TrimStartAndEnd().IsEmpty())Lines.Pop();
     double Schema=1;
@@ -96,9 +96,9 @@ bool FCarSkidpadTrace::Parse(const FString& Text,const TSharedPtr<FJsonObject>& 
         Total+=Dt;for(int32 I=0;I<8;++I){Sum[I]+=Values[I]*Dt;Square[I]+=Values[I]*Values[I]*Dt;}
         MaxError[0]=FMath::Max(MaxError[0],FMath::Abs(V[8]-Target));MaxError[1]=FMath::Max(MaxError[1],FMath::Abs(V[13]));MaxError[2]=FMath::Max(MaxError[2],FMath::Abs(V[14]));
         for(int32 I=0;I<4;++I){if(V[26+I]!=0&&V[26+I]!=1)return Fail(TEXT("Invalid corner contact flag."));Loads[I]+=(HasTireLoads?TireLoads[I]:V[22+I])*Dt;if(V[26+I]==0)Loss[I]+=Dt;}
-        S.LapPercent=100*(V[3]-Tau*Warm)/(Tau*Laps);Out.Samples.Add(S);
+        S.LapPercent=100*(V[3]-SkidTraceTau*Warm)/(SkidTraceTau*Laps);Out.Samples.Add(S);
     }
-    if(!Close(Out.Samples[0].V[3],Tau*Warm,.01)||!Close(Out.Samples.Last().V[3],Tau*(Warm+Laps),.01)||!Close(Total,Number(M,TEXT("measurement_duration_s")),1.e-5)||!Close(Number(M,TEXT("sample_interval_min_s")),1./120,1.e-7)||!Close(Number(M,TEXT("sample_interval_max_s")),1./120,1.e-7))return Fail(TEXT("Angular coverage or duration differs from the result."));
+    if(!Close(Out.Samples[0].V[3],SkidTraceTau*Warm,.01)||!Close(Out.Samples.Last().V[3],SkidTraceTau*(Warm+Laps),.01)||!Close(Total,Number(M,TEXT("measurement_duration_s")),1.e-5)||!Close(Number(M,TEXT("sample_interval_min_s")),1./120,1.e-7)||!Close(Number(M,TEXT("sample_interval_max_s")),1./120,1.e-7))return Fail(TEXT("Angular coverage or duration differs from the result."));
     const TCHAR* Means[]={TEXT("speed_mean_kmh"),TEXT("lateral_acceleration_inward_mean_m_s2"),TEXT("yaw_rate_inward_mean_deg_s"),TEXT("front_roadwheel_angle_inward_mean_deg"),TEXT("roll_excursion_mean_deg"),TEXT("body_sideslip_inward_mean_deg"),TEXT("radial_error_mean_m"),TEXT("heading_error_mean_deg")};
     const TCHAR* Stds[]={TEXT("speed_std_kmh"),TEXT("lateral_acceleration_std_m_s2"),TEXT("yaw_rate_std_deg_s"),TEXT("front_roadwheel_angle_std_deg"),TEXT("roll_std_deg"),TEXT("body_sideslip_std_deg"),TEXT("radial_error_std_m"),TEXT("heading_error_std_deg")};
     for(int32 I=0;I<8;++I){const double Mean=Sum[I]/Total,Std=FMath::Sqrt(FMath::Max(0.,Square[I]/Total-Mean*Mean));if(!Close(Mean,Number(M,Means[I]),2.e-5)||!Close(Std,Number(M,Stds[I]),2.e-5))return Fail(TEXT("A time-weighted mean or standard deviation differs from the samples."));}

@@ -48,4 +48,3 @@ for(int L=0;L<Count;++L){
     for(int X:{-196,-100,0,100,200})for(int Side:{-1,1})
         Marks.Box(FVector(X,Line+Side*4.5,.035),FRotator::ZeroRotator,FVector(.28,5,.018),X==-196?FColor(40,238,166):Orange);
 }
-

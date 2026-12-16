@@ -34,4 +34,3 @@ text(TEXT("6  Next lane      7  Previous"),X+15,Top+13,Ink,.85f);
 text(TEXT("8  Change tires      R  Reset"),X+15,Top+42,Ink,.85f);
 text(TEXT("F6  Telemetry     3  Dirt pad"),X+15,Top+70,Muted,.78f);
 text(TEXT("Orange gates every 100 m"),X+15,Top+96,Amber,.76f);
-

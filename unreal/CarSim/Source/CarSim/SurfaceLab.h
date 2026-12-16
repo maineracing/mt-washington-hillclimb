@@ -79,4 +79,3 @@ inline FPatch Tread(FVector Hit,FVector Offset,ECarTire Type,float SpeedCm){
     return Out;
 }
 }
-

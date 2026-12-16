@@ -306,4 +306,3 @@ static void Atmosphere(ACarHillCourse& Course,const FLook& Look)
     Haze->RegisterComponent();
 }
 }
-

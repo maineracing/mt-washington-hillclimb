@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RoadCars.h"
 
 // The Hill Climb Car uses estimated torque curves and aerodynamic coefficients.
 // Keep the estimates together and separate from the lab's setup parameters.
@@ -12,6 +13,29 @@ namespace Midnight2026
     // Estimates for dry pavement. Freeze the active settings when Chaos is built.
     struct FHandling
     {
+        ERoadCar Model=ERoadCar::Midnight;
+        float StaticFrontN=3185.f, StaticRearN=2307.f;
+
+        void SelectCar(ERoadCar Car, float MassKg, float FrontFraction)
+        {
+            Model=Car;
+            if (Car==ERoadCar::Midnight) return;
+            const bool Stock=Car==ERoadCar::Street;
+            StaticFrontN=MassKg*4.903325f*FrontFraction;
+            StaticRearN=MassKg*4.903325f*(1.f-FrontFraction);
+            RoadShifts=false; // use each gearbox's own automatic thresholds
+            DragArea=Stock ? .78f : .92f;
+            LiftArea=Stock ? 0.f : .45f;
+            FrontBrakeGain=RollingDriveGain=0.f;
+            FrontLockNm=Stock ? 0.f : 65.f;
+            RearLockNm=Stock ? 0.f : 95.f;
+            CenterLockNm=Stock ? 75.f : 100.f;
+            GripScale=Stock ? 1.f : 1.06f;
+            BarRate=Stock ? 2300.f : 1400.f;
+            CornerLoadRelief=0.f;
+            RearSlowSlope=.05f;
+        }
+
         float FrontBrakeGain = .45f;
         float BiasStart = .06f;
         float BiasFull = .31f;
@@ -89,9 +113,9 @@ namespace Midnight2026
             return H;
         }
 
-        static float LoadRatio(float LoadN, bool Front)
+        float LoadRatio(float LoadN, bool Front) const
         {
-            return LoadN/(Front ? 3185.f : 2307.f);
+            return LoadN/(Front ? StaticFrontN : StaticRearN);
         }
 
         // Increase lateral demand at a given slip angle on the loaded outside

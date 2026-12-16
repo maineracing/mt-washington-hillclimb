@@ -536,7 +536,7 @@ void ACarLabHUD::DrawHUD(){
         const float StageH=StackStage?100.f:72.f, StageY=Height-109.f-StageH;
         box(402,StageY,StageW,StageH,Panel);
         box(402,StageY,4,StageH,Mint);
-        button(TEXT("HillProfile"),C->bRaceHill ? TEXT("CAR  /  670 HP") : TEXT("CAR  /  LAB"),
+        button(TEXT("HillProfile"),FString::Printf(TEXT("CAR  /  %s  >"),C->SelectedCarName()),
             418,StageY+4,158,26,C->bRaceHill,.68f);
         const float GearX=StackStage ? 402.f+StageW-174.f : 418.f;
         const float GearY=StageY+(StackStage ? 10.f : 33.f);
@@ -592,7 +592,7 @@ void ACarLabHUD::DrawHUD(){
             }
             text(!Grounded?TEXT("AIR"):C->OnSnow()?(Wet?TEXT("ICE"):TEXT("SNOW")):Wet?TEXT("WATER"):Soil?TEXT("SOIL"):TEXT("GRAVEL"),
                 X+214,Upper+12,Wet?FLinearColor(.3f,.8f,1.f):Soil?Amber:Mint,.93f);
-            text(FString::Printf(TEXT("%s   /   %s tires   /   %s"),C->UsesRaceCar()?TEXT("670 HP"):TEXT("Lab"),
+            text(FString::Printf(TEXT("%s   /   %s tires   /   %s"),C->UsesRaceCar()?C->SelectedCarName():TEXT("Lab"),
                 CarTires::Name(C->TireType),CarTires::BalanceName(C->DirtBalance)),X+16,Upper+43,Muted,.91f);
             text(TEXT("TIRE SLIP ANGLE"),X+16,Top+12,Muted,.85f);
             for(int I=0;I<2;++I) {
@@ -748,7 +748,7 @@ void ACarLabHUD::DrawHUD(){
     box(22,22,322,102,Panel);box(22,22,4,102,Mint);
     text(TEXT("VEHICLE LAB  /  TEST FACILITY"),40,37,Mint,.9);
     text(C->IsSkidpadExperimentActive()?(C->SkidpadDirection()>0?TEXT("SKIDPAD / RIGHT TURN"):TEXT("SKIDPAD / LEFT TURN")):C->IsBumpExperimentActive()?(C->IsSmoothBumpExperiment()?TEXT("SMOOTH ROAD EXPERIMENT"):TEXT("SHARP BUMP EXPERIMENT")):C->bBenchRunning?TEXT("STANDARD EXPERIMENT"):C->CircuitDriver==ECarCircuitDriver::Limit?TEXT("LIMIT AI"):C->IsAIDriving()?TEXT("AI TEST DRIVER"):TEXT("HUMAN DRIVER"),40,67,Ink,1.25);
-    text(C->bOnCircuit ? (C->UsesRaceCar() ? TEXT("CIRCUIT  /  1.0 km  /  670 HP") : TEXT("CIRCUIT  /  1.0 km  /  LAB")) : TEXT("DYNAMICS PAD"),40,101,Muted,.8);
+    text(C->bOnCircuit ? FString::Printf(TEXT("CIRCUIT  /  1.0 km  /  %s"),C->SelectedCarName()) : TEXT("DYNAMICS PAD"),40,101,Muted,.8);
     const float Speed=FMath::Abs(C->Movement()->GetForwardSpeed())*.036f;
     box(22,139,322,151,Panel);text(FString::Printf(TEXT("%03.0f"),Speed),40,149,Ink,3.f);
     text(TEXT("km/h"),203,180,Muted,1.f);

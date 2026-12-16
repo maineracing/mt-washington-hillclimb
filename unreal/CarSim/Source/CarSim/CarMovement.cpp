@@ -297,7 +297,7 @@ private:
                     // reduced grip. A single wet wheel must not slide the axle.
                     RallyTires::WetContact(bWinter,Wet,float(VehicleState.ForwardSpeed),SurfaceScale[I],TireResponse[I]);
                 }
-                Balance.Apply(I<2,bRace,SurfaceScale[I],TireResponse[I]);
+                Balance.Apply(I<2,bRace,SurfaceScale[I],TireResponse[I],Handling.Model!=ERoadCar::Midnight);
             }
         }
     }
@@ -435,17 +435,18 @@ private:
             auto& Box = PVehicle->GetTransmission();
             const float WheelRPM=DrivenRPM();
             if (Handling.RoadShifts && PVehicle->Wheels.Num()==4) PrepareDownshift(WheelRPM);
-            const float Response=Turbo.Step(Engine.GetEngineRPM(),Pedal,Handling.Response,Box.IsCurrentlyChangingGear(),Dt);
+            const auto* Motor=RoadCars::Motor(Handling.Model);
+            const float Response=Turbo.Step(Engine.GetEngineRPM(),Pedal,Handling.Response,Box.IsCurrentlyChangingGear(),Dt,Motor ? Motor->SpoolStart : 2600.f,Motor ? Motor->SpoolFull : 5200.f);
             PowerReading->Publish(Turbo.Boost,Pedal);
-            Engine.SetMaxTorque(Midnight2026::TorqueNm * Response *
+            Engine.SetMaxTorque((Motor ? Motor->PeakNm : Midnight2026::TorqueNm) * Response *
                 Midnight2026::TorqueScale(VehicleState.VehicleWorldTransform.GetLocation().Z * .01));
             // During a neutral torque cut, match revs toward the incoming gear.
             const int32 Gear = Box.GetTargetGear();
             if (Gear > 0 && PVehicle->Wheels.Num() == 4) {
                 float Rpm=WheelRPM*Box.GetGearRatio(Gear);
                 // Approximate a slipping launch clutch under high first-gear demand.
-                if (Gear == 1) Rpm = FMath::Max(Rpm, 7000.f * FMath::SmoothStep(.5f,1.f,Pedal));
-                const float Target = Chaos::RPMToOmega(FMath::Clamp(Rpm,1500.f,Midnight2026::Redline));
+                if (Gear == 1) Rpm = FMath::Max(Rpm, (Motor ? Motor->LaunchRPM : 7000.f) * FMath::SmoothStep(.5f,1.f,Pedal));
+                const float Target = Chaos::RPMToOmega(FMath::Clamp(Rpm,Motor ? Motor->IdleRPM : 1500.f,Motor ? Motor->LimitRPM : Midnight2026::Redline));
                 Engine.SetEngineOmega(FMath::Lerp(Engine.GetEngineOmega(),Target,1.f-FMath::Exp(-Dt/.028f)));
                 if (Box.IsOutOfGear()) Engine.SetThrottle(0.f);
             }
@@ -559,7 +560,7 @@ private:
             const float Rear=W[2].GetDriveTorque()+W[3].GetDriveTorque();
             const bool Power=Gear>0 && Front>0.f && Rear>0.f && Inputs.ThrottleInput>0.f &&
                 Inputs.BrakeInput<.01f && !Inputs.HandbrakeInput && !Inputs.ParkingEnabled;
-            if (TurnAround(Inputs,Power,Gear,Limits)) return;
+            if (Handling.Model==ERoadCar::Midnight && TurnAround(Inputs,Power,Gear,Limits)) return;
             // Engage progressively as one side runs out of traction. A symmetric
             // straight launch retains the original nominal split and launch control.
             const float Target=WheelDrive::CouplingTarget(Limits,Power);

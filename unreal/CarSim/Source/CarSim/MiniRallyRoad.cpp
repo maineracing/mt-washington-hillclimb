@@ -38,8 +38,6 @@ bool FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
     if(!FParse::Param(FCommandLine::Get(),TEXT("OriginalForest"))){
         if(auto* Surface=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Pond/M_LoopTrack.M_LoopTrack"))) GroundMaterial=Surface;
     }
-    const double Length=Path.GetSplineLength()*.01;
-    const int Steps=FMath::CeilToInt(Length/.32);
     const int Ends[]={0,Steps*SoilStartPct/100,Steps*SoilEndPct/100,Steps};
     Rows.SetNum(Steps+1);
     Prints.SetNum(Steps+1);

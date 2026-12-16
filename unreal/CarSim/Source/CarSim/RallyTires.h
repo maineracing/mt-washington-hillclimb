@@ -20,7 +20,7 @@ namespace RallyTires
 
         // Wetness affects grip and response only on a hit. Keep the axle tuning
         // independent so a missing ray cannot change the opposite tire.
-        void Apply(bool Front, bool Race, float& Grip, float& Response) const
+        void Apply(bool Front, bool Race, float& Grip, float& Response, bool Road=false) const
         {
             using WheelMath::Blend;
             if(Front) {
@@ -28,7 +28,7 @@ namespace RallyTires
                 Grip*=1.f-.13f*Unwind;
                 Response*=1.08f+.20f*Bias*(1.f-Recovery);
             } else {
-                Response*=Blend((Race ? .58f : .85f)-.11f*PowerBias,1.04f,Recovery);
+                Response*=Blend((Road ? .92f : Race ? .58f : .85f)-.11f*PowerBias,1.04f,Recovery);
                 Grip*=1.f+(Race ? .04f : .17f)*Recovery+.17f*Bias-.05f*PowerBias*(1.f-Recovery);
             }
         }

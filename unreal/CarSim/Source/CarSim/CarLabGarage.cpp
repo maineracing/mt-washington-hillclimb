@@ -81,16 +81,21 @@ FString SavedName(const FJsonObject& Object){
     Object.TryGetStringField(TEXT("setup_name"),Name);
     return CleanName(Name);
 }
-FString DefaultTitle(bool Race,ECarTire Tires,EDirtBalance Balance){
-    return FString::Printf(TEXT("%s / %s / %s"),Race?TEXT("670 HP"):TEXT("Lab"),
+FString DefaultTitle(const TCHAR* Model,ECarTire Tires,EDirtBalance Balance){
+    return FString::Printf(TEXT("%s / %s / %s"),Model,
         CarTires::Name(Tires),CarTires::BalanceName(Balance));
 }
-bool ReadProfile(const FJsonObject& O,EDirtBalance& Balance,bool& Race) {
+bool ReadProfile(const FJsonObject& O,EDirtBalance& Balance,bool& Race,ERoadCar* Variant=nullptr) {
     Balance=EDirtBalance::Sport;
     if(O.HasField(TEXT("car"))) {
         FString Model;
-        if(!O.TryGetStringField(TEXT("car"),Model) || (Model!=TEXT("670 HP") && Model!=TEXT("Lab")))return false;
-        Race=Model==TEXT("670 HP");
+        if(!O.TryGetStringField(TEXT("car"),Model))return false;
+        ERoadCar Parsed=ERoadCar::Midnight;
+        if(Model==RoadCars::Name(ERoadCar::Street))Parsed=ERoadCar::Street;
+        else if(Model==RoadCars::Name(ERoadCar::Rally))Parsed=ERoadCar::Rally;
+        else if(Model!=TEXT("670 HP") && Model!=TEXT("Lab"))return false;
+        Race=Model!=TEXT("Lab");
+        if(Variant)*Variant=Parsed;
     }
     if(!O.HasField(TEXT("dirt_balance")))return true;
     FString Name;
@@ -249,7 +254,7 @@ void ACarPawn::AdjustSetup(int Direction){
         Level=Next;
         ResetCar();
         GarageMessage=Level==ECarAssist::Auto ?
-            TEXT("Auto uses High on the 670 hp car, front only in Hill Lab and Off on Circuit Lab and the pad.") :
+            TEXT("Auto uses High on road cars, front only in Hill Lab and Off on Circuit Lab and the pad.") :
             SetupLabel(SetupRow)+TEXT(". Save the slot to keep this setting.");
         return;
     }
@@ -281,7 +286,7 @@ TSharedRef<FJsonObject> ACarPawn::SetupJson() const {
     O->SetStringField(TEXT("physics_model"),TEXT("rigid_chassis_direct_wheel_springs_v1"));
     O->SetStringField(TEXT("tire_type"),CarTires::Name(TireType));
     O->SetStringField(TEXT("dirt_balance"),CarTires::BalanceName(DirtBalance));
-    O->SetStringField(TEXT("car"),bRaceHill?TEXT("670 HP"):TEXT("Lab"));
+    O->SetStringField(TEXT("car"),SelectedCarName());
     auto Aids=MakeShared<FJsonObject>();
     Aids->SetStringField(TEXT("traction_control"),FCarDriverAids::Label(DriverAids.Traction));
     Aids->SetStringField(TEXT("abs"),FCarDriverAids::Label(DriverAids.ABS));
@@ -297,16 +302,16 @@ bool ACarPawn::IsSetupJsonValid(const TSharedPtr<FJsonObject>& O){TArray<float> 
 bool ACarPawn::LoadSetupJson(const TSharedPtr<FJsonObject>& O){
     TArray<float> Parsed;FCarDriverAids Aids;ECarTire Tires;if(!ParseSetup(O,Parsed,Aids,Tires))return false;
     // Commit only after the entire file has passed validation.
-    const bool OldRace=bRaceHill;
+    const FString OldCar=SelectedCarName();
     SetupTitle=SavedName(*O);
     NamedSlot=INDEX_NONE;
-    ReadProfile(*O,DirtBalance,bRaceHill);
+    ReadProfile(*O,DirtBalance,bRaceHill,&RoadCar);
     DriverAids=Aids;
     TireType=Tires;
     for(int I=0;I<SetupCount;++I)this->*Fields[I].Value=Parsed[I];
     // BeginPlay applies the startup setup after loading it. Rebuilding Chaos
     // twice before the first physics tick can leave the transmission in neutral.
-    if (HillCourse && OldRace!=bRaceHill) DriveHillClimb();
+    if (HillCourse && OldCar!=SelectedCarName()) DriveHillClimb();
     else if (SetupRevision > 0) ResetCar();
     return true;
 }
@@ -320,7 +325,10 @@ FString ACarPawn::DescribeSetupDifferences(const TSharedPtr<FJsonObject>& A,cons
     EDirtBalance ABalance,BBalance;
     bool ARace=bRaceHill,BRace=bRaceHill;
     ReadProfile(*A,ABalance,ARace); ReadProfile(*B,BBalance,BRace);
-    if (ARace!=BRace) Names.Add(TEXT("Car"));
+    FString AName=SelectedCarName(),BName=AName;
+    A->TryGetStringField(TEXT("car"),AName);
+    B->TryGetStringField(TEXT("car"),BName);
+    if (AName!=BName) Names.Add(TEXT("Car"));
     if (ABalance!=BBalance) Names.Add(SetupName(BalanceRow));
     if (FirstTires!=SecondTires) Names.Add(SetupName(TireTypeRow));
     for(const auto& F:Fields) {
@@ -404,12 +412,14 @@ void ACarPawn::RefreshSlots(){
             continue;
         }
         EDirtBalance Balance;bool Race=bRaceHill;
-        ReadProfile(*O,Balance,Race);
+        ERoadCar Variant=RoadCar;
+        ReadProfile(*O,Balance,Race,&Variant);
+        const TCHAR* Label=Race ? RoadCars::Name(Variant) : TEXT("Lab");
         SlotSummary[I]=SavedName(*O);
-        if(SlotSummary[I].IsEmpty())SlotSummary[I]=DefaultTitle(Race,Tires,Balance);
+        if(SlotSummary[I].IsEmpty())SlotSummary[I]=DefaultTitle(Label,Tires,Balance);
         const FString Bias=Values[BiasRow] ? FString::Printf(TEXT("%.0f%% F"),Values[BiasRow]) : FString(TEXT("Auto"));
         SlotDetails[I]=FString::Printf(TEXT("%s   /   %s   /   %s   /   %s   /   TC %s"),
-            O->HasField(TEXT("car"))?(Race?TEXT("670 HP"):TEXT("Lab")):TEXT("Current car"),
+            O->HasField(TEXT("car"))?Label:TEXT("Current car"),
             CarTires::Name(Tires),CarTires::BalanceName(Balance),*Bias,FCarDriverAids::Label(Aids.Traction));
     }
 }
@@ -421,7 +431,7 @@ void ACarPawn::SaveSetup(){
     FString Name=Destination.IsValid() ? SavedName(*Destination) : FString();
     if(Name.IsEmpty()) {
         const bool Preset=NamedSlot==INDEX_NONE && !SetupTitle.IsEmpty();
-        Name=Preset ? SetupTitle : DefaultTitle(bRaceHill,TireType,DirtBalance);
+        Name=Preset ? SetupTitle : DefaultTitle(SelectedCarName(),TireType,DirtBalance);
     }
     if(Occupied && (!bConfirmSave || ConfirmSlot!=SetupSlot || ConfirmTitle!=Name)) {
         if(QuickPage!=EQuickPage::Setups) OpenSetups();
@@ -453,8 +463,7 @@ void ACarPawn::ApplyPreset(int32 Index){
     const auto& P=CarPresets::List[Index];
     SetupTitle=P.Name;
     NamedSlot=INDEX_NONE;
-    const auto* Base=GetDefault<ACarPawn>();
-    for(const auto& F:Fields)this->*F.Value=Base->*F.Value;
+    SetCarDefaults();
     TireType=P.Tires;
     DirtBalance=P.Balance;
     DriverAids=P.Aids;
@@ -472,11 +481,63 @@ void ACarPawn::RestoreBaseline(){
     if(bHistoryOpen)return;
     SetupTitle.Reset();
     NamedSlot=INDEX_NONE;
-    const ACarPawn* Baseline=GetDefault<ACarPawn>();for(const auto& F:Fields)this->*F.Value=Baseline->*F.Value;
+    SetCarDefaults();
+    ResetCar();GarageMessage=TEXT("Selected car restored. Saved slots and startup choice are unchanged.");
+}
+
+void ACarPawn::SetCarDefaults(){
+    const auto* Baseline=GetDefault<ACarPawn>();
+    for(const auto& F:Fields)this->*F.Value=Baseline->*F.Value;
     DriverAids=Baseline->DriverAids;
     TireType=Baseline->TireType;
     DirtBalance=Baseline->DirtBalance;
-    ResetCar();GarageMessage=TEXT("Factory baseline restored. Saved slots and startup choice are unchanged.");
+    if(!bRaceHill || RoadCar==ERoadCar::Midnight)return;
+    const bool Stock=RoadCar==ERoadCar::Street;
+    VehicleMassKg=Stock ? 1510.f : 1280.f;
+    FrontWeightFraction=Stock ? .60f : .57f;
+    CenterOfGravityHeightCm=Stock ? 53.f : 51.f;
+    FrontSpringRate=Stock ? 39000.f : 48000.f;
+    RearSpringRate=Stock ? 33000.f : 43000.f;
+    FrontDampingRatio=RearDampingRatio=Stock ? .40f : .52f;
+    SuspensionMaxRaiseCm=Stock ? 9.f : 13.f;
+    SuspensionMaxDropCm=Stock ? 14.f : 17.f;
+    FrontBrakeTorqueNm=Stock ? 1700.f : 1550.f;
+    RearBrakeTorqueNm=Stock ? 1100.f : 1050.f;
+    FrontBiasPct=Stock ? 66.f : 62.f;
+    MaxSteeringDeg=Stock ? 33.f : 35.f;
+    TireType=Stock ? ECarTire::Street : ECarTire::Dirt;
+    DirtBalance=EDirtBalance::Stable;
+    DriverAids={ECarAssist::High,ECarAssist::High};
+}
+
+void ACarPawn::CycleCar(){
+    if(!bSetupOpen || bHistoryOpen || bBenchRunning)return;
+    bConfirmSave=false;
+    // Lab and Midnight originally shared their adjustable setup. Restore
+    // that group intact when returning from the two independent builds.
+    if(!bRaceHill) {
+        bRaceHill=true;
+    } else if(RoadCar==ERoadCar::Street) {
+        RoadCar=ERoadCar::Midnight;
+        bRaceHill=false;
+        if(OriginalSetup) {
+            OriginalSetup->SetStringField(TEXT("car"),TEXT("Lab"));
+            LoadSetupJson(OriginalSetup);
+            OriginalSetup.Reset();
+        } else RestoreBaseline();
+    } else {
+        if(RoadCar==ERoadCar::Midnight) {
+            OriginalSetup=SetupJson();
+            OriginalSetup->SetStringField(TEXT("setup_name"),SetupTitle);
+            RoadCar=ERoadCar::Rally;
+        } else RoadCar=ERoadCar::Street;
+        RestoreBaseline();
+    }
+    GarageMessage=RoadCar==ERoadCar::Street ?
+        TEXT("Street  /  271 hp  /  2.4 turbo  /  6-speed AWD  /  Street tires") :
+        RoadCar==ERoadCar::Rally ? TEXT("Rally 360  /  360 hp  /  6-speed AWD  /  Long travel and dirt tires") :
+        bRaceHill ? TEXT("670 hp hill climber selected. Dynamics Pad always uses Lab.") :
+                    TEXT("Lab selected at all venues. Click CAR again for the 670 hp car.");
 }
 void ACarPawn::ResetToTransform(const FTransform& Transform,bool DirtPad){
     if(HillCourse)LeaveHillClimb();
@@ -603,9 +664,7 @@ void ACarPawn::GarageAction(FName Action){
         return;
     }
     if(S==TEXT("HillProfile")){
-        bRaceHill=!bRaceHill;
-        GarageMessage=bRaceHill ? TEXT("The 670 hp car is active on the hill, Circuit, Mini Rally and Dirt Pad. Dynamics Pad always uses Lab.")
-                                : TEXT("The Lab car is active at all venues. Each car has separate best times.");
+        CycleCar();
         return;
     }
     if(S==TEXT("Save"))SaveSetup();else if(S==TEXT("Load"))LoadSetup();else if(S==TEXT("Slot"))NextSetupSlot();
