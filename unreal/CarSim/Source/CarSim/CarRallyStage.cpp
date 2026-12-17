@@ -233,9 +233,11 @@ static void PlantVerge(ACarHillCourse& Course,const FPack& Pack)
         const bool Verge=Margin>.75f;
         if (Seed.FRand()>(Verge?.48f:.28f)) continue;
         auto& Instances=Verge?Grass:Chips;
-        if (Instances.Num()<22000)
+        if (Instances.Num()<22000) {
+            const double Scale=Seed.FRandRange(.48f,1.15f);
             Instances.Emplace(FRotator(0,Seed.FRandRange(0,360),0),Base-FVector(0,0,Verge?7:2),
-                FVector(Seed.FRandRange(.48f,1.15f)));
+                FVector(Scale));
+        }
     }
     auto Add=[&](int32 Slot,const TCHAR* Id,const TArray<FTransform>& Instances) {
         auto* Mesh=CarSharedAssets::LoadMesh(Id);

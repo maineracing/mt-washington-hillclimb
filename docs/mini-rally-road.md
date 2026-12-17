@@ -72,3 +72,23 @@ Print contrast, particle sizes, the rate of lateral transport, and the gravel-to
 Racing Research at `60afa02`, `benchmarks/bump.md` batch `b39b2980` and `specifications/bump.md`, guided repeat runs and time-stamped suspension measurements. The original bump measurement and window are unchanged. The [setup](../configs/baseline_setup.json) and [provenance](../configs/parameter_provenance.json) describe assumed mass, weight distribution, suspension and 32.5 cm tire radius. The research checkout contains no measured Mini Rally soil deformation or impact response. Cut rates, compaction, washout severity and obstacle shape approximations are tuning assumptions.
 
 For a follow-up, measure cross sections on matched gravel and soft soil before driving and after one, two and five passes. Hold speed, tires, pressure, axle loads and line fixed. Compare coasting and braking passes using wheel speed, suspension travel, lateral position and synchronized IMU readings. Compare the measured rut floor, ridge height and change in grip with the simulated road. Use existing instrumented crash data to check impact rebound separately.
+
+## Check Mini Rally obstacle placement across platforms
+
+Run a locally built game executable on each platform with the same source and assets. Use a new writable profile path for each run and an empty stage directory. Supply these arguments after replacing the paths with absolute local paths.
+
+```text
+-Deterministic -nullrhi -unattended -nosound -CarTest=rally_balance -CarLogEveryFrame -SceneryAudit -UserDir="<profile>" -CarReportPath="<profile>/result.json" -RallyStageDir="<empty directory>"
+```
+
+Require `passed=true` in the JSON and check the physics CSV for tree or boulder impacts. The optional audit writes `Saved/scenery.csv` under the profile. It records the actual trunk and boulder collision boxes in insertion order, with course-local positions in metres, yaw in degrees and scale along each axis. Keep this file and telemetry outside the repository.
+
+Run the comparison from the repository root with Python 3.9 or newer.
+
+```sh
+python3 -B scripts/check_scenery.py "<profile>/Saved/scenery.csv" "<reference>/Saved/scenery.csv"
+```
+
+It requires 4,230 trees and 660 boulders in order. Each axis may differ by up to 1 mm, yaw by 0.01° and scale by 0.0001. The one-file command checks the exact UE 5.8.4 Mac Development digest after newline normalization. Use the two-file check for different compilers. The survey's separate `forest.csv` groups visible trees by species and omits rocks.
+
+Keep seed 381 and draw tree Y before X. Passing two draws from the same stream as function arguments makes the result depend on compiler evaluation order. Rejected placements change the draws used by later obstacles. When intentionally changing a layout, review both platforms and collision results before updating the reference.

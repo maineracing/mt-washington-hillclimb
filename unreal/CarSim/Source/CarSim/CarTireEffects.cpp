@@ -140,7 +140,8 @@ void UCarTireEffects::Spray(FTire& Tire, const FVector& Point, const FVector& Ve
             FParticle& P=Particles.AddDefaulted_GetRef();
             // Distribute births along this frame's travel, including at low frame rates.
             P.Position=Point-Velocity*(Budget/Rate)+Outward*Range(-9,9)+FVector(0,0,Chip ? 3 : 10);
-            P.Velocity=Kick*Range(.65f,1.2f)+Outward*(Chip ? Range(-85,170) : Range(-27,95));
+            const float KickScale=Range(.65f,1.2f);
+            P.Velocity=Kick*KickScale+Outward*(Chip ? Range(-85,170) : Range(-27,95));
             const float Lift=Chip ? Range(145,315) : Range(60,115);
             P.Velocity.Z+=Lift;
             P.Age=0;

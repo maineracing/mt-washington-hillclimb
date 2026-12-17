@@ -172,7 +172,8 @@ static void Meadow(AActor& Course,const FPack& Pack,const FLook& Look,const TArr
         double Area=.5*FMath::Abs(U.X*V.Y-U.Y*V.X);
         int Attempts=FMath::Min(150,FMath::FloorToInt(Area*(Look.Tag==TEXT("Morton")?3.55:5.5)+R()));
         for(int J=0;J<Attempts;J++){
-            double X=R(),Y=R();
+            double X=R();
+            double Y=R();
             if(X+Y>1){X=1-X;Y=1-Y;}
             FVector Base=P+X*U+Y*V;
             double D=Margins[A]*(1-X-Y)+Margins[B]*X+Margins[C]*Y;
@@ -201,7 +202,8 @@ static void Meadow(AActor& Course,const FPack& Pack,const FLook& Look,const TArr
                 const int Slot=Pine?Plants.RandRange(4,6):Plants.RandRange(0,3);
                 const double Size=Pine?Plants.FRandRange(.88f,2.58f):Plants.FRandRange(.78f,1.64f);
                 const FVector Scale(Size,Size,Size*Plants.FRandRange(.86f,1.16f));
-                Near[Slot].Emplace(FRotator(Plants.FRandRange(-5.f,5.f),Plants.FRandRange(0.f,360.f),0.),
+                const double PlantYaw=Plants.FRandRange(0.f,360.f);
+                Near[Slot].Emplace(FRotator(Plants.FRandRange(-5.f,5.f),PlantYaw,0.),
                                    Base*100.-FVector(0,0,1.7),Scale);
             }
             for(int L=0;L<3;++L){
@@ -210,7 +212,8 @@ static void Meadow(AActor& Course,const FPack& Pack,const FLook& Look,const TArr
                 if(!Fern && !Pine)Block.Card(Base-FVector(0,0,.035),T,Width,FVector(-sin(T)*.16,cos(T)*.16,1.)*H,Kind,Hue);
             }
             if(D>.85 && R()<.035){
-                double Radius=.072+R()*R()*.36;
+                const double Draw=R();
+                double Radius=.072+Draw*R()*.36;
                 Block.Stone(Base,Radius,Radius*(.24+.51*R()),Yaw,FLinearColor(.135f,.132f,.114f));
             }
             if(D>1.4 && R()<.013)
@@ -254,9 +257,11 @@ static void Meadow(AActor& Course,const FPack& Pack,const FLook& Look,const TArr
                 const FVector C(Pack.Gravel[FMath::Min(K,L)+17]),D(Pack.Gravel[FMath::Max(K,L)+17]);
                 const double T=Sign<0?1.-FMath::Frac(Y):FMath::Frac(Y);
                 const FVector P=X>T ? A*(1.-X)+C*(X-T)+D*T : A*(1.-T)+B*(T-X)+D*X;
-                double Radius=.009+R()*R()*(J>=3?.047:.017);
+                const double Draw=R();
+                double Radius=.009+Draw*R()*(J>=3?.047:.017);
                 const FLinearColor Tint=FMath::Lerp(FLinearColor(.099f,.09f,.077f),FLinearColor(.48f,.464f,.423f),float(R()));
-                At(P).Stone(P,Radius,Radius*(.33+.42*R()),R()*PI,Tint);
+                const double StoneYaw=R()*PI;
+                At(P).Stone(P,Radius,Radius*(.33+.42*R()),StoneYaw,Tint);
             }
         }
     }
@@ -270,7 +275,8 @@ static void Meadow(AActor& Course,const FPack& Pack,const FLook& Look,const TArr
         auto& Block=At(Base);
         const bool Fir=R()<.48;
         const double H=FMath::Clamp(Tree.W*(.32+.47*R()),1.8,12.);
-        FVector Axis((R()-.5)*.55,(R()-.5)*.55,H);
+        const double AxisY=(R()-.5)*.55;
+        FVector Axis((R()-.5)*.55,AxisY,H);
         Block.Stem(Base,Axis,.017*H,.009,R()<.14?FLinearColor(.54f,.50f,.44f):FLinearColor(.10f,.079f,.053f));
         FLinearColor Hue=Fir?FLinearColor(.036f,.081f,.043f):FLinearColor(.068f,.141f,.03f);
         Hue*=float(.62+.87*R());

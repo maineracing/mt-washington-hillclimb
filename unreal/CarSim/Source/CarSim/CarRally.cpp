@@ -115,7 +115,11 @@ void DressCourse(AActor* Owner,USplineComponent* Path)
     };
     // Reject trees near any leg of the loop, including the inside of hairpins.
     for(int32 I=0;I<4900;++I){
-        FVector P(Seed.FRandRange(-165,295),Seed.FRandRange(-95,275),0);
+        // Preserve the Win64 layout. Constructor argument evaluation order
+        // varies across compilers, and rejection affects every subsequent draw.
+        const double Y=Seed.FRandRange(-95,275);
+        const double X=Seed.FRandRange(-165,295);
+        FVector P(X,Y,0);
         if(!Clear(P,12.2+2.*FMath::Sin(P.X*.07+P.Y*.05)))continue;
         Place(I%6==0 ? Birch : I%2 ? Fir : Spruce,P,Seed.FRandRange(.58f,1.33f));
     }
@@ -132,7 +136,9 @@ void DressCourse(AActor* Owner,USplineComponent* Path)
             const float Patch=.5f+.5f*FMath::Sin(D*.0034f+Side*2.f);
             for(int I=0;I<3+int(8*Patch);++I){
                 const FVector Scatter=Yaw.Vector()*Seed.FRandRange(-1.4f,1.4f);
-                Place(Grass,P+Scatter+Out*Seed.FRandRange(5.8f,10.f),Seed.FRandRange(.55f,1.1f+Patch));
+                const float Size=Seed.FRandRange(.55f,1.1f+Patch);
+                const double Offset=Seed.FRandRange(5.8f,10.f);
+                Place(Grass,P+Scatter+Out*Offset,Size);
             }
             FVector Chip=P+Out*Seed.FRandRange(3.9f,5.2f);
             Chip.Z=Terrain(Chip.X,Chip.Y)-.035;
@@ -140,7 +146,9 @@ void DressCourse(AActor* Owner,USplineComponent* Path)
             if(Seed.FRand()<.065f){
                 const FVector Bank=P+Out*Seed.FRandRange(10.6f,12.4f);
                 for(int32 J=0;J<6;++J){
-                    const FVector Stone=Bank+Yaw.Vector()*Seed.FRandRange(-3,3)+Out*Seed.FRandRange(-.6f,1.7f);
+                    const double Along=Seed.FRandRange(-3,3);
+                    const double Across=Seed.FRandRange(-.6f,1.7f);
+                    const FVector Stone=Bank+Yaw.Vector()*Along+Out*Across;
                     if(Clear(Stone,10.))Place(Rock,Stone,J<2 ? Seed.FRandRange(1.2f,1.65f) : Seed.FRandRange(.55f,1.05f));
                 }
             }
@@ -164,6 +172,27 @@ void DressCourse(AActor* Owner,USplineComponent* Path)
             }
         }
         FFileHelper::SaveStringToFile(Canopy,*(FPaths::ProjectSavedDir()/TEXT("forest.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+    }
+    // Compare actual collision instances, in insertion order and course-local coordinates.
+    if(FParse::Param(FCommandLine::Get(),TEXT("SceneryAudit"))){
+        FString Rows=TEXT("kind,index,x_m,y_m,z_m,yaw_deg,sx,sy,sz\n");
+        for(auto* Group:{Trunks,Boulders}){
+            for(int32 I=0;I<Group->GetInstanceCount();++I){
+                FTransform Pose;
+                if(!Group->GetInstanceTransform(I,Pose,false)){
+                    UE_LOG(LogTemp,Error,TEXT("Missing scenery transform %d"),I);
+                    return;
+                }
+                const FVector P=Pose.GetLocation()*.01;
+                const FVector Scale=Pose.GetScale3D();
+                Rows+=FString::Printf(TEXT("%s,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n"),
+                    Group==Trunks?TEXT("tree"):TEXT("boulder"),I,P.X,P.Y,P.Z,
+                    Pose.Rotator().Yaw,Scale.X,Scale.Y,Scale.Z);
+            }
+        }
+        if(!FFileHelper::SaveStringToFile(Rows,*(FPaths::ProjectSavedDir()/TEXT("scenery.csv")),
+                FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+            UE_LOG(LogTemp,Error,TEXT("Could not save scenery audit"));
     }
     // Checkered gantry marks the timing line from either direction.
     for(int Side:{-1,1}){
@@ -458,9 +487,11 @@ void ACarPawn::StartDirtPad(bool Winter,bool Lab)
                 Marks.Box(P+FVector(0,0,1.55),FRotator::ZeroRotator,FVector(.18,.18,.32),Orange);
                 Marks.Box(Edge(I+5,0)+FVector(0,0,1.13),FRotator(0,Axis*90,0),FVector(10,.05,.21),I%20?Chalk:Orange);
                 for(int J=0;J<12;++J) {
-                    FVector Tree=Edge(I+Random.FRandRange(0,10),Random.FRandRange(10,28));
+                    const double Offset=Random.FRandRange(10,28);
+                    const FVector Tree=Edge(I+Random.FRandRange(0,10),Offset);
                     auto* Group=J%3?Fir:Spruce;
-                    Group->AddInstance(FTransform(FRotator(0,Random.FRandRange(0,360),0),Tree*100.,FVector(Random.FRandRange(.85f,1.86f))));
+                    const double Scale=Random.FRandRange(.85f,1.86f);
+                    Group->AddInstance(FTransform(FRotator(0,Random.FRandRange(0,360),0),Tree*100.,FVector(Scale)));
                 }
             }
         }

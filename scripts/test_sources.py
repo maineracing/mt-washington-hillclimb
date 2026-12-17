@@ -12,6 +12,7 @@ import unittest
 
 import check_content
 import check_public
+import check_scenery
 import telemetry_report
 
 
@@ -20,6 +21,24 @@ class SourceTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+
+    def test_scenery_transforms(self):
+        counts = (('tree', 1), ('boulder', 1))
+        path = self.root / 'scenery.csv'
+
+        def read(rows):
+            path.write_text(','.join(check_scenery.FIELDS) + '\n' + rows, encoding='utf-8')
+            return check_scenery.read_layout(path, counts)
+
+        tree = 'tree,0,1,2,3,0,1,1,4\n'
+        rock = 'boulder,0,5,6,7,180,1,2,3\n'
+        original = read(tree + rock)
+        check_scenery.compare(original, read(tree + rock.replace(',5,', ',5.0009,').replace('180', '-180')))
+        for bad in (tree, rock + tree, tree + rock * 2, tree.replace(',1,2,', ',2,1,') + rock,
+                    tree + rock.replace(',6,', ',6.002,'), tree + rock.replace('180', '179'),
+                    tree + rock.replace(',3\n', ',3.1\n'), tree + rock.replace(',7,', ',nan,')):
+            with self.subTest(rows=bad), self.assertRaises(ValueError):
+                check_scenery.compare(original, read(bad))
 
     def test_public_markers_cross_buffer_boundaries(self):
         for marker in check_public.MARKERS:
