@@ -19,7 +19,8 @@ class TestManualSync(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        # Match pair() when macOS exposes the temporary directory through /var.
+        self.root = Path(tmp.name).resolve(strict=True)
         self.share = self.root / "share"
         self.share.mkdir()
         (self.share / MARKER).write_text("1" * 32)
@@ -61,9 +62,10 @@ class TestManualSync(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Linked sync receipts"):
                 self.win.exchange()
         self.assertFalse(self.win.cache.exists())
-        for linked in (self.share / self.mac.peer / "state.json", self.win.cache / "received.json"):
-            with patch.object(Path, "is_symlink", lambda path: path == linked):
-                with self.assertRaisesRegex(ValueError, "Linked sync"):
+        for linked, reason in ((self.share / self.mac.peer / "state.json", "Linked sync snapshots"),
+                               (self.win.cache / "received.json", "Linked sync receipts")):
+            with self.subTest(file=linked.name), patch.object(Path, "is_symlink", lambda path: path == linked):
+                with self.assertRaisesRegex(ValueError, reason):
                     self.win.exchange()
 
     def test_roundtrip(self):
