@@ -1,6 +1,6 @@
 import {readFile,writeFile,mkdir,rename,unlink,realpath,stat} from 'node:fs/promises';
-import {join,resolve,dirname} from 'node:path';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {join,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {crc32,deflateSync} from 'node:zlib';
 import {convertGLB} from './glb.mjs';
@@ -92,7 +92,7 @@ export async function importKit(project,destination=libraryDir) {
   return assets;
 }
 
-if(process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url) {
+if(import.meta.main) {
   if(process.argv.length!==3) throw Error('Usage: node venue-importers/rallykit/import.mjs <rally-maps directory>');
   const assets=await importKit(process.argv[2]);
   console.log('Imported '+assets.length+' static RallyKit models into '+libraryDir);

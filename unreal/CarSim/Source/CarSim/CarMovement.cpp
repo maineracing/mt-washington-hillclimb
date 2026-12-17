@@ -554,7 +554,7 @@ private:
                 const float Grip = Wheel.GetWheelLoadForce()*Wheel.GetSurfaceFriction()*Wheel.FrictionMultiplier*SurfaceScale[I]*
                     Handling.Grip(Wheel.GetWheelLoadForce()*.01f,I<2,Corner.Response);
                 Limits[I]=Corner.Limit(Gear,Wheel.GetWheelLoadForce(),Grip,
-                    Wheel.GetForceFromFriction().Y,Wheel.Setup().WheelRadius);
+                    Wheel.GetForceFromFriction().Y,Wheel.GetEffectiveRadius());
             }
             const float Front=W[0].GetDriveTorque()+W[1].GetDriveTorque();
             const float Rear=W[2].GetDriveTorque()+W[3].GetDriveTorque();
@@ -681,6 +681,7 @@ private:
             if (!Modulators[I].Release(W.bClipping,Road,W.GetSlipMagnitude(),Threshold)) continue;
             W.bABSActivated=true;
             const float Radius=W.GetEffectiveRadius();
+            if(!(Radius>0.f && W.Inertia>0.f && Dt>0.f))continue;
             const float Recovery=FMath::Abs(W.GetForceFromFriction().X)*Radius*Dt/W.Inertia;
             const float Delta=WheelBrakes::FModulator::RecoveryDelta(Road,Threshold,Radius,Recovery,
                 PreviousOmega[I],W.GetAngularVelocity());
@@ -719,6 +720,7 @@ private:
         bool& CatchingUp=Recovering[I-2];
         if(!W.HandbrakeEnabled || (!Handbrake && !CatchingUp) || Dt<=0.f)return {};
         const float Radius=W.GetEffectiveRadius();
+        if(!(Radius>0.f && W.Inertia>0.f && Dt>0.f))return {};
         const FVector& Velocity=WheelState.LocalWheelVelocity[I]; // Rear wheels do not steer.
         const float Road=Velocity.X;
         const float Gap=FMath::Abs(Road)-FMath::Sign(Road)*W.GetWheelGroundSpeed();
@@ -814,7 +816,8 @@ private:
                 Chaos::TorqueCmToM(W.GetBrakeTorque()),Chaos::TorqueCmToM(W.GetDriveTorque()),
                 W.SteeringAngle,W.GetSurfaceFriction(),Hit,W.bABSActivated,Hit && W.bClipping,
                 Hit && SurfaceName[I]?SurfaceName[I]:TEXT("air"),
-                Hit && PowerReading->MiniRallyRoad ? ForestContact[I].Grip : 0.f,ForestContact[I].WearMm,
+                Hit && PowerReading->MiniRallyRoad ? ForestContact[I].Grip : 0.f,
+                Hit && PowerReading->MiniRallyRoad ? ForestContact[I].WearMm : 0.f,
                 bool(WheelState.TraceResult[I].bBlockingHit),PVehicle->Suspension[I].GetLastDisplacement(),I<2?PreBarN[I]:-1.f};
         }
         if(!Log.Samples.Enqueue(S)) {

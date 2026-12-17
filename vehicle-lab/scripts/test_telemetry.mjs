@@ -9,6 +9,30 @@ const viewer = readFileSync(new URL('../web/telemetry.html', import.meta.url), '
 const model = viewer.match(/<script id="model">([\s\S]*?)<\/script>/)[1]
 const { parseSession, sustained, recording, locateRecording, mergeNotebook, setupChanges } =
   runInNewContext(model + '\n;({parseSession,sustained,recording,locateRecording,mergeNotebook,setupChanges})')
+// Run the actual playback scheduler without painting or opening a media file.
+{
+  const elements = new Map()
+  const $ = id => {
+    if (!elements.has(id)) elements.set(id, {hidden:true, value:'1', before(){}, getContext(){}, replaceChildren(){}})
+    return elements.get(id)
+  }
+  const events = {addEventListener(){}, dispatchEvent(){}}
+  const A = {events:[], n:2, x:[0,1], c:{time_s:[20,21]}}
+  let frame
+  const context = {A, runs:[A], unit:'s', pinned:true, cursor:2, lo:0, hi:1, $, Option, Event,
+    document:{createElement:()=>({style:{}})}, window:events, plot:events, xy:events,
+    sample:r=>r.x.indexOf(context.cursor), cursorLayer(){}, clamp:(n,l,h)=>Math.max(l,Math.min(h,n)),
+    performance:{now:()=>0}, finite:Number.isFinite,
+    requestAnimationFrame:fn=>{frame=fn;return 1}, cancelAnimationFrame:()=>{frame=null}}
+  function Option(){}
+  runInNewContext(readFileSync(new URL('../web/replay.js',import.meta.url),'utf8'),context)
+  $('playReplay').onclick()
+  assert.equal(context.cursor,0)
+  frame(1100)
+  assert.equal(context.cursor,1)
+  assert.equal(frame,null)
+  assert.equal($('playReplay').textContent,'Play')
+}
 const wheels = ['FL','FR','RL','RR']
 const setup = JSON.stringify({setup_revision:1,setup:{car:'670 HP'}})
 const row = i => ({

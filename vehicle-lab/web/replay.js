@@ -145,7 +145,7 @@ const driveReplay=(()=>{
       const i=sample(A);$('axis').value='time';setAxis();
       if(i>=0)select(i);
     }
-    if(!pinned)select(0);
+    if(!pinned||sample(A)<0)select(0);
     paint(sample(A));buttons();
   }
   function configure(){
@@ -171,7 +171,10 @@ const driveReplay=(()=>{
   }
   function toggle(){
     if(playing()){pause();return}
-    if(!pinned||unit!=='s'||sample(A)===A.n-1)seek(!pinned||sample(A)===A.n-1?0:sample(A));
+    if(!A)return;
+    const index=sample(A);
+    if(!pinned||index<0||index===A.n-1)seek(0);
+    else if(unit!=='s')seek(index);
     if(media?.linked()){
       media.play();
       return;
@@ -179,6 +182,7 @@ const driveReplay=(()=>{
     const start=A.c.time_s[sample(A)],clock=performance.now();
     function advance(now){
       const current=start+(now-clock)*.001*Number(rate.value);
+      if(!finite(current)){stop();return}
       const crossed=current>A.c.time_s.at(-1);
       if(crossed){
         const next=runs.indexOf(A)+1,r=runs[next];
@@ -209,7 +213,7 @@ const driveReplay=(()=>{
   scene.onclick=e=>{
     const rect=scene.getBoundingClientRect();
     if((e.clientY-rect.top)/rect.height<.7)return;
-    const start=clamp(A.c.time[sample(A)]-4,0,Math.max(0,A.c.time.at(-1)-8));
+    const start=clamp(A.c.time[Math.max(0,sample(A))]-4,0,Math.max(0,A.c.time.at(-1)-8));
     seek(nearest(A.c.time,start+clamp(((e.clientX-rect.left)*1100/rect.width-155)/113,0,8)));
   };
   plot.addEventListener('pointerdown',pause);

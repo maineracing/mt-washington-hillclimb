@@ -51,6 +51,7 @@ namespace WheelBrakes
         static float RecoveryDelta(float Road, float Threshold, float Radius, float Recovery,
                                    float Before, float Solved)
         {
+            if(!(Radius>0.f))return 0.f;
             const float Sign=WheelMath::Sign(Road);
             const float Target=(1.f-Threshold)*std::abs(Road)/Radius;
             const float Omega=std::min(Target,Sign*Before+Recovery);
@@ -67,12 +68,14 @@ namespace WheelBrakes
         // before it can propel the chassis.
         float SpinUp(float Gap, float Inertia, float Radius, float Dt, float Road)
         {
+            if(!(Radius>0.f && Dt>0.f && Inertia>0.f))return 0.f;
             if(EngineBrake) Brake=0.f;
             return Gap*Inertia/(Radius*Dt)+Brake-WheelMath::Sign(Road)*Drive;
         }
 
         float Integrate(float RoadTorque, float Dt, float Inertia, bool Released, float Target) const
         {
+            if(!(Inertia>0.f && Dt>0.f))return Omega;
             const float Free=Omega+(RoadTorque+Drive)*Dt/Inertia;
             // Brake torque can stop the hub, never reverse it.
             const float Next=WheelMath::Sign(Free)*std::max(0.f,std::abs(Free)-Brake*Dt/Inertia);

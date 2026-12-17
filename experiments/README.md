@@ -62,6 +62,20 @@ experiment uses sweep_build.py and sweep_build.py --late on the specified
 Windows toolchain and sweep_run.py --control with the control case folder.
 Preserve the original control and compare the same command digest.
 
+## Local paths and checks
+
+Set CARSIM_EXE to the packaged executable for Corner Lab, Surface Lab or the
+Morton runners. UE_EDITOR selects the editor executable for Surface Lab and
+the slide harness. For the slide build, use the matching Visual Studio x64
+developer environment. The builder can also discover MSVC through vswhere.
+The two Morton launchers use the replay and metrics code in the morton folder
+and write to their own experiment directories.
+
+From the repository root, run the synthetic checks with
+`python -B experiments/morton-balance/test_metrics.py`,
+`node experiments/surface-lab/test_report.mjs` and
+`python -B -m unittest discover -s experiments/slide`.
+
 ## Validation context
 
 Racing Research revision 60afa02, docs/chrono-vdrift-review.md and
@@ -84,7 +98,8 @@ Use the standard build without this pack to test basic course support.
    -ForestSurvey and copy the generated Saved/forest.csv to
    VehicleLabExperiments/local/forest-lab/forest.csv in the home folder.
 2. From experiments run node shag-pond/atlas.mjs, node shag-pond/cover.mjs
-   and node forest-lab/cover.mjs. Outputs go to VehicleLabExperiments/local.
+   and node forest-lab/cover.mjs. Add --loop to generate only the Mini Rally map
+   without reading a Morton pack. Outputs go to VehicleLabExperiments/local.
 3. Supply licensed gravel.jpg, gravel-normal.jpg, aggregate.jpg,
    aggregate-normal.jpg and duff.jpg in the local textures subfolder.
    The original inputs were Gravel Road, Gravel Stones and Leaves Forest

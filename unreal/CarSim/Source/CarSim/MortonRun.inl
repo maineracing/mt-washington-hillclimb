@@ -7,12 +7,20 @@ if(FParse::Param(FCommandLine::Get(),TEXT("MortonRun"))){
         bool Load(){
             TArray<FString> Lines;
             if(!FFileHelper::LoadFileToStringArray(Lines,*(FPaths::ProjectSavedDir()/TEXT("driver.csv"))))return false;
+            TArray<FVector> Parsed;
             for(const auto& Line:Lines){
                 TArray<FString> Values;
                 if(Line.ParseIntoArray(Values,TEXT(","),false)!=3)return false;
-                Samples.Emplace(FCString::Atod(*Values[0]),FCString::Atod(*Values[1]),FCString::Atod(*Values[2]));
+                FVector Value;
+                for(int I=0;I<3;++I){
+                    if(!Values[I].IsNumeric())return false;
+                    Value[I]=FCString::Atod(*Values[I]);
+                    if(!FMath::IsFinite(Value[I]))return false;
+                }
+                Parsed.Add(Value);
             }
-            if(Samples.Num()<5)return false;
+            if(Parsed.Num()<5)return false;
+            Samples=MoveTemp(Parsed);
             Gate=Samples[0].X;Speed=Samples[0].Y;Lead=Samples[0].Z;
             Gain=Samples[1].X;Offset=Samples[1].Y;Gas=Samples[1].Z;
             return true;
@@ -22,6 +30,7 @@ if(FParse::Param(FCommandLine::Get(),TEXT("MortonRun"))){
     if(Script.Samples.IsEmpty() && !Script.Load()){Finish(false);return;}
     auto* Move=C->Movement();
     Move->SteeringInputRate.InputCurveFunction=EInputFunctionType::LinearFunction;
+    if(!FMath::IsFinite(Elapsed) || (Script.Start>=0 && Elapsed<Script.Start)){Finish(false);return;}
     if(Elapsed<1.)return;
     if(WorkflowStage==1){
         WorkflowStage=2;

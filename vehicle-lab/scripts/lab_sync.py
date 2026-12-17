@@ -186,6 +186,8 @@ def transfer(source, target, expected=None):
 
 def snapshot(folder):
     path = folder / "state.json"
+    if path.is_symlink():
+        raise ValueError("Linked sync snapshots are unsupported")
     try:
         data = json.loads(path.read_bytes())
     except FileNotFoundError:
@@ -211,6 +213,9 @@ class Sync:
         if own.is_symlink() or remote.is_symlink():
             raise ValueError("Linked sync directories are unsupported")
         own.mkdir(exist_ok=True)
+        receipt = self.cache / "received.json"
+        if self.cache.is_symlink() or receipt.is_symlink():
+            raise ValueError("Linked sync receipts are unsupported")
         self.cache.mkdir(parents=True, exist_ok=True)
         previous, incoming = snapshot(own), snapshot(remote)
         if previous.get("device", self.config["device"]) != self.config["device"]:
@@ -234,7 +239,6 @@ class Sync:
         result = dict(format=MARKER, peer=self.peer, device=self.config["device"], files=files, notes=notes)
         if result != previous:
             atomic(own / "state.json", lambda out: out.write(encode(result)))
-        receipt = self.cache / "received.json"
         received = json.loads(receipt.read_bytes()) if receipt.exists() else {}
         for name, meta in incoming["files"].items():
             if not RECORDING.fullmatch(name):
@@ -258,7 +262,13 @@ class Sync:
         try:
             # Serialize local workers without holding the live notebook over SMB.
             with closing(sqlite3.connect(self.db.parent / "worker.sqlite3", timeout=0)) as lock:
-                lock.execute("BEGIN IMMEDIATE")
+                try:
+                    lock.execute("BEGIN IMMEDIATE")
+                except sqlite3.OperationalError as exc:
+                    if "locked" not in str(exc).lower():
+                        raise
+                    self.status = dict(state="Sync already running", peer=self.peer)
+                    return self.status
                 self.status = dict(self.exchange(), peer=self.peer)
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as exc:
             self.status = dict(state="Offline or unavailable", peer=self.peer, error=str(exc))
@@ -276,5 +286,5 @@ class Sync:
             finally:
                 self.busy.release()
 
-        threading.Thread(target=run).start()
+        threading.Thread(target=run, daemon=True).start()
         return True

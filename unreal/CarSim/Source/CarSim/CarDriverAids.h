@@ -14,7 +14,7 @@ struct FCarDriverAids
     static const TCHAR* Label(ECarAssist Level)
     {
         static constexpr const TCHAR* Names[]={TEXT("Off"),TEXT("Low"),TEXT("Medium"),TEXT("High"),TEXT("Auto")};
-        return Names[int32(Level)];
+        return int32(Level)<UE_ARRAY_COUNT(Names) ? Names[int32(Level)] : TEXT("Unknown");
     }
 
     float TorqueCut(bool Race) const

@@ -33,10 +33,35 @@ async function catalogFiles(root) {
   return {assets,files};
 }
 
+// Serve only previously verified content, never unverified bytes read on a cache hit.
+// Bound memory even when switching between large local libraries.
+const verified=new Map();
+let cachedBytes=0;
 async function verifiedBytes(file,hash) {
-  if((await stat(file)).size>5200012) throw Error('Oversized model');
+  const info=await stat(file,{bigint:true});
+  if(info.size>5200012n) throw Error('Oversized model');
+  const stamp=[info.dev,info.ino,info.size,info.mtimeNs,info.ctimeNs].join('/');
+  const hit=verified.get(file);
+  if(hit){
+    verified.delete(file);
+    if(hit.stamp===stamp){
+      verified.set(file,hit);
+      return hit.bytes;
+    }
+    cachedBytes-=hit.bytes.length;
+  }
   const bytes=await readFile(file);
   if(digest(bytes)!==hash) throw Error('Damaged model');
+  // A concurrent miss may have filled this entry while the read was pending.
+  const current=verified.get(file);
+  if(current) cachedBytes-=current.bytes.length;
+  verified.set(file,{stamp,bytes});
+  cachedBytes+=bytes.length;
+  while(verified.size && (cachedBytes>32*1024*1024 || verified.size>512)){
+    const [old,entry]=verified.entries().next().value;
+    verified.delete(old);
+    cachedBytes-=entry.bytes.length;
+  }
   return bytes;
 }
 
@@ -45,7 +70,7 @@ export async function readAsset(path,root=libraryDir) {
   const {files}=await catalogFiles(root);
   const file=files.get(path);
   if(!file) return null;
-  return verifiedBytes(file,path.slice('/rallykit/'.length,-4));
+  return Buffer.from(await verifiedBytes(file,path.slice('/rallykit/'.length,-4)));
 }
 
 export async function readLibrary(root=libraryDir) {

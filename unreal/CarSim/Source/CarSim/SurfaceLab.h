@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "CarTires.h"
+#include "RallyTires.h"
 
 // The summer and winter pads keep their own coordinates. Distances here are
 // metres, with +X down the straight and +Y to the driver's right.
@@ -20,7 +21,8 @@ inline const TCHAR* Title(int L){
         TEXT("50% gravel   50% soil"),TEXT("25% gravel   75% soil"),TEXT("50% pavement   50% gravel"),
         TEXT("Damp gravel   50% wetness"),TEXT("Wet gravel"),TEXT("Pavement left   /   wet gravel right"),
         TEXT("Wet gravel left   /   pavement right"),TEXT("Transitions every 40 m"),TEXT("Patchy gravel and soil")};
-    return Labels[L];
+    static_assert(UE_ARRAY_COUNT(Labels)==Count);
+    return L>=0 && L<Count ? Labels[L] : TEXT("Unknown lane");
 }
 struct FMix {
     float Paved,Soil,Wet;
@@ -64,10 +66,10 @@ inline FPatch Patch(FMix Mix,ECarTire Type,float SpeedCm){
     // are checked against the cooked physical assets when the site is built.
     static const FName Loose(TEXT("PM_LooseGravel")),Earth(TEXT("PM_OffRoad"));
     const auto P=CarTires::Contact(Type,NAME_None),G=CarTires::Contact(Type,Loose),S=CarTires::Contact(Type,Earth);
-    const float Grip=Mix.Paved*.70f*P.Grip+Mix.Gravel()*.34f*G.Grip+Mix.Soil*.23f*S.Grip;
-    const float Response=Mix.Paved*P.Response+Mix.Gravel()*G.Response+Mix.Soil*S.Response;
-    return {Grip*(1.f-Mix.Wet*(.25f+.18f*FMath::SmoothStep(400.f,2200.f,FMath::Abs(SpeedCm)))),
-            Response*(1.f-.23f*Mix.Wet)};
+    float Grip=Mix.Paved*.70f*P.Grip+Mix.Gravel()*.34f*G.Grip+Mix.Soil*.23f*S.Grip;
+    float Response=Mix.Paved*P.Response+Mix.Gravel()*G.Response+Mix.Soil*S.Response;
+    RallyTires::WetContact(false,Mix.Wet,SpeedCm,Grip,Response);
+    return {Grip,Response};
 }
 inline FMix FromWorld(FVector Hit){const auto P=Local(Hit);return At(P.X,P.Y);}
 inline FPatch Tread(FVector Hit,FVector Offset,ECarTire Type,float SpeedCm){

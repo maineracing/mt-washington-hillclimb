@@ -14,7 +14,7 @@ HZ = 120
 WHEELS = ('FL','FR','RL','RR')
 CONTROLS = ('throttle','brake','steer')
 STATE = ('x_m','y_m','z_m','roll_deg','pitch_deg','yaw_deg','vx_m_s','vy_m_s','vz_m_s')
-EDITOR = Path('C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe')
+EDITOR = Path(os.environ.get('UE_EDITOR','C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe'))
 
 
 def table(path):

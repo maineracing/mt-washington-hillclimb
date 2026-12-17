@@ -60,6 +60,11 @@ The game saves profiles per device pair in the game's `Saved/Wheel` directory. *
 2. Drive slowly on the **Dynamics Pad**. Keep hold of the rim and try a small turn each way. Check that the wheel gently pulls toward center while rolling. **End** on the keyboard stops game feedback and saves zero strength. If it pulls away from center, press **End**, stop the car, then return to **F2**, set 5%, switch **Direction** to **Inverted** and save before retesting.
 3. Check that the force stops when stationary, back in the garage, or after switching away from the game. Release the accelerator before resuming. Increase strength gradually in 5% steps up to 100%. To disable feedback while keeping steering and pedals, choose **Off** in the feedback row and **Save & Enable**.
 
+If DirectInput loses control of the wheel during a force update, the game drops
+that update and reconnects when the game has focus and fresh wheel input.
+Release the accelerator to rearm. For a motor error, check the driver and use
+**Save & Enable** to retry.
+
 The three controls in **F2** work together. Click **Save & Enable** after changing them.
 
 - **Strength** caps the combined feedback at 0–100% of the driver's range. Above 50% it also adds resistance in small and medium turns. **End** turns off all game forces.
@@ -134,3 +139,17 @@ An earlier Windows build passed eight automated checks and was tested for steeri
 The original v0.24.0 Shipping build passed its seven automated checks. The simulated driver covered 11,908 m from the Toll House to the summit with zero failures across 29,775 road collision probes. Separate checks confirmed the garage, chase and cockpit views rendered and the audio mixer produced engine sound at idle and under acceleration. The sound check used a temporary profile with background audio enabled.
 
 Before marking Windows supported, test a physical gamepad and run the package on a PC without Unreal Editor installed.
+
+## Audio and telemetry regression checks
+
+In PowerShell from the repository root, after building the editor target, run
+
+```powershell
+.\platforms\windows\Test-Drive.ps1 -ProTelemetry -Tests note_sweep,telemetry_review
+```
+
+The audio test sends 120 synthetic frames with shift and redline speeds of
+8,050 and 9,500 rpm. Expect one second of three-channel float audio at 48 kHz.
+The telemetry test resumes driving during export. It checks that the saved
+report contains complete driver, physics and setup records. Both tests use
+fresh folders under builds/tests.

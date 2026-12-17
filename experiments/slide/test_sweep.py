@@ -1,12 +1,23 @@
 """Synthetic checks for the two-factor lab. No session files required."""
 import unittest
 from sweep_build import overlay
-from sweep_check import infer, interaction, unboosted_grip, validate_effect
+from load_check import peak_load
+from sweep_check import measure, infer, interaction, unboosted_grip, validate_effect
 from sweep_run import CELLS, label
 from run import WHEELS
 
 
 class SweepTest(unittest.TestCase):
+    def test_missing_measurements(self):
+        rows=[dict(time=272+i/120, body_slip_deg=None) for i in range(300)]
+        with self.assertRaisesRegex(ValueError, "No valid slip"):
+            measure(rows, [], {}, False, False)
+        solver={i:dict(FR_tire_load_N=str(i)) for i in range(30)}
+        self.assertEqual(peak_load(solver,15),14.5)
+        for edge in (0,29):
+            with self.assertRaisesRegex(ValueError, "250 ms"):
+                peak_load(solver,edge)
+
     def test_digressive_branches(self):
         for speed,slope,coeff in [(-.4,.26,3900),(.38,.12,4877),(-.1,.26,3900)]:
             v=speed if abs(speed)<=.12 else (1 if speed>0 else -1)*(.12+(abs(speed)-.12)*slope)

@@ -20,7 +20,10 @@ for(int L=0;L<Count;++L){
     const double Line=Center(L);
     for(int Edge:{-1,1}){
         FRallyMesh Top;
-        for(int X=-245;X<=245;++X){
+        // Only the transition and patchy lanes vary along X. Keep the
+        // collision floor independent of the decorative mesh resolution.
+        const int Step=L<11?490:1;
+        for(int X=-245;X<=245;X+=Step){
             for(int J=0;J<=18;++J){
                 const double A=(Edge<0?J-18:J)*.5;
                 const auto Mix=At(X,Line+A+Edge*.001);

@@ -118,6 +118,7 @@ namespace TireAudio
             Follow(Level.Snow,Target.Snow);
             Follow(Level.Ice,Target.Ice);
             Level.Pavement+=Smooth*(Target.Pavement-Level.Pavement);
+            if (Level.Pavement<1.e-15f) Level.Pavement=0.f;
 
             Random=1664525u*Random+1013904223u;
             const float Noise=float(Random>>8)/8388608.f-1.f;
@@ -152,6 +153,7 @@ namespace TireAudio
         void Follow(float& Value, float Target) const
         {
             Value+=(Target>Value ? Attack : Release)*(Target-Value);
+            if (Value<1.e-15f) Value=0.f;
         }
 
         void Follow(FLoose& Value, const FLoose& Target) const
@@ -168,6 +170,7 @@ namespace TireAudio
             Events=1664525u*Events+1013904223u;
             const float Chance=float(Events>>8)/16777216.f;
             Envelope*=Decay;
+            if (Envelope<1.e-15f) Envelope=0.f;
             if (Chance<Hz*Dt) Envelope=.4f+.6f*float(Events&255u)/255.f;
             return Envelope;
         }

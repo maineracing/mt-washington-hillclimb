@@ -289,7 +289,7 @@ function driveIndex(times,videoTime,offset,scale=1) {
     cancelAnimationFrame(tick);
     const t=A.c.time_s[sample(A)]*scale+offset;
     movie.pause();
-    if(t<0 || t>movie.duration){
+    if(!finite(t)||t<0 || t>movie.duration){
       $('driverNote').disabled=true;
       $('alignment').textContent='Selected sample outside the clip.';
       return;
@@ -309,7 +309,7 @@ function driveIndex(times,videoTime,offset,scale=1) {
     rate:v=>{$('clipRate').value=String(v);movie.playbackRate=v},
     play:()=>{
       const t=A.c.time_s[sample(A)]*scale+offset;
-      if(t<0||t>movie.duration)return explain('Selected sample outside the clip. Scrub into the recorded section.');
+      if(!finite(t)||t<0||t>movie.duration)return explain('Selected sample outside the clip. Scrub into the recorded section.');
       if(Math.abs(movie.currentTime-t)>.06)movie.currentTime=t;
       movie.play().catch(()=>explain('Press Play in the video to resume.'));
     }

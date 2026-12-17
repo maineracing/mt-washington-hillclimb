@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import json,sys,subprocess
 root=Path.home()/'VehicleLabExperiments'
@@ -7,9 +8,9 @@ for test in tests:
     folder=root/'local/surfaces'/series/test
     folder.mkdir(parents=True)
     result=folder/'report.json'
-    cmd=[str(Path(__file__).resolve().parents[2]/'builds/windows/CarSim/Binaries/Win64/CarSim-Win64-Shipping.exe'),'-Deterministic']
+    cmd=[str(Path(os.environ.get('CARSIM_EXE',Path(__file__).resolve().parents[2]/'builds/windows/CarSim/Binaries/Win64/CarSim-Win64-Shipping.exe'))),'-Deterministic']
     if game=='editor':
-        cmd=['C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe',str(Path(__file__).resolve().parents[2]/'unreal/CarSim/CarSim.uproject'),'-game','-NoLiveCoding','-benchmark','-fps=30','-FixedSeed',f'-abslog={folder}/log.txt']
+        cmd=[os.environ.get('UE_EDITOR','C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe'),str(Path(__file__).resolve().parents[2]/'unreal/CarSim/CarSim.uproject'),'-game','-NoLiveCoding','-benchmark','-fps=30','-FixedSeed',f'-abslog={folder}/log.txt']
     preview=test.endswith('-view')
     cmd+=['-unattended','-nosound','-nosplash',f'-UserDir={folder}',f'-CarTest={test.split("-")[0]}',f'-CarReportPath={result}',f'-RallyStageDir={folder}/empty']
     cmd+=['-RenderOffscreen','-windowed','-ResX=1920','-ResY=1080','-ForceRes','-MixPreview'] if preview else ['-nullrhi']

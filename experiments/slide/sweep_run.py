@@ -101,17 +101,17 @@ SHOTS=(170,220,245,253,268,308,430)
 TURN_SHOTS=(170,220,268,335,370,430,490,505)
 
 
-def screenshots(batch,late=False):
+def screenshots(batch,late=False,base=LAB):
     for r,off in CELLS[:4]:
         folder=batch/label(r,off)/'render'
         if not folder.exists():
-            run_one(batch,LAB,(r,off,0),LATE if late else DEST,render=True)
+            run_one(batch,base,(r,off,0),LATE if late else DEST,render=True)
 
-def publish(batch):
+def publish(batch,base=LAB):
     from sweep_check import review
     results={}
     for key,folder in [('approach',batch),('turn',batch/'turn')]:
-        results[key]=review(folder,LAB)
+        results[key]=review(folder,base)
         require(results[key]['protocol']['build'].get('late',False)==(key=='turn'),'Swapped timing')
     require(len({s for study in results.values() for x in study['cells'].values()
                  for s in x['sessions']})==60,'Reused launch')
@@ -129,20 +129,19 @@ def main():
     parser.add_argument('--workers',default=2,type=int,choices=(1,2,3))
     parser.add_argument('--no-shots',action='store_true',help='Skip the eight extra offscreen replays')
     parser.add_argument('--open',action='store_true')
-    global LAB
     parser.add_argument('--control',type=Path,required=True)
     args=parser.parse_args()
-    LAB=args.control.resolve()
+    base=args.control.resolve()
     if args.review:
         batch=args.review.resolve()
     else:
         batch=RUNS/datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
         for late in (False,True):
             folder=batch/'turn' if late else batch
-            execute(folder,workers=args.workers,late=late)
+            execute(folder,base=base,workers=args.workers,late=late)
             if not args.no_shots:
-                screenshots(folder,late)
-    report=publish(batch)
+                screenshots(folder,late,base)
+    report=publish(batch,base)
     print(report)
     if args.open:
         webbrowser.open(report.as_uri())

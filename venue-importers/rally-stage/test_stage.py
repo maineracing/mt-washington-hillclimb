@@ -59,6 +59,15 @@ class StageTest(unittest.TestCase):
         self.assertEqual(meta["props"], [["rallykit.board",x,-4,10,90] for x in (-4,125)])
         self.assertEqual(make_pack(self.layout)[1], blob)
 
+    def test_optional_collections(self):
+        kit = self.layout.parent/"RallyKit"/"assets"
+        for collection in ("weekend", "service", "vsc"):
+            (kit/(collection+".json")).write_text(json.dumps(
+                {"assets": [{"name": collection, "file": f"GLB/{collection}.glb"}]}))
+            (self.exports/"rally-props.json").write_text(json.dumps(
+                {"items": [dict(asset=collection, xyz=[0, 4, 10], yaw=0)]}))
+            self.assertEqual(make_pack(self.layout)[0]["props"][0][0], "rallykit."+collection)
+
     def test_bad_road(self):
         for key, value in (("id", "../bad"), ("closed", True), ("half_width_m", [2.]*121)):
             old = self.doc["stage"][key]

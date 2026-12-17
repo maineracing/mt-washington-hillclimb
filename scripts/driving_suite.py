@@ -302,9 +302,9 @@ def check_trace(driver, physics, setup, case, control):
                 and abs(value(b, "time_s")-value(a, "time_s")-1/HZ) < 1e-6, "Solver gap")
     # Initial setup event has dt=0 and no solver link. The historical circle
     # emits one extra frame after restoring its clock, outside the measured lap.
-    require(float(driver[0]["dt_s"]) == 0 and not driver[0]["physics_step"], "Missing setup frame")
+    require(driver and float(driver[0]["dt_s"]) == 0 and not driver[0]["physics_step"], "Missing setup frame")
     frames = driver[1:]
-    if case == "circle" and abs(float(frames[-1]["dt_s"]) - 1/30) < 1e-6:
+    if frames and case == "circle" and abs(float(frames[-1]["dt_s"]) - 1/30) < 1e-6:
         frames = frames[:-1]
     require(len(frames) >= len(physics)-12 and int(frames[0]["physics_step"]) <= 5
             and int(frames[-1]["physics_step"]) <= int(physics[-1]["step"]), "Short driver trace")

@@ -1,13 +1,29 @@
 """Make a private test module using the existing private Win64 build's compiler inputs."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 from prepare import ROOT, PROJECT, digest
+from run import EDITOR
 
 DEST=ROOT/'local/rebound-sim'
-ENGINE=Path('C:/Program Files/Epic Games/UE_5.8/Engine/Source')
-MSC=Path('C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64')
+ENGINE=EDITOR.resolve().parents[2]/'Source'
+
+
+def compiler_dir():
+    """Use the active developer environment or the installed x64 MSVC tools."""
+    if os.getenv("VCToolsInstallDir"):
+        return Path(os.environ["VCToolsInstallDir"])/"bin/Hostx64/x64"
+    if shutil.which("cl.exe"):
+        return Path(shutil.which("cl.exe")).parent
+    finder=Path(os.environ["ProgramFiles(x86)"])/"Microsoft Visual Studio/Installer/vswhere.exe"
+    vs=Path(subprocess.check_output([str(finder),"-latest","-products","*","-requires",
+        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64","-property","installationPath"],text=True).strip())
+    version=(vs/"VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt").read_text().strip()
+    return vs/"VC/Tools/MSVC"/version/"bin/Hostx64/x64"
+
+
 REL='Intermediate/Build/Win64/x64/UnrealEditor/Development/CarSim'
 SUB='Source/CarSim/CarMovement.cpp'
 DLL='Binaries/Win64/UnrealEditor-CarSim.dll'
@@ -69,6 +85,7 @@ LATE=ROOT/'local/rebound-turn-sim'
 
 def build(late=False):
     DEST=LATE if late else ROOT/'local/rebound-sim'
+    msc=compiler_dir()
     src=PROJECT/REL
     dst=DEST/REL
     manifest=json.loads((PROJECT/'baseline.json').read_text())
@@ -86,18 +103,21 @@ def build(late=False):
     for tool,name in [('cl.exe','CarMovement.cpp.obj.rsp'),('link.exe','UnrealEditor-CarSim.dll.rsp')]:
         flags=(src/name).read_text(encoding='utf-8-sig')
         for stem in (SUB,REL+'/CarMovement.cpp.', 'Binaries/Win64/UnrealEditor-CarSim.'):
-            flags=flags.replace((PROJECT/stem).as_posix(),(DEST/stem).as_posix())
-        for line in flags.splitlines():
+            for sep in ('/','\\'):
+                flags=flags.replace((PROJECT/stem).as_posix().replace('/',sep),
+                                    (DEST/stem).as_posix().replace('/',sep))
+        normalized=flags.replace('\\','/')
+        for line in normalized.splitlines():
             if line.startswith(('/Fo','/OUT:','/PDB:','/sourceDependencies','/experimental:log')):
                 if DEST.as_posix() not in line: raise ValueError('Output escaped isolated copy')
-        if (dst/'CarMovement.cpp.obj').as_posix() not in flags:
+        if (dst/'CarMovement.cpp.obj').as_posix() not in normalized:
             raise ValueError('Missing test object')
-        if tool=='link.exe' and (DEST/DLL).as_posix() not in flags:
+        if tool=='link.exe' and (DEST/DLL).as_posix() not in normalized:
             raise ValueError('Missing private DLL output')
         (dst/name).write_text(flags,encoding='utf8')
         uba=ENGINE.parent/'Binaries/Win64/UnrealBuildAccelerator/x64/UbaCli.exe'
         argv=[str(uba),'-dir='+str(DEST/'Uba'),'-uniqueid','-workdir='+str(ENGINE),'local',
-              str(MSC/tool),'@'+str(dst/name)]
+              str(msc/tool),'@'+str(dst/name)]
         with (DEST/(tool+'.log')).open('wb') as log:
             proc=subprocess.run(argv,cwd=ENGINE,
                                 stdout=log,stderr=subprocess.STDOUT,timeout=360)

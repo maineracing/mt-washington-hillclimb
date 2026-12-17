@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "Async/Async.h"
 #include "CarRoadSurface.h"
 #include "CornerRoad.h"
 #include "SurfaceLab.h"
@@ -282,13 +283,12 @@ void ACarPawn::ShowTelemetryFolder()
 // A review is a portable, offline snapshot. Bound the memory used on long
 // drives and leave the full recording in the CSV. Never interpolate file
 // contents into executable script or markup as unescaped strings.
-static bool ReadLogWindow(const FString& Path,TArray<uint8>& Bytes,bool& Trimmed)
+static bool ReadLogWindow(const FString& Path,int64 Size,TArray<uint8>& Bytes,bool& Trimmed)
 {
-    TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Path));
+    TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Path,FILEREAD_AllowWrite));
     if(!Reader)return false;
     constexpr int32 Limit=24*1024*1024;
-    const int64 Size=Reader->TotalSize();
-    if(Size<=0)return false;
+    if(Size<=0 || Reader->TotalSize()<Size)return false;
     Trimmed=Size>Limit;
     if(!Trimmed) {
         Bytes.SetNumUninitialized(int32(Size));
@@ -308,48 +308,92 @@ static bool ReadLogWindow(const FString& Path,TArray<uint8>& Bytes,bool& Trimmed
     return !Reader->IsError();
 }
 
+// Capture committed byte counts at flush time. A resumed drive may append while
+// the worker builds this snapshot. Never read a UObject on the worker thread.
+static FString WriteReview(const FString& Path,const FString& Report,int64 DriverSize,int64 PhysicsSize,int64 SetupSize)
+{
+    FString Page;
+    TArray<uint8> Samples,Physics,Setups;
+    bool Trimmed=false,PhysicsTrimmed=false;
+    if(!FFileHelper::LoadFileToString(Page,*(FPaths::ProjectContentDir()/TEXT("Data/telemetry.html"))) ||
+       !ReadLogWindow(Path,DriverSize,Samples,Trimmed))return TEXT("Check log folder");
+    if(PhysicsSize && !ReadLogWindow(Path+TEXT(".physics.csv"),PhysicsSize,Physics,PhysicsTrimmed))
+        return TEXT("Physics read failed");
+    if(SetupSize<=0 || SetupSize>MAX_int32)return TEXT("Setup read failed");
+    TUniquePtr<FArchive> Settings(IFileManager::Get().CreateFileReader(*(Path+TEXT(".setups.jsonl")),FILEREAD_AllowWrite));
+    if(!Settings || Settings->TotalSize()<SetupSize)return TEXT("Setup read failed");
+    Setups.SetNumUninitialized(int32(SetupSize));
+    Settings->Serialize(Setups.GetData(),SetupSize);
+    if(Settings->IsError())return TEXT("Setup read failed");
+
+    const FString Name=FPaths::GetCleanFilename(Path).Replace(TEXT("&"),TEXT("&amp;"))
+        .Replace(TEXT("\""),TEXT("&quot;")).Replace(TEXT("<"),TEXT("&lt;")).Replace(TEXT(">"),TEXT("&gt;"));
+    const FString Temp=Report+TEXT(".tmp");
+    auto& Files=IFileManager::Get();
+    TUniquePtr<FArchive> Writer(Files.CreateFileWriter(*Temp));
+    if(!Writer)return TEXT("Report write failed");
+    auto Text=[&](const FString& Part){
+        FTCHARToUTF8 Bytes(*Part);
+        Writer->Serialize((void*)Bytes.Get(),Bytes.Length());
+    };
+    int32 Offset=0;
+    auto Until=[&](const TCHAR* Token){
+        const int32 End=Page.Find(Token,ESearchCase::CaseSensitive,ESearchDir::FromStart,Offset);
+        if(End==INDEX_NONE)return false;
+        Text(Page.Mid(Offset,End-Offset));
+        Offset=End+FCString::Strlen(Token);
+        return true;
+    };
+    // All but the last block must end on a complete Base64 triplet.
+    auto Payload=[&](const TCHAR* Token,const TArray<uint8>& Data){
+        if(!Until(Token))return false;
+        constexpr int32 Block=3*16384;
+        for(int32 I=0;I<Data.Num();){
+            const int32 Count=FMath::Min(Block,Data.Num()-I);
+            Text(FBase64::Encode(Data.GetData()+I,Count));
+            if(Writer->IsError())return false;
+            I+=Count;
+        }
+        return true;
+    };
+    bool Ok=Until(TEXT("__CAR_NAME__"));
+    Text(Name);
+    Ok=Ok && Until(TEXT("__CAR_TRIM__"));
+    Text(Trimmed || PhysicsTrimmed ? TEXT("yes") : TEXT("no"));
+    Ok=Ok && Payload(TEXT("__CAR_CSV__"),Samples) && Payload(TEXT("__CAR_PHYSICS__"),Physics)
+        && Payload(TEXT("__CAR_SETUPS__"),Setups);
+    if(Ok)Text(Page.Mid(Offset));
+    Ok=Writer->Close() && Ok;
+    Writer.Reset();
+    if(Ok && Files.Move(*Report,*Temp))return FString();
+    Files.Delete(*Temp);
+    return TEXT("Report write failed");
+}
+
 void ACarPawn::ReviewTelemetry()
 {
-    if(!SelectQuickPage(EQuickPage::Controls))return;
+    if(bReportPending || !SelectQuickPage(EQuickPage::Controls))return;
     FlushTelemetry(true);
     if(bLogDataLost || bLogWriteFailed || LogMarkerPending()) {
         LogMessage=bLogDataLost?TEXT("Log incomplete"):TEXT("Log pending");
         return;
     }
     const FString Path=FPaths::ConvertRelativePathToFull(TelemetryPath);
-    FString Page;
-    TArray<uint8> Samples,Setups;
-    bool Trimmed=false;
-    if(!FFileHelper::LoadFileToString(Page,*(FPaths::ProjectContentDir()/TEXT("Data/telemetry.html"))) ||
-       !Page.Contains(TEXT("__CAR_CSV__")) || !ReadLogWindow(Path,Samples,Trimmed)) {
-        LogMessage=TEXT("Check log folder");
-        return;
-    }
-    if(!FFileHelper::LoadFileToArray(Setups,*(Path+TEXT(".setups.jsonl")))) {
-        LogMessage=TEXT("Setup read failed");
-        return;
-    }
-    TArray<uint8> Physics;
-    bool PhysicsTrimmed=false;
-    const FString ProPath=Path+TEXT(".physics.csv");
-    if(PhysicsFile.Committed) {
-        if(!ReadLogWindow(ProPath,Physics,PhysicsTrimmed)) {
-            LogMessage=TEXT("Physics read failed");
-            return;
-        }
-        Page.ReplaceInline(TEXT("__CAR_PHYSICS__"),*FBase64::Encode(Physics));
-    }
-    Trimmed|=PhysicsTrimmed;
-    Page.ReplaceInline(TEXT("__CAR_NAME__"),*FPaths::GetCleanFilename(Path));
-    Page.ReplaceInline(TEXT("__CAR_TRIM__"),Trimmed?TEXT("yes"):TEXT("no"));
-    Page.ReplaceInline(TEXT("__CAR_SETUPS__"),*FBase64::Encode(Setups));
-    Page.ReplaceInline(TEXT("__CAR_CSV__"),*FBase64::Encode(Samples));
     const FString Report=FPaths::ChangeExtension(Path,TEXT("html"));
-    if(!FFileHelper::SaveStringToFile(Page,*Report,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) {
-        LogMessage=TEXT("Report write failed");
-        return;
-    }
-    LogMessage=TEXT("Report saved");
-    if(!bTestMode && !FPlatformProcess::LaunchFileInDefaultExternalApplication(*Report))
-        ShowTelemetryFolder();
+    bReportPending=true;
+    LogMessage=TEXT("Saving report");
+    TWeakObjectPtr<ACarPawn> WeakCar(this);
+    Async(EAsyncExecution::ThreadPool,[WeakCar,Path,Report,DriverSize=DriverFile.Committed,
+            PhysicsSize=PhysicsFile.Committed,SetupSize=SetupFile.Committed]{
+        const FString Error=WriteReview(Path,Report,DriverSize,PhysicsSize,SetupSize);
+        AsyncTask(ENamedThreads::GameThread,[WeakCar,Path,Report,Error]{
+            auto* Car=WeakCar.Get();
+            if(!Car || Car->IsActorBeingDestroyed() || !Car->HasActorBegunPlay())return;
+            Car->bReportPending=false;
+            if(FPaths::ConvertRelativePathToFull(Car->TelemetryPath)!=Path)return;
+            Car->LogMessage=Error.IsEmpty()?FString(TEXT("Report saved")):Error;
+            if(Error.IsEmpty() && !Car->bTestMode && !FPlatformProcess::LaunchFileInDefaultExternalApplication(*Report))
+                Car->ShowTelemetryFolder();
+        });
+    });
 }

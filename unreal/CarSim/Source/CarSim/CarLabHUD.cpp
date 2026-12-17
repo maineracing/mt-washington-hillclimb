@@ -177,6 +177,7 @@ void ACarLabHUD::DrawWheelTelemetry(ACarPawn* Car,float Scale,float X,float Y,fl
 void ACarLabHUD::DrawHillPaceNote(const ACarPawn& Car, float Scale, float Right, float Bottom)
 {
     const auto& Course = *Car.HillCourse;
+    if (Car.Hill.Segment<0 || Car.Hill.Segment>=Course.Road.Num()-1) return;
     const double Station = Car.Hill.DistanceM;
     const int32 Index = Course.PaceNoteAt(Station);
     const auto* Note = Course.PaceNotes.IsValidIndex(Index) ? &Course.PaceNotes[Index] : nullptr;

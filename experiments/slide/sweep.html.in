@@ -50,7 +50,7 @@ function render(reset=true){
  $('why').textContent=turn?'All runs match through step 291. The car is already sliding at the switch. With grip extras off, the peak comes before soil contact. An abrupt speed drop occurs after the scoring window.':'The inputs match but the car reaches the turn differently. All five runs without grip extras reach soil near 272.46 s and lose speed abruptly near 272.99 s. Their slide scores are excluded.'
  $('body').innerHTML=Object.values(cells).sort((a,b)=>a.off-b.off||a.level-b.level).map(({metrics:m,level:l,off})=>'<tr class="'+(l===r?'hi':'')+'"><td>'+l+'%</td><td>'+(off?'Off':'On')+'</td><td>'+fmt(m.turn_slip,2,'°')+'</td><td>'+fmt(m.turn_yaw,1,'°/s')+'</td><td class="'+(m.interrupted?'warn':'')+'">'+(m.interrupted?'Interrupted':fmt(m.peak_deg,2,'°'))+'</td><td>'+fmt(m.reversal_s,3,' s')+'</td><td>'+fmt(m.either_low_ms,0,' ms')+'</td><td>'+fmt(m.first_soil,3,' s')+'</td><td>'+fmt(m.end_kmh,1,' km/h')+'</td><td>'+(m.interrupted?'—':m.moving_settled_s?'Yes':'No')+'</td></tr>').join('')
  const z=data.interaction[r]
- $('effect').textContent=z.peak_deg==null?'An interruption prevents a full comparison of slide peaks. Use the steering reversal test to isolate the changes on a common approach.':'At '+r+'% the combined change differs from the sum of the individual changes by '+fmt(z.peak_deg,2,'°')+' in signed peak slip and '+fmt(z.reversal_s*1000,0,' ms')+' in yaw delay.'
+ $('effect').textContent=z.peak_deg==null?'An interruption prevents a full comparison of slide peaks. Use the steering reversal test to isolate the changes on a common approach.':'At '+r+'% the combined change differs from the sum of the individual changes by '+fmt(z.peak_deg,2,'°')+' in signed peak slip and '+fmt(z.reversal_s==null?null:z.reversal_s*1000,0,' ms')+' in yaw delay.'
  const ticks=Object.keys(runs[0].images)
  $('shots').hidden=!ticks.length
  if(ticks.length){
@@ -61,11 +61,19 @@ function render(reset=true){
 function frames(){
  const tick=$('tick').value,turn=mode==='turn'
  cursor=Math.max(0, Math.min(299,Number(tick)-131))
- $('pictures').innerHTML=runs.map(({images},i)=>{
- const img=images[tick];if(!img)return ''
- const path=(turn?'turn/':'')+img.path
- return '<figure style="--c:'+colors[i]+'"><b>'+names[i]+'</b><a href="'+path+'"><img src="'+path+'" alt="'+names[i]+' at tick '+tick+'"></a><small>Tick '+tick+' · body step '+(img.step+1)+'</small></figure>'
- }).join('')
+ $('pictures').replaceChildren()
+ runs.forEach(({images},i)=>{
+   const img=images[tick]
+   if(!img||!/^r\d+-(on|off)\/render\/tick-\d+\.png$/.test(img.path))return
+   const figure=document.createElement('figure'),label=document.createElement('b')
+   const link=document.createElement('a'),photo=document.createElement('img'),caption=document.createElement('small')
+   figure.style.setProperty('--c',colors[i])
+   label.textContent=names[i]
+   link.href=photo.src=(turn?'turn/':'')+img.path
+   photo.alt=names[i]+' at tick '+tick
+   caption.textContent='Tick '+tick+' · body step '+(img.step+1)
+   link.append(photo);figure.append(label,link,caption);$('pictures').append(figure)
+ })
  $('cap').textContent='Captured at 100% and 80% rebound. Select 80% to see all four views. Open any image at full size.'+(Number(tick)>430?' This frame is beyond the chart window.':'')
  chart()
 }

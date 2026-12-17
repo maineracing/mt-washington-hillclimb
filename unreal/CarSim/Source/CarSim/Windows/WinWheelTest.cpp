@@ -305,6 +305,21 @@ bool FWinWheel::Test(ACarPawn& Car, float Seconds, FJsonObject& Report)
         Send();
         if (!Armed) return Fail(TEXT("Throttle did not rearm"));
         Report.SetBoolField(TEXT("independent_pedals_and_disconnect"),true);
+        R.Wheel[3]=0;
+        Send();
+        LastForceTime=1.;
+        HandleForceLoss(Car,EWheelForceResult::Interrupted);
+        if (ForceFailed || Connected || Armed || Driving || LastForceTime || Car.Throttle!=0)
+            return Fail(TEXT("Feedback interruption did not clear input"));
+        Send();
+        if (Armed || Car.Throttle!=0) return Fail(TEXT("Held throttle after feedback interruption"));
+        R.Wheel[3]=1;
+        Send();
+        if (!Armed || !Driving || ForceFailed) return Fail(TEXT("Feedback did not recover"));
+        HandleForceLoss(Car,EWheelForceResult::Failed);
+        if (!ForceFailed) return Fail(TEXT("Motor failure was not latched"));
+        ForceFailed=false;
+        Report.SetBoolField(TEXT("simulated_feedback_recovery"),true);
         TestStarted=true;
     }
     if (Seconds>1.f && Seconds<6.f) {

@@ -7,6 +7,7 @@ namespace WheelMath
 {
     inline float Ramp(float Low, float High, float X)
     {
+        if (!(High>Low)) return X>=Low ? 1.f : 0.f;
         const float T=std::clamp((X-Low)/(High-Low),0.f,1.f);
         return T*T*(3.f-2.f*T);
     }
@@ -15,6 +16,8 @@ namespace WheelMath
 
     inline float Follow(float Current, float Target, float Seconds, float Dt)
     {
+        if (!(Dt>0.f)) return Current;
+        if (!(Seconds>0.f)) return Target;
         return Blend(Current,Target,1.f-std::exp(-Dt/Seconds));
     }
 

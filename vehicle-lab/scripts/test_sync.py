@@ -1,5 +1,7 @@
 """Synthetic two-computer sync with independent SQLite databases and one mount."""
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 import tempfile
 import threading
@@ -47,6 +49,22 @@ class TestManualSync(unittest.TestCase):
         for device in devices:
             status = device.once()
             self.assertEqual(status["state"], "Complete", status)
+
+    def test_worker_busy(self):
+        with closing(sqlite3.connect(self.win.db.parent / "worker.sqlite3")) as worker:
+            worker.execute("BEGIN IMMEDIATE")
+            self.assertEqual(self.win.once()["state"], "Sync already running")
+        self.sync(self.win)
+
+    def test_linked_metadata(self):
+        with patch.object(Path, "is_symlink", lambda path: path == self.win.cache):
+            with self.assertRaisesRegex(ValueError, "Linked sync receipts"):
+                self.win.exchange()
+        self.assertFalse(self.win.cache.exists())
+        for linked in (self.share / self.mac.peer / "state.json", self.win.cache / "received.json"):
+            with patch.object(Path, "is_symlink", lambda path: path == linked):
+                with self.assertRaisesRegex(ValueError, "Linked sync"):
+                    self.win.exchange()
 
     def test_roundtrip(self):
         for device in self.win, self.mac:

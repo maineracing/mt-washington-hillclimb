@@ -14,7 +14,7 @@ struct FWinWheelDevices
     bool IsG920(const FString& Id) const;
     bool Read(const FString& WheelId, const FString& PedalId, FWheelSample& Result, bool RequestForce);
     bool ForceReady() const;
-    bool SetForce(float Torque);
+    EWheelForceResult SetForce(float Torque);
 
 private:
     struct FNative;

@@ -226,7 +226,8 @@ void UCarAxleAudio::SetInputs(const TireAudio::FLevels& Levels, float Gain, cons
 
 void UCarDrivingAudio::StartVehicleAudio(const UChaosWheeledVehicleMovementComponent& Movement)
 {
-    auto* Mesh = CastChecked<USkeletalMeshComponent>(GetAttachParent());
+    auto* Mesh = Cast<USkeletalMeshComponent>(GetAttachParent());
+    if (!Mesh || !IsValid(GetOwner()) || Movement.WheelSetups.Num() < 4) return;
     for (int32 Axle = 0; Axle < 2; ++Axle)
     {
         const auto& Left = Movement.WheelSetups[2 * Axle];
@@ -272,6 +273,7 @@ void UCarDrivingAudio::ChassisImpact(float VelocityChangeCmS)
 
 void UCarDrivingAudio::UpdateVehicle(UChaosWheeledVehicleMovementComponent& Movement, bool bGarage, float Delta, float EngineGain, float TireGain, uint8 LooseWheels)
 {
+    if (!IsValid(Movement.GetOwner()) || !GetWorld()) return;
     const float Speed = Movement.GetOwner()->GetVelocity().Size2D(); // cm/s, including reverse and sideways motion
     using TireAudio::ESurface;
     const auto* Car = Cast<ACarPawn>(Movement.GetOwner());
@@ -324,6 +326,7 @@ void UCarDrivingAudio::UpdateVehicle(UChaosWheeledVehicleMovementComponent& Move
     {
         if (!bGarage)
             Levels[Axle].Pavement = .5f * PavedContacts[Axle] * FMath::Clamp(Speed / 2400.f, 0.f, 1.f);
+        if (!IsValid(Axles[Axle])) continue;
         Axles[Axle]->SetInputs(Levels[Axle], TireGain,
             ListenerPosition, ListenerFront, ListenerRight);
     }
@@ -348,10 +351,12 @@ bool FCarHillFilm::Sound(const FString& Directory)
     if (!FFileHelper::LoadFileToArray(Input,*(Directory/TEXT("sound.bin"))) || Input.Num()%(5*sizeof(float))) return false;
     if (Input.IsEmpty()) return false;
     const int32 FrameCount=Input.Num()/(5*sizeof(float));
+    const bool NoteSweep=FParse::Param(FCommandLine::Get(),TEXT("NoteSweep"));
+    const bool Fixture=NoteSweep || FParse::Param(FCommandLine::Get(),TEXT("StockSweep"));
     float Row[5];
     for (int32 N=0; N<FrameCount; ++N) {
         FMemory::Memcpy(Row,Input.GetData()+N*sizeof(Row),sizeof(Row));
-        if (!CarSound::ValidFrame(Row)) return false;
+        if (!CarSound::ValidFrame(Row,NoteSweep)) return false;
     }
     TUniquePtr<FArchive> Output(IFileManager::Get().CreateFileWriter(*(Directory/TEXT("stems.f32"))));
     if (!Output) return false;
@@ -364,15 +369,13 @@ bool FCarHillFilm::Sound(const FString& Directory)
         FMemory::Memcpy(Row,Input.GetData()+N*sizeof(Row),sizeof(Row));
         Engine->Rpm=Row[0]; Engine->Load=Row[1]; Engine->EngineGain=.58f;
         // Private, reproducible listening fixture. Normal film playback stays unchanged.
-        if(FParse::Param(FCommandLine::Get(),TEXT("NoteSweep"))) {
+        if(NoteSweep) {
             Engine->Demand=Row[2];
             Engine->Shift=Row[3];
             Engine->MaxRev=Row[4];
         }
         // Legacy film tracks contain only one undirected slip value per axle.
         TireAudio::FLevels Levels;
-        const bool Fixture=FParse::Param(FCommandLine::Get(),TEXT("NoteSweep")) ||
-            FParse::Param(FCommandLine::Get(),TEXT("StockSweep"));
         Levels.Pavement=Fixture?0.f:Row[2];
         Levels.Corner=Fixture?0.f:Row[3];
         Front->Frames.WriteAndSwap({Levels,.48f,.34f});

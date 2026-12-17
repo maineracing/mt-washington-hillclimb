@@ -45,8 +45,9 @@ def review():
             print('recovered',[n for g,n,a,b in subset if (a if j==2 else b)['ok']],'median peak',statistics.median(r[j]['peak'] for r in subset))
     for g,n,a,b in alltests:
         if g=='validate' and n=='center':print([{k:v for k,v in c.items() if k!='line'} for c in (a,b)])
-    (base/'comparison.json').write_text(json.dumps(alltests))
+    (base/'comparison.json').write_text(json.dumps(alltests,allow_nan=False),encoding='utf-8')
+    return alltests
 if __name__=='__main__':
-    review()
+    alltests=review()
     template=Path(__file__).with_name('review.html')
-    if template.exists():(base/'Morton recovery.html').write_text(template.read_text(encoding='utf-8-sig').replace('/*RUNS*/',(base/'comparison.json').read_text()),encoding='utf-8')
+    if template.exists():(base/'Morton recovery.html').write_text(template.read_text(encoding='utf-8-sig').replace('/*RUNS*/',json.dumps(alltests,allow_nan=False).replace('<',r'\u003c')),encoding='utf-8')

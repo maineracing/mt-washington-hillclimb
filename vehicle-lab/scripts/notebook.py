@@ -98,14 +98,35 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, data, mime="application/json"):
         if not isinstance(data, bytes):
             data = json.dumps(data, allow_nan=False).encode()
+        self.reply_headers(len(data), mime)
+        self.wfile.write(data)
+
+    def reply_headers(self, length, mime):
         self.send_response(200)
         self.send_header("Content-Type", mime + "; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
-        self.wfile.write(data)
+
+    def stream_log(self, path):
+        with path.open("rb") as stream:
+            remaining = os.fstat(stream.fileno()).st_size
+            if remaining > 128 * 1024 * 1024:
+                return self.send_error(413)
+            self.reply_headers(remaining, "text/plain")
+            # Stop at the original length even if the simulator appends samples.
+            try:
+                while remaining:
+                    block = stream.read(min(remaining, 256 * 1024))
+                    if not block:
+                        self.close_connection = True
+                        break
+                    self.wfile.write(block)
+                    remaining -= len(block)
+            except OSError:
+                self.close_connection = True
 
     def do_GET(self):
         if not self.allowed():
@@ -138,9 +159,7 @@ class Handler(BaseHTTPRequestHandler):
                 if RECORDING.fullmatch(name):
                     path = folder / name
                     if path.is_file() and not path.is_symlink():
-                        if path.stat().st_size > 128 * 1024 * 1024:
-                            return self.send_error(413)
-                        return self.reply(path.read_bytes(), "text/plain")
+                        return self.stream_log(path)
             self.send_error(404)
         except (OSError, sqlite3.Error, ValueError):
             self.send_error(500)

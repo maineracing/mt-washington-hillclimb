@@ -1,18 +1,21 @@
 import {homedir as home} from 'node:os';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 const workspace=pathToFileURL(home()+'/VehicleLabExperiments/local/');
-mkdirSync(new URL('shag-review/',workspace),{recursive:true});
 mkdirSync(new URL('forest-lab/',workspace),{recursive:true});
 // Same fixed sun projection as Shag Pond. The loop uses the simulator's actual instances.
-import {readFileSync,writeFileSync} from 'node:fs';
 const base=new URL('forest-lab/',workspace);
-for(const loop of [false,true]){
+for(const loop of process.argv.includes('--loop')?[true]:[false,true]){
  const list=loop?readFileSync(new URL('forest.csv',base),'utf8').trim().split(/\r?\n/).map(r=>r.split(',').map(Number)):null;
- const stage=readFileSync(home()+'/MaineRacing/Stages/nefr-2021-morton-cutoff.mrstage');
-const [meta,v,f,trees,rows]=[8,12,16,20,24].map(i=>stage.readUInt32LE(i));
-const offset=36+meta+12*(v+f);
-if(stage.toString('ascii',0,4)!=='MRS1'||offset+16*trees+204*rows!==stage.length)throw Error('Unexpected MRS1 input');
+ let stage,trees,offset;
+ if(!loop){
+   stage=readFileSync(home()+'/MaineRacing/Stages/nefr-2021-morton-cutoff.mrstage');
+   if(stage.length<36||stage.toString('ascii',0,4)!=='MRS1')throw Error('Unexpected MRS1 header');
+   const [meta,v,f,count,rows]=[8,12,16,20,24].map(i=>stage.readUInt32LE(i));
+   trees=count;
+   offset=36+meta+12*(v+f);
+   if(offset+16*trees+204*rows!==stage.length)throw Error('Unexpected MRS1 input');
+ }
 const n=loop?2048:4096,sc=n/(loop?768:4864),pixels=Buffer.alloc(18+3*n*n);
 pixels[2]=2;pixels.writeUInt16LE(n,12);pixels.writeUInt16LE(n,14);pixels[16]=24;pixels[17]=32;
 let seed=51021;
@@ -26,8 +29,8 @@ function occlude(x,y,r,strength,c){
  }
 }
 for(let i=0;i<(loop?list.length:trees);i++){
- let [x,y,z,h]=[0,4,8,12].map(j=>stage.readFloatLE(offset+16*i+j));
- if(loop)[x,y,z,h]=list[i];else y=-y;
+ let [x,y,z,h]=loop?list[i]:[0,4,8,12].map(j=>stage.readFloatLE(offset+16*i+j));
+ if(!loop)y=-y;
  const r=Math.min(4.6,h*(.13+R()*.11));
  occlude(x,y,1.4*r,.94,1);occlude(x,y,.69*r,.96,2);
  for(let l=0;l<14;l++){

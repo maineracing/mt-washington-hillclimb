@@ -9,6 +9,12 @@ static bool Near(float A,float B) { return std::abs(A-B)<1.e-5f; }
 static void Braking()
 {
     using namespace WheelBrakes;
+    assert(WheelMath::Ramp(2,2,2)==1 && WheelMath::Ramp(2,2,1)==0);
+    assert(WheelMath::Follow(2,5,0,0)==2 && WheelMath::Follow(2,5,0,1)==5);
+    assert(FModulator::RecoveryDelta(300,.1f,0,10,0,0)==0);
+    FRearContact Invalid{3};
+    assert(Invalid.SpinUp(10,1,0,.01f,20)==0);
+    assert(Invalid.Integrate(50,.01f,0,false,0)==3);
     assert(Transfer(0,0,100,100,1,40,30)==0);
     assert(Transfer(75,25,100,100,1,40,30)==30);
     assert(Transfer(75,25,100,100,1,20,30)==20);

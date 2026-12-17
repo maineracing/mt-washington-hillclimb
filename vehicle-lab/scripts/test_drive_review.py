@@ -27,7 +27,10 @@ TEST = b"""
     check(A && !A.pro,'driver log '+$('notice').textContent);
     $('showReplay').click();
     check(!$('replayBody').hidden && $('replaySeek').max==='400','replay setup');
+    pinned=true;cursor=A.x.at(-1)+1;
+    check(sample(A)===-1,'pin outside A');
     $('playReplay').click();
+    check(sample(A)===0,'restart out-of-range playback');
     await until(()=>sample(A)>6,'standalone playback');
     $('playReplay').click();
     $('replaySeek').value='120';
@@ -131,9 +134,17 @@ TEST = b"""
     $('clipMarker').value='41.4';$('adjustClip').click();
     check($('alignment').textContent.includes('2%'),'reject incorrect pair');
     $('unlinkClip').click();
+    pinned=true;cursor=A.x.at(-1)+1;
+    check(sample(A)===-1,'pin outside A');
     $('playReplay').click();
+    check(sample(A)===0,'restart out-of-range playback');
     await until(()=>A.lap===1 && sample(A)>1,'telemetry lap transition');
     $('playReplay').click();
+    $('journal').open=true;
+    startEntry();
+    check(links.length>0,'current session linked');
+    for(const name of [...sessions.keys()])removeSession(name);
+    check(!A&&!links.length,'closed sessions cleared from new note');
     await send('PASS '+movie.currentSrc.split(':')[0]+' '+handle.name+' '+$('captureState').textContent);
   } catch(e){await send('FAIL '+e.message+' '+e.stack)}
 })();

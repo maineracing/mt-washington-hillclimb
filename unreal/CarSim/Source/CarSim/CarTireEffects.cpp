@@ -28,7 +28,7 @@ namespace
         FCollisionQueryParams Query(SCENE_QUERY_STAT(TireSurface),false,&Car);
         if (!Car.GetWorld()->LineTraceSingleByChannel(Hit,Wheel.ContactPoint+Up,Wheel.ContactPoint-Up,
             ECC_WorldDynamic,Query) || !Hit.GetComponent()) return false;
-        const auto* Surface=Hit.GetComponent()->GetMaterial(0);
+        const auto* Surface=Hit.GetComponent()?Hit.GetComponent()->GetMaterial(0):nullptr;
         static const FName Grass(TEXT("M_Backdrop"));
         return Surface && Surface->GetFName()==Grass;
     }
@@ -185,15 +185,17 @@ void UCarTireEffects::Spray(FTire& Tire, const FVector& Point, const FVector& Ve
 
 void UCarTireEffects::DrawParticles(float Delta)
 {
-    const auto* PC=GetWorld()->GetFirstPlayerController();
+    const auto* PC=GetWorld()?GetWorld()->GetFirstPlayerController():nullptr;
     if (!PC || Particles.IsEmpty()) return;
     FVector Eye;
     FRotator View;
     PC->GetPlayerViewPoint(Eye,View);
     const FRotationMatrix Camera(View);
     const FQuat Facing=FRotationMatrix::MakeFromXY(Camera.GetUnitAxis(EAxis::Y),Camera.GetUnitAxis(EAxis::Z)).ToQuat();
-    TArray<FTransform,TInlineAllocator<MaxParticles>> Transforms;
-    TArray<float,TInlineAllocator<MaxParticles*5>> Data;
+    auto& Transforms=ParticleTransforms;
+    auto& Data=ParticleData;
+    Transforms.Reset();
+    Data.Reset();
     for (int32 I=Particles.Num()-1; I>=0; --I) {
         FParticle& P=Particles[I];
         P.Age+=Delta;
@@ -236,6 +238,7 @@ void UCarTireEffects::DrawParticles(float Delta)
 uint8 UCarTireEffects::LooseWheelMask(const ACarPawn& Car)
 {
     const auto* M=Car.Movement();
+    if (!M || !Car.GetWorld()) return 0;
     uint8 Mask=0;
     for (int32 I=0; I<FMath::Min(M->Wheels.Num(),4); ++I) {
         const auto& W=M->GetWheelState(I);
@@ -247,7 +250,7 @@ uint8 UCarTireEffects::LooseWheelMask(const ACarPawn& Car)
 
 void UCarTireEffects::Update(ACarPawn& Car, float Delta, uint8 LooseWheels)
 {
-    if (Delta<=0) return;
+    if (Delta<=0 || !Car.GetMesh() || !Car.Movement() || !GetOwner()) return;
     const auto* M=Car.Movement();
     for (int32 I=0; I<4; ++I) {
         FTire& Tire=Tires[I];

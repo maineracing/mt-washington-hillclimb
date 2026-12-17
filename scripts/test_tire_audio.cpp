@@ -1,5 +1,6 @@
 // Exercise the same per-contact mapping and mono axle renderer as Unreal.
 #include "../unreal/CarSim/Source/CarSim/TireAudio.h"
+#include "../unreal/CarSim/Source/CarSim/CarSoundBounds.h"
 #include <cassert>
 
 using namespace TireAudio;
@@ -73,6 +74,16 @@ static void CheckLooseSurfaces(bool Front, int Rate)
 
 int main()
 {
+    float Frame[]={6500.f,.4f,.8f,8050.f,9500.f};
+    assert(CarSound::ValidFrame(Frame,true) && !CarSound::ValidFrame(Frame));
+    Frame[4]=20001.f;
+    assert(!CarSound::ValidFrame(Frame,true));
+    Frame[3]=Frame[4]=1.f;
+    assert(CarSound::ValidFrame(Frame));
+    Frame[2]=1.01f;
+    assert(!CarSound::ValidFrame(Frame,true));
+    Frame[2]=NAN;
+    assert(!CarSound::ValidFrame(Frame,true));
     const auto Locked=Brake(1);
     assert(Locked.Lock==1 && Locked.Brake==1 && Locked.Spin==0);
     assert(Brake(1,-20).Lock==Locked.Lock);

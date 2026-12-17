@@ -5,7 +5,7 @@ from run import digest, WHEELS, HZ
 from lab_case import load, commands
 from compare import require, audit, recovery, features
 from lab_verify import logframes, verify_images
-from load_check import force_check, limit_ratio
+from load_check import force_check, limit_ratio, peak_load
 from sweep_run import CELLS, LEVELS, SHOTS, TURN_SHOTS, label, validate_setup, hash_solver
 
 def infer(x,w):
@@ -69,6 +69,7 @@ def measure(rows,driver,solver,late,off):
     ids=[i for i,x in enumerate(rows) if 272.0<=x['time']<=274.5]
     require(len(ids)==300,'Incorrect window')
     window=[rows[i] for i in ids]
+    require(any(x["body_slip_deg"] is not None for x in window),"No valid slip in measurement window")
     m=features(window)
     require(all(x['body_slip_deg'] is not None or x['speed']<5 for x in window),'Missing moving slip')
     jump,i=max((x['speed']-y['speed'],i) for i,(x,y) in enumerate(zip(rows,rows[1:])))
@@ -86,6 +87,7 @@ def measure(rows,driver,solver,late,off):
     m['slip_rms']=None if m['missing'] else math.sqrt(mean(x['body_slip_deg']**2 for x in window))
     # Tie the wheel measurements to the chassis phase, not the cached HUD.
     steps=[int(driver[i]['physics_step'])+1 for i in ids]
+    require(all(j in solver for j in steps),"Missing solver sample in measurement window")
     frames=[solver[j] for j in steps]
     checks=[force_check(x,1100) for x in frames]
     m['force_error']=max(a for a,b in checks)
@@ -115,7 +117,7 @@ def measure(rows,driver,solver,late,off):
     m['either_low_ms']=1000*sum(min(float(x[w+'_tire_load_N']) for w in WHEELS[:2])<500 for x in frames)/HZ
     m['peak_step']=steps[next(i for i,x in enumerate(window) if x['time']==m['peak_s'])]
     m['peak_fr']=float(solver[m['peak_step']]['FR_tire_load_N'])
-    m['right_avg_near_peak']=mean(float(solver[j]['FR_tire_load_N']) for j in range(m['peak_step']-15,m['peak_step']+15))
+    m['right_avg_near_peak']=peak_load(solver,m['peak_step'])
     m['extreme_share_pct']=100*mean(min(float(x[w+'_tire_load_N']) for w in WHEELS[:2]) <
                     .1*sum(float(x[w+'_tire_load_N']) for w in WHEELS[:2]) for x in frames)
     trace=[[round(v['time'],5),v['body_slip_deg'],v['yaw_rate_deg_s'],float(x['FL_tire_load_N']),
@@ -194,7 +196,7 @@ def review(batch,base):
     for file,key in [('commands.txt','commands'),('setup.json','setup'),('reference.csv','reference')]:
         require(digest(base/file)==study['case'][key],'Modified input '+file)
     late=study['build'].get('late',False)
-    stock=logframes(base/'run-1',658)[1]
+    stock=logframes(base/'run-1',len(commands(base)))[1]
     cells={}
     for r,off in CELLS:
         item=audit_cell(batch,base,r,off,late,stock)

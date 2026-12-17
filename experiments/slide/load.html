@@ -69,7 +69,8 @@ $('tilt').textContent=used.length?'The suspension applies support along the tilt
 $('version').textContent='Simulator '+data.baseline.source_revision.slice(0,9)+' with local changes · Module '+data.baseline.module.slice(0,12);
 for(const [text,go] of [['Gallery wheel reading',()=>a.step],['Peak slip',()=>cases[name].peak.step],['First pulse',()=>cases['pulse-peak'].probe.step],['Second pulse',()=>cases['pulse-return'].probe.step]])btn('jumps',text,()=>{step=go();draw()});
 function draw(){
- const c=cases[name],t=c.trace,idx=step-t[0][1],x=t[idx];
+ const c=cases[name],t=c.trace,idx=Math.max(0,Math.min(t.length-1,step-t[0][1])),x=t[idx];
+ step=x[1];
  $('scrub').max=t.length-1;$('scrub').value=idx;
  [...$('cases').children].forEach((el,j)=>el.setAttribute('aria-pressed',entries[j][0]===name));
  $('clock').textContent=f(x[0],3)+' s  /  STEP '+step;

@@ -1,9 +1,10 @@
+import os
 from pathlib import Path
 import json,subprocess,shutil,sys
 root=Path.home()/'VehicleLabExperiments'
 base=root/'local/corners'
 series,mode,*names=sys.argv[1:]
-exe=Path(__file__).resolve().parents[2]/'builds/windows/CarSim/Binaries/Win64/CarSim-Win64-Shipping.exe'
+exe=Path(os.environ.get('CARSIM_EXE',Path(__file__).resolve().parents[2]/'builds/windows/CarSim/Binaries/Win64/CarSim-Win64-Shipping.exe'))
 for name in names:
     route=name.split('-')[0]
     mini=route=='mini'
@@ -24,7 +25,7 @@ for name in names:
     if mode=='old' or mode.startswith('plain'):cmd+=['-BaseRally']
     if 'loose' in mode:cmd+=['-LooseTest']
     if 'stable' in mode:cmd+=['-StableTest']
-    if '-p' in name:cmd+=[f"-BendPulse={int(name.split('-p')[1])}"]
+    if '-p' in name:cmd+=[f"-BendPulse={int(name.split('-p')[1].removesuffix('-view'))}"]
     if name.endswith('-view'):cmd+=['-RenderOffscreen','-windowed','-ResX=1920','-ResY=1080','-ForceRes','-BendPhoto']
     else:cmd+=['-nullrhi']
     print(name,mode,flush=True)

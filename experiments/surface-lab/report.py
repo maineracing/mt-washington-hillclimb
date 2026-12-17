@@ -41,7 +41,7 @@ def main(runs):
     for l,label in enumerate(labels):
         print(l+1,label,' '.join(f'{p[0]:.2f}' for p in rows[l]),'yaw',' '.join(f'{p[2]:+.1f}' for p in rows[l]))
     html=(here/'comparison.html').read_text(encoding='utf-8-sig')
-    (base/'Tire comparison.html').write_text(html.replace('/*DATA*/',json.dumps([labels,tires,rows,raw])),encoding='utf-8')
+    (base/'Tire comparison.html').write_text(html.replace('/*DATA*/',json.dumps([labels,tires,rows,raw],allow_nan=False).replace('<',r'\u003c')),encoding='utf-8')
     print('Max spread in braking distance (m)',max(max(v)-min(v) for l in range(len(labels)) for t in range(3) for v in [[r[l][t][0] for r in raw]]))
     assert rows[0][0][0]<rows[0][2][0] and rows[1][0][0]>rows[1][2][0]
     for t in range(3):

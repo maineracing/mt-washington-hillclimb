@@ -18,7 +18,7 @@ namespace
     // Metres, +X along the approach, +Y right. Keep the proving ground
     // clear of the production level. No changes to the cooked map.
     constexpr double DeckZ=300.;
-    bool MakeDeck(ACarPawn* Car, int GravelSide, bool LooseExit)
+    bool MakeDeck(ACarPawn* Car, int GravelSide, bool LooseExit,TArray<TWeakObjectPtr<AStaticMeshActor>>& Deck)
     {
         UWorld* World=Car->GetWorld();
         auto* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -30,6 +30,7 @@ namespace
         auto Strip=[&](double X0,double X1,double Y0,double Y1,UPhysicalMaterial* Material){
             auto* Block=World->SpawnActor<AStaticMeshActor>();
             if(!Block)return false;
+            Deck.Add(Block);
             auto* Mesh=Block->GetStaticMeshComponent();
             Mesh->SetMobility(EComponentMobility::Movable);
             Mesh->SetStaticMesh(Cube);
@@ -61,6 +62,7 @@ struct FCarDrivingRun
     bool Control=false;
     double RearX=0,Base=0,Integral=0,Hold=0;
     TArray<TSharedPtr<FJsonValue>> Revisions;
+    TArray<TWeakObjectPtr<AStaticMeshActor>> Deck;
 
     void Place(ACarPawn* Car,FVector P,FRotator Rotation)
     {
@@ -118,6 +120,9 @@ void ACarLabGameMode::TickDrivingSuite(ACarPawn* Car,float Delta)
     auto& S=*DrivingRun;
     auto Finish=[&](bool Ok,const TCHAR* Reason){
         bWroteReport=true;
+        if(Crest)Car->OnActorHit.RemoveDynamic(this,&ACarLabGameMode::RecordRallyHit);
+        for(auto& Block:S.Deck)if(Block.IsValid())Block->Destroy();
+        S.Deck.Reset();
         Car->SetControls(0,0,0);
         Car->RestoreExperimentClock();
         S.Report->SetStringField(TEXT("status"),Reason);
@@ -171,7 +176,7 @@ void ACarLabGameMode::TickDrivingSuite(ACarPawn* Car,float Delta)
             Car->bRacePadTest=true;
             Car->DrivePad();
             if(LooseExit) { Car->bDirtPad=true; Car->ResetCar(); }
-            if(!MakeDeck(Car,Split && !S.Control?S.Sign:0,LooseExit)){Finish(false,TEXT("Missing test surface"));return;}
+            if(!MakeDeck(Car,Split && !S.Control?S.Sign:0,LooseExit,S.Deck)){Finish(false,TEXT("Missing test surface"));return;}
             S.Place(Car,FVector(-10000,0,DeckZ*100+15),FRotator::ZeroRotator);
         }
         auto* Move=Car->Movement();
@@ -195,6 +200,7 @@ void ACarLabGameMode::TickDrivingSuite(ACarPawn* Car,float Delta)
     }
     if(Gravel){
         auto* Route=Car->CircuitRoute();
+        if(!Route || !Car->MiniRallyRoad){Finish(false,TEXT("Missing Mini Rally"));return;}
         const double D=Station(Route,P*100);
         if((S.Sign>0 && D>=142) || (S.Sign<0 && D<=2)){
             if(S.Frame<5*120){Finish(false,TEXT("Unexpected route station"));return;}
@@ -208,6 +214,7 @@ void ACarLabGameMode::TickDrivingSuite(ACarPawn* Car,float Delta)
         return;
     }
     if(Crest){
+        if(!IsValid(Car->DirtSite)){Finish(false,TEXT("Missing dirt pad"));return;}
         const double X=P.X-Car->DirtSite->GetActorLocation().X/100;
         if(S.Sign>0?X>=210:X<=5){Finish(true,TEXT("Completed jump lane"));return;}
         if(S.Entry<0 && (S.Sign>0?X>=75:X<=141)){

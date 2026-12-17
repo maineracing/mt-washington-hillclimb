@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -38,6 +39,24 @@ class SourceTests(unittest.TestCase):
         raw = (check_public.ROOT / viewer).read_bytes()
         self.assertFalse(check_public.contains_marker(io.BytesIO(raw), name=viewer))
         self.assertTrue(check_public.contains_marker(io.BytesIO(raw.replace(b"__CAR_CSV__", b"blob")), name=viewer))
+
+    def test_staged_packaged_symlink(self):
+        def git(*args, data=None):
+            return subprocess.check_output(["git", *args], cwd=self.root, input=data).strip()
+
+        git("init", "-q")
+        name = "unreal/CarSim/Content/Data/example.txt"
+        oid = git("hash-object", "-w", "--stdin", data=b"fixture").decode()
+        checker = check_public.ROOT / "scripts/check_public.py"
+        (self.root / "scripts").mkdir()
+        shutil.copyfile(checker, self.root / "scripts/check_public.py")
+        for mode, expected in (("100644", True), ("120000", False)):
+            git("update-index", "--add", "--cacheinfo", f"{mode},{oid},{name}")
+            result = subprocess.run([sys.executable, "-B", "scripts/check_public.py", "--staged"],
+                                    cwd=self.root, capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, expected, result.stderr)
+            if not expected:
+                self.assertIn(name, result.stdout + result.stderr)
 
     def test_content_profiles(self):
         baseline = {"original": "a", "hill": "b"}

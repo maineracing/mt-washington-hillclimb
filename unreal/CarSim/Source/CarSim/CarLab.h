@@ -408,6 +408,7 @@ public:
     bool bLogWriteFailed=false, bLogDataLost=false;
     bool LogMarkerPending() const { return bLogMarkPending || PhysicsMarkerPending!=0; }
     FString LogMessage;
+    bool bReportPending=false;
     int32 LogMarker=0;
     double LogMarkerTime=-10.;
 private:
@@ -524,7 +525,7 @@ public:
     static float LayoutScale(float Width,float Height,bool Garage) {
         if (Width<=0 || Height<=0) return 0;
         return Garage ? FMath::Min3(1.5f,Width/1440.f,Height/(900.f+MenuBarHeight))
-                      : FMath::Clamp(Width/1440.f,.65f,1.5f);
+                      : FMath::Min3(Width/1440.f,Height/810.f,1.5f);
     }
     virtual void DrawHUD() override;
     virtual void NotifyHitBoxClick(FName BoxName) override;

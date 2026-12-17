@@ -66,6 +66,11 @@ For manual command-line use, add `--sync-once` to the notebook command. Use `--n
 
 ## Checks
 
+The shared viewer source is [web/telemetry.html](web/telemetry.html). Edit it here and run
+`python -B scripts/build_viewer.py` from the repository root to refresh the standalone
+Unreal copy. The generator omits marked companion sections. Both copies work
+independently. CI runs the generator with `--check` to catch drift.
+
 From vehicle-lab run the following commands. Substitute `python` for `python3` on Windows. Use Node.js 24+ for the viewer model test.
 
 ```sh

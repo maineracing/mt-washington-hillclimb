@@ -6,11 +6,11 @@
 namespace CarSound
 {
     // Reject invalid film input before opening (and potentially replacing) the stems.
-    // Reserve headroom above the 9,500 rpm car. The four levels are normalized.
-    inline bool ValidFrame(const float* Row)
+    // Reserve headroom above the 9,500 rpm car. NoteSweep uses shift and redline RPM in the final two slots.
+    inline bool ValidFrame(const float* Row, bool NoteSweep=false)
     {
         for (int I=0; I<5; ++I)
-            if (!std::isfinite(Row[I]) || Row[I]<0.f || Row[I]>(I ? 1.f : 20000.f)) return false;
+            if (!std::isfinite(Row[I]) || Row[I]<0.f || Row[I]>(I==0 || (NoteSweep && I>=3) ? 20000.f : 1.f)) return false;
         return true;
     }
 

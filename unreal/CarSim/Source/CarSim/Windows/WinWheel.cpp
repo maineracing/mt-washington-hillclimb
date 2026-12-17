@@ -192,18 +192,32 @@ void FWinWheel::Tick(ACarPawn& Car, bool Human)
     const int32 Percent=Driving && Armed ? Saved.ForcePercent : 0;
     const float Torque=Feedback.Update(Input,Turn,Dt,Percent,Saved.Feel);
     const float RequestTorque=Saved.MotorForce(Torque);
-    const bool Ok=Devices->SetForce(RequestTorque);
+    const auto Result=Devices->SetForce(RequestTorque);
+    const bool Ok=Result==EWheelForceResult::Sent;
     if(Car.bLogEveryFrame) {
         ForceChannels=TEXT(",g920");
         Feedback.AppendTelemetry(ForceChannels,Input,Turn,Percent,Torque);
         ForceChannels.Appendf(TEXT(",%.5f,%d"),RequestTorque,int32(Ok));
     }
     if (!Ok) {
-        Devices->Release();
-        ForceFailed=true;
+        HandleForceLoss(Car,Result);
     } else {
         PeakForce=FMath::Max(PeakForce,FMath::Abs(Torque));
     }
+}
+
+void FWinWheel::HandleForceLoss(ACarPawn& Car, EWheelForceResult Result)
+{
+    Feedback={};
+    LastForceTime=0;
+    if (Result==EWheelForceResult::Interrupted) {
+        // Drop this frame. Reacquire on the next foreground read with fresh
+        // input and the same pedal and button safeguards as a disconnect.
+        Process(Car,true,false,FWheelSample{});
+        return;
+    }
+    Devices->Release();
+    ForceFailed=true;
 }
 
 void FWinWheel::Process(ACarPawn& Car, bool Human, bool Available, const FWheelSample& Reading)

@@ -2,13 +2,18 @@
 
 Click **Telemetry** next to **Tires** on the top bar. Move the pointer to the top to reveal it while driving. You can also use **Esc → Telemetry**, select **Telemetry** from Controls or press **Page Down**. From the driving screen, **LB/RB** moves the controller highlight and **A** selects. Each shortcut pauses the sim and opens the latest recording in your browser. Return to the game and press **Esc** to resume.
 
+The game flushes the recording when you request a report. You can resume
+while the report saves in the background. Driving after that point appears
+in the next snapshot. Repeated requests during a save use the same pending
+report.
+
 ## Read a corner
 
 1. Press **/** and click **20 Hz / PRO** until it shows **PRO 120 Hz**. Resume, approach the same cone at the same speed and press **Page Up** just before turn-in. Markers are numbered across the session. Press **R** between attempts so each has its own setup revision.
 2. Drive the bend once coasting, once with a brief lever pull and once with the brake pedal. Keep the car, tire, brake settings and aids fixed. Repeat in the opposite direction.
 3. Click **Telemetry**. The game pauses in Controls and saves an offline HTML report. Select a **PRO** run for **A** and the control for **B**. Pick **First marker** to align the turns. Use **First handbrake** only when both runs have a lever event.
 4. Under **Braking**, find the rear lock event and check each wheel's speed against the car. Under **Driver**, compare yaw rate and body slip at the same cursor position. Under **Tires**, check whether the rear loses lateral force as braking force rises. Check the front tires too. Front lock can reduce steering response.
-5. Click to pin the cursor. Use the arrow keys for single samples, drag to zoom or double-click for the full run. Click a point on the path or acceleration plot to inspect it. **Export A** saves the visible rows of the original CSV with their original time stamps.
+5. Click to pin the cursor. Use the arrow keys for single samples, drag or use the wheel to zoom, hold **Shift** and drag to pan, or double-click for the full run. Click a point on the path or acceleration plot to inspect it. **Export A** saves the visible rows of the original CSV with their original time stamps.
 
 **Chassis** shows compression, damper velocity, loads and body motion. Try aligning two jumps at **First landing** to compare the front and rear impacts. **Rally** shows elapsed time A minus B when a distance axis and a reference are available. Positive values mean A took longer to reach that point. Use stage or lap position from the driver log for matching routes. Distance driven follows the car's actual line, so different lines can put the cars at different corners. **Custom** plots any five numeric fields from A, with the same fields overlaid for B where available.
 

@@ -24,6 +24,7 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
     const bool BaseHill=Car.HillRouteKey==Registry.Base(ECarRouteSource::Hill).Key;
     const auto& Run=Car.Hill;
     const auto& Course=*Car.HillCourse;
+    if(!(Course.DistanceM>0.) || Course.Road.Num()<2)return;
     const auto& Best=Car.HillReference.Times;
     const auto* Movement=Car.Movement();
     const FLinearColor Ink(.96,.98,1), Muted(.57,.68,.74), Mint(.11,.94,.69), Amber(1,.55,.12);
@@ -51,7 +52,8 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
     const FVector Tangent=Course.At(Station+12.)-Course.At(Station-12.);
     const double Grade=100.*Tangent.Z/FMath::Max(1.,Tangent.Size2D());
     const int32 Count=Course.SplitStations.Num();
-    const bool Practice=Run.Practicing();
+    const bool Practice=Run.Practicing() && Course.SplitStations.IsValidIndex(Run.PracticeGate)
+        && Course.SplitNames.IsValidIndex(Run.PracticeGate);
     const int32 Sector=Practice ? Run.PracticeGate+1 : Run.Splits.Num();
     const bool NextSplit=Course.SplitNames.IsValidIndex(Sector) && Sector<Count;
     const double Next=NextSplit?Course.SplitStations[Sector]:Course.DistanceM;

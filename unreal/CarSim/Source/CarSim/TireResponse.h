@@ -19,6 +19,7 @@ namespace TireResponse
 
     inline float Ramp(float Low, float High, float Value)
     {
+        if (!(High>Low)) return Value>=Low ? 1.f : 0.f;
         const float X=std::clamp((Value-Low)/(High-Low),0.f,1.f);
         return X*X*(3.f-2.f*X);
     }

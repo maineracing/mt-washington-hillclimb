@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarMovement.h"
 #include "SurfaceLab.h"
 #include "CarVenueTests.h"
 #include "CarHillFilm.h"
@@ -40,6 +41,29 @@ void ACarLabGameMode::Tick(float D){
     C->bTestMode=true;Elapsed+=D;
     if(TestName==TEXT("surfaces") || TestName==TEXT("surfacepower") || TestName==TEXT("surfaceturn") || TestName==TEXT("surfacecross")){
         #include "SurfaceTest.inl"
+        return;
+    }
+    if(TestName==TEXT("telemetry_review")){
+        if(Elapsed<2.)return;
+        if(!WorkflowStage){
+            WorkflowStage=1;
+            C->ReviewTelemetry();
+            C->CloseQuickMenu(); // Resume while the worker writes the flushed snapshot.
+            return;
+        }
+        if(C->bReportPending && Elapsed<30.)return;
+        auto Report=MakeShared<FJsonObject>();
+        const FString Path=FPaths::ChangeExtension(C->TelemetryPath,TEXT("html"));
+        Report->SetStringField(TEXT("message"),C->LogMessage);
+        FCarPowerReading Probe;
+        Probe.Publish(-1.f,.25f);
+        const FVector2f Low=Probe.Read();
+        Probe.Publish(8.f,std::numeric_limits<float>::quiet_NaN());
+        const FVector2f High=Probe.Read();
+        const bool Bounded=Low.Equals(FVector2f(0.f,.25f)) && High.Equals(FVector2f(1.f,0.f));
+        Report->SetBoolField(TEXT("bounded_power"),Bounded);
+        bWroteReport=true;
+        WriteLabTest(TestName,Report,Bounded && C->LogMessage==TEXT("Report saved") && FPaths::FileExists(Path));
         return;
     }
     if(TestName==TEXT("note_sweep")){

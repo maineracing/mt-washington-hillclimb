@@ -28,7 +28,11 @@ struct FCarPowerReading
     TAtomic<float> FrontUse{0.f};
     void Publish(float Spool, float Pedal)
     {
-        Packed.Store((uint32(FMath::RoundToInt(Spool*10000.f))<<16) | uint32(FMath::RoundToInt(FMath::Clamp(Pedal,0.f,1.f)*10000.f)));
+        const auto Encode=[](float Value) -> uint32 {
+            if (!FMath::IsFinite(Value)) return 0;
+            return uint32(FMath::RoundToInt(FMath::Clamp(Value,0.f,1.f)*10000.f));
+        };
+        Packed.Store((Encode(Spool)<<16) | Encode(Pedal));
     }
     FVector2f Read() const
     {

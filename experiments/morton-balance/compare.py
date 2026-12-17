@@ -64,7 +64,7 @@ if __name__=='__main__':
         pairs.extend(compare(*args))
     assert len(pairs)==57,len(pairs)
     assert all(new['ok'] for g,k,old,new,o in pairs if (g=='guard' or (g=='range' and k=='s113')) and old['ok'])
-    (base/'final-pairs.json').write_text(json.dumps(pairs))
+    (base/'final-pairs.json').write_text(json.dumps(pairs,allow_nan=False),encoding='utf-8')
     html=Path(__file__).with_name('compare.html')
     if html.exists():
-        (base/'Morton balance.html').write_text(html.read_text(encoding='utf-8-sig').replace('/*RUNS*/',json.dumps(pairs)),encoding='utf-8')
+        (base/'Morton balance.html').write_text(html.read_text(encoding='utf-8-sig').replace('/*RUNS*/',json.dumps(pairs,allow_nan=False).replace('<',r'\u003c')),encoding='utf-8')

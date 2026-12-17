@@ -32,7 +32,7 @@ export function localDB(file=':memory:',folder=new URL('./drizzle/',import.meta.
         const result=stmts.map(s=>s.all())
         db.exec('COMMIT')
         return result
-      }catch(e){db.exec('ROLLBACK');throw e}
+      }catch(e){if(db.isTransaction)db.exec('ROLLBACK');throw e}
     },
     close(){db.close()}
   }

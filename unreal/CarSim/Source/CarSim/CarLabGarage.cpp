@@ -199,24 +199,26 @@ float ACarPawn::EstimatedAxleFrequencyHz(bool Front) const {
 }
 // Only fields persisted by SetupJson count. Audio preferences are saved separately.
 void ACarPawn::RememberSetup(){
-    SavedSetupValues.Reset(SetupCount+5);
+    SavedSetupValues.Reset(SetupCount+6);
     for(const auto& Field:Fields)SavedSetupValues.Add(this->*Field.Value);
     SavedSetupValues.Add(float(TireType));
     SavedSetupValues.Add(float(DirtBalance));
     SavedSetupValues.Add(float(DriverAids.Traction));
     SavedSetupValues.Add(float(DriverAids.ABS));
     SavedSetupValues.Add(float(bRaceHill));
+    SavedSetupValues.Add(float(RoadCar));
 }
 
 bool ACarPawn::SetupModified() const {
-    if(SavedSetupValues.Num()!=SetupCount+5)return false;
+    if(SavedSetupValues.Num()!=SetupCount+6)return false;
     for(int I=0;I<SetupCount;++I)
         if(!FMath::IsNearlyEqual(this->*Fields[I].Value,SavedSetupValues[I],1.e-5f))return true;
     return SavedSetupValues[SetupCount]!=float(TireType) ||
         SavedSetupValues[SetupCount+1]!=float(DirtBalance) ||
         SavedSetupValues[SetupCount+2]!=float(DriverAids.Traction) ||
         SavedSetupValues[SetupCount+3]!=float(DriverAids.ABS) ||
-        SavedSetupValues[SetupCount+4]!=float(bRaceHill);
+        SavedSetupValues[SetupCount+4]!=float(bRaceHill) ||
+        SavedSetupValues[SetupCount+5]!=float(RoadCar);
 }
 
 void ACarPawn::AdjustSetup(int Direction){

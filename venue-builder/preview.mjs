@@ -28,19 +28,24 @@ export function rasterize(item,model,yaw,w,h) {
   let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
   const points=[], polygons=[];
   function project(x,y,z) {
+    if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z)) throw Error("Invalid preview vertex");
     const u=s*x+c*y, away=c*x-s*y, v=-ct*z-st*away;
     left=Math.min(left,u); right=Math.max(right,u);
     top=Math.min(top,v); bottom=Math.max(bottom,v);
     points.push([u,v,-ct*away+st*z]);
   }
   if(model instanceof DataView) {
+    if(model.byteLength<12 || model.getUint32(0)!==0x524b4d31) throw Error('Invalid RKM1 header');
     const vertices=model.getUint32(4,true), indices=model.getUint32(8,true);
+    if(vertices<3 || vertices>200000 || !indices || indices>300000 || indices%3 ||
+       12+20*vertices+4*indices!==model.byteLength) throw Error('Invalid RKM1 size');
     for(let i=12;i<12+20*vertices;i+=20)
       project(model.getFloat32(i,true),model.getFloat32(i+4,true),model.getFloat32(i+8,true));
     // Reverse Unreal winding for the preview.
     for(let i=12+20*vertices;i<12+20*vertices+4*indices;i+=12) {
-      const a=model.getUint32(i,true),rgb=model.getUint32(24+20*a)>>>8;
-      polygons.push([a,model.getUint32(i+8,true),model.getUint32(i+4,true),rgb]);
+      const a=model.getUint32(i,true),b=model.getUint32(i+8,true),c=model.getUint32(i+4,true);
+      if(Math.max(a,b,c)>=vertices) throw Error('Invalid RKM1 index');
+      polygons.push([a,b,c,model.getUint32(24+20*a)>>>8]);
     }
   } else for(const row of model.faces) {
     const a=points.length, rgb=parseInt(row[0],16);

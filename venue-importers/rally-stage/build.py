@@ -92,11 +92,20 @@ def make_pack(layout):
 
     # Keep transforms at their original world positions, including the controls outside timing.
     kit = layout.parent / "RallyKit" / "assets"
-    ids = {a["name"]: "rallykit."+Path(a["file"]).stem for a in read(kit/"catalog.json")["assets"]}
+    ids = {}
+    for collection in ("catalog", "weekend", "service", "vsc"):
+        source = kit / (collection + ".json")
+        if collection != "catalog" and not source.exists():
+            continue
+        for asset in read(source)["assets"]:
+            key = "rallykit." + Path(asset["file"]).stem
+            require(ids.setdefault(asset["name"], key) == key, "Ambiguous RallyKit asset name")
+
     props = []
     for item in read(exports/"rally-props.json")["items"]:
         east, north, up = item["xyz"]
         yaw = (90 - math.degrees(item["yaw"]) + 180) % 360 - 180
+        require(item["asset"] in ids, "Unknown RallyKit asset")
         props.append([ids[item["asset"]], east, -north, up, yaw])
     draft = read(exports/"pace-note-drafts.json")
     require(abs(draft["length_m"]-length)<.01, "Notes do not match road")

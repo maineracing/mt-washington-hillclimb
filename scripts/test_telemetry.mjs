@@ -7,7 +7,16 @@ import { runInNewContext } from 'node:vm'
 
 const viewer = readFileSync(new URL('../unreal/CarSim/Content/Data/telemetry.html', import.meta.url), 'utf8')
 const model = viewer.match(/<script id="model">([\s\S]*?)<\/script>/)[1]
-const { parseSession, sustained } = runInNewContext(model + '\n;({parseSession,sustained})')
+const { parseSession, sustained, referenceTime, tracePath } =
+  runInNewContext(model + '\n;({parseSession,sustained,referenceTime,tracePath})')
+const stationary = {n:4, x:[0,0,1,2], c:{time:[0,.1,.2,1]}}
+assert.equal(referenceTime(stationary,0),0)
+assert.equal(referenceTime(stationary,1),.2)
+assert.ok(Number.isNaN(referenceTime(stationary,1.5)))
+const points = []
+tracePath({moveTo:(x,y)=>points.push(['move',y]),lineTo:(x,y)=>points.push(['line',y])},
+  [0,1,2,3,4,5],[0,.01,.02,.03,.04,1],[0,9,4,-3,1,2],0,5,()=>0,y=>y,1)
+assert.deepEqual(points,[['move',0],['line',9],['line',-3],['line',1],['move',2]])
 const wheels = ['FL','FR','RL','RR']
 const setup = JSON.stringify({setup_revision:1,setup:{car:'670 HP'}})
 const row = i => ({

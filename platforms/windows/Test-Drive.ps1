@@ -5,7 +5,7 @@ param(
     [switch] $RallyKit,
     [switch] $StagePreview,
     [switch] $StageLab,
-    [ValidateSet('car_selection', 'surfaces', 'surfacepower', 'surfaceturn', 'surfacecross', 'venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'snow_handbrake', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types', 'menu', 'tire_effects', 'rally_stage', 'physics', 'grip_front', 'grip_rear', 'grip_brake', 'grip_loose', 'hill_gravel_audio', 'hill_sound')]
+    [ValidateSet('telemetry_review', 'note_sweep', 'car_selection', 'surfaces', 'surfacepower', 'surfaceturn', 'surfacecross', 'venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'snow_handbrake', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types', 'menu', 'tire_effects', 'rally_stage', 'physics', 'grip_front', 'grip_rear', 'grip_brake', 'grip_loose', 'hill_gravel_audio', 'hill_sound')]
     [string[]] $Tests = @('venues', 'wheel_input', 'garage', 'drive', 'controller', 'reverse_drive', 'skidpad_surface', 'circuit_handling', 'rally', 'rally_ground', 'rally_brake', 'rally_balance', 'brake_turn', 'snow_handbrake', 'dirt_pad', 'rear_lock', 'pad_features', 'seasons', 'hill_climb', 'tire_types')
 )
 
@@ -52,6 +52,19 @@ function Invoke-DrivingTest([string] $test, [string] $name, [string] $setupFile,
             @{schema_version=1;library='rallykit';routes=@(@{key='maineracing.mini-rally/forest';objects=$objects})} |
                 ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 "$fixture\placements.json"
         }
+    }
+    if ($test -eq 'note_sweep') {
+        $fixture = "$output\$name\Saved\Tests"
+        New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+        $writer = [System.IO.BinaryWriter]::new([System.IO.File]::Create("$fixture\sound.bin"))
+        try {
+            foreach ($frame in 0..119) {
+                foreach ($value in @( (1500 + 60*$frame), 0.6, 0.8, 8050, 9500 )) {
+                    $writer.Write([single]$value)
+                }
+            }
+        } finally { $writer.Dispose() }
+        $extra += '-NoteSweep'
     }
     # HUD hit boxes and cosmetic tire effects require a renderer.
     $render = @('-nullrhi')
@@ -109,6 +122,25 @@ function Invoke-DrivingTest([string] $test, [string] $name, [string] $setupFile,
     }
     if ($process.ExitCode -ne 0 -or $result.test -ne $test -or $result.passed -ne $true) {
         throw "FAIL $name (exit $($process.ExitCode)). Check $report"
+    }
+    if ($test -eq 'note_sweep' -and (Get-Item -LiteralPath "$fixture\stems.f32").Length -ne 120*400*3*4) {
+        throw "Unexpected sweep length"
+    }
+    if ($test -eq 'telemetry_review') {
+        $log = Get-ChildItem -LiteralPath "$output\$name\Saved\Telemetry" -Filter '*.html' | Select-Object -First 1
+        $page = Get-Content -LiteralPath $log.FullName -Raw -Encoding utf8
+        $extensions = @{ payload = 'csv'; physics = 'csv.physics.csv'; settings = 'csv.setups.jsonl' }
+        foreach ($id in 'payload', 'physics', 'settings') {
+            if ($page -notmatch ('<script id="' + $id + '"[^>]*>([^<]*)</script>')) { throw "Missing $id" }
+            if ($id -eq 'physics' -and !$ProTelemetry) { continue }
+            $data = [Convert]::FromBase64String($Matches[1])
+            if (!$data.Length -or $data[-1] -ne 10) { throw "Incomplete $id" }
+            # Driving resumes during export, so the recording can have additional rows.
+            $recording = [IO.File]::ReadAllBytes([IO.Path]::ChangeExtension($log.FullName, $extensions[$id]))
+            if ($data.Length -gt $recording.Length -or [Convert]::ToBase64String($recording, 0, $data.Length) -cne $Matches[1]) {
+                throw "Exported $id differs from the recording"
+            }
+        }
     }
     if ($audioMetric -and !($result.$audioMetric -gt 0)) {
         throw "Missing or silent $audioMetric in $report. Check the build supports $test."

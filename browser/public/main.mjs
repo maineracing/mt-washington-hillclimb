@@ -62,17 +62,21 @@ function waitForSize(){
   })
 }
 function monitorGraphics(canvas){
+  const interruption=document.createElement('dialog')
+  interruption.setAttribute('aria-label','Graphics interrupted')
+  interruption.textContent='Graphics interrupted. Waiting for the display to return.'
+  interruption.oncancel=event=>event.preventDefault()
+  document.body.append(interruption)
   canvas.addEventListener('webglcontextlost',event=>{
     event.preventDefault()
     lost=true
     if(mode==='race')pause()
-    $('loading').textContent='Graphics interrupted. Waiting for the display to return.'
-    $('loading').hidden=false
+    if(!interruption.open)interruption.showModal()
   })
   canvas.addEventListener('webglcontextrestored',()=>{
     lost=false
+    interruption.close()
     resize()
-    $('loading').hidden=true
     // Never restart a paused climb without the driver's confirmation.
   })
 }
@@ -379,11 +383,15 @@ function map(){
 function offStatus(){
   return 'Rejoins '+run.recoveries+'/'+recoveryLimit+(run.recoveries===recoveryLimit?' · Next is DNF':'')
 }
+function hudText(id,value){
+  const field=$(id)
+  if(field.textContent!==value)field.textContent=value
+}
 function updateHUD(now){
   const {s,v,gear,rpm,start,end,elapsed}=run
-  $('clock').textContent=time(elapsed)
-  $('speed').textContent=Math.round(v*3.6)
-  $('gear').textContent=gear+1
+  hudText('clock',time(elapsed))
+  hudText('speed',String(Math.round(v*3.6)))
+  hudText('gear',String(gear+1))
   $('rpm').firstElementChild.style.transform='scaleX('+rpm/9500+')'
   $('progress').firstElementChild.style.transform='scaleX('+clamp((s-gates[start])/(gates[end]-gates[start]),0,1)+')'
   $('tip').hidden=run.next>start||v>1
@@ -396,7 +404,7 @@ function updateHUD(now){
     $('offs').textContent=offStatus()
     $('offs').classList.toggle('limit',run.recoveries===recoveryLimit)
   }
-  $('message').textContent=now<until?notice:''
+  hudText('message',now<until?notice:'')
   if(lastHUD===0||now-lastHUD>80){
     lastHUD=now
     $('distance').textContent=((gates[end]-Math.max(s,gates[start]))/1000).toFixed(2)+' km left'

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {importKit} from './import.mjs';
+import {digest,importKit} from './import.mjs';
 import {convertGLB} from './glb.mjs';
-import {readLibrary} from '../../venue-builder/library.mjs';
+import {readAsset,readLibrary} from '../../venue-builder/library.mjs';
 import {exportDocuments,withPlacements} from '../../venue-builder/model.mjs';
 import {rasterize} from '../../venue-builder/preview.mjs';
 
@@ -38,6 +40,12 @@ assert.equal(m.output.readFloatLE(12),-1);
 assert.equal(m.output.readFloatLE(16),-1);
 assert.equal(m.output.readFloatLE(32),-2);
 assert.equal(m.measurements.wheelbase_m,2.65);
+for(const corrupt of [b=>b.writeUInt32LE(0),b=>b.writeUInt32LE(1,8),
+    b=>b.writeUInt32LE(999999,b.length-4),b=>b.writeFloatLE(NaN,12)]){
+  const bytes=Buffer.from(m.output);
+  corrupt(bytes);
+  assert.throws(()=>rasterize({},new DataView(bytes.buffer,bytes.byteOffset,bytes.length),0,32,32),/Invalid/);
+}
 assert.ok(rasterize({view:-55},new DataView(m.output.buffer,m.output.byteOffset,m.output.length),0,32,32).some(Boolean));
 const bad=Buffer.from(bytes);
 bad.writeUInt16LE(4,bad.length-4);
@@ -73,6 +81,39 @@ try {
   assert.deepEqual((await readLibrary(dest)).assets,assets);
   await writeFile(join(dest,'models',assets[0].hash+'.rkm'),bad);
   await assert.rejects(readLibrary(dest),/Damaged model/);
+
+  // Concurrent misses for the same model should consume just one cache entry
+  // even when the combined reads exceed the 32 MiB limit.
+  const model=Buffer.alloc(4*1024*1024,7), hash=digest(model);
+  await writeFile(join(dest,'models',hash+'.rkm'),model);
+  await writeFile(join(dest,'catalog.json'),JSON.stringify({
+    schema_version:1,library:'rallykit',assets:[{...assets[0],hash}]
+  }));
+  const url='/rallykit/'+hash+'.rkm';
+  // Hold all model reads until every request has seen a miss.
+  const originalRead=fs.readFile, gate=Promise.withResolvers();
+  let waiting=0;
+  fs.readFile=async(file,...options)=>{
+    if(file!==join(dest,'models',hash+'.rkm')) return originalRead(file,...options);
+    if(++waiting===12) gate.resolve();
+    await gate.promise;
+    return model;
+  };
+  syncBuiltinESMExports();
+  try {
+    await Promise.all(Array.from({length:12},async()=>{
+      const response=await readAsset(url,dest);
+      assert.ok(response.equals(model));
+      response[0]=0;
+    }));
+    assert.equal(waiting,12);
+    assert.ok((await readAsset(url,dest)).equals(model));
+    assert.equal(waiting,12,'concurrent reads must not evict the only model');
+  } finally {
+    fs.readFile=originalRead;
+    syncBuiltinESMExports();
+  }
+  assert.ok((await readAsset(url,dest)).equals(model));
 } finally {
   await rm(root,{recursive:true,force:true});
 }

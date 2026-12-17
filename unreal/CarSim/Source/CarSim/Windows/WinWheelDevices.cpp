@@ -10,6 +10,16 @@ THIRD_PARTY_INCLUDES_END
 
 namespace
 {
+    constexpr EWheelForceResult ForceResult(HRESULT Result)
+    {
+        if (Result==DIERR_INPUTLOST || Result==DIERR_NOTACQUIRED || Result==DIERR_OTHERAPPHASPRIO)
+            return EWheelForceResult::Interrupted;
+        return SUCCEEDED(Result) && Result!=DI_DOWNLOADSKIPPED ? EWheelForceResult::Sent : EWheelForceResult::Failed;
+    }
+    static_assert(ForceResult(DIERR_INPUTLOST)==EWheelForceResult::Interrupted);
+    static_assert(ForceResult(DIERR_NOTACQUIRED)==EWheelForceResult::Interrupted);
+    static_assert(ForceResult(DIERR_GENERIC)==EWheelForceResult::Failed);
+
     FString DeviceId(const GUID& Id)
     {
         return BytesToHex(reinterpret_cast<const uint8*>(&Id), sizeof(Id));
@@ -23,7 +33,7 @@ namespace
         bool RestoreCenter = false, Playing = false;
         HWND Window = nullptr;
         FString Id;
-        float Min[8]{}, Span[8]{};
+        double Min[8]{}, Span[8]{};
 
         void Close()
         {
@@ -108,8 +118,8 @@ namespace
                 Range.diph.dwObj = I * sizeof(LONG);
                 const bool Known = SUCCEEDED(Device->GetProperty(DIPROP_RANGE,&Range.diph)) &&
                     Range.lMax > Range.lMin && Range.lMin != DIPROPRANGE_NOMIN && Range.lMax != DIPROPRANGE_NOMAX;
-                Min[I] = Known ? float(Range.lMin) : 0.f;
-                Span[I] = Known ? float(Range.lMax) - Min[I] : 65535.f;
+                Min[I] = Known ? double(Range.lMin) : 0.f;
+                Span[I] = Known ? double(Range.lMax) - Min[I] : 65535.f;
             }
             if (FAILED(Device->Acquire()) || (Force && !CreateMotor())) {
                 Close();
@@ -121,14 +131,21 @@ namespace
         bool Read(float* Axes, bool* Buttons)
         {
             DIJOYSTATE2 State{};
-            if (FAILED(Device->Poll()) || FAILED(Device->GetDeviceState(sizeof(State),&State))) {
+            auto Sample = [&]() {
+                const HRESULT Result = Device->Poll();
+                return FAILED(Result) ? Result : Device->GetDeviceState(sizeof(State),&State);
+            };
+            HRESULT Result = Sample();
+            if ((Result==DIERR_INPUTLOST || Result==DIERR_NOTACQUIRED) && SUCCEEDED(Device->Acquire()))
+                Result = Sample();
+            if (FAILED(Result)) {
                 Close();
                 return false;
             }
             const LONG Values[] = {State.lX,State.lY,State.lZ,State.lRx,State.lRy,State.lRz,
                                    State.rglSlider[0],State.rglSlider[1]};
             for (int32 I=0; I<8; ++I)
-                Axes[I] = FMath::Clamp((float(Values[I])-Min[I])/Span[I],0.f,1.f);
+                Axes[I] = float(FMath::Clamp((double(Values[I])-Min[I])/Span[I],0.,1.));
             if (Buttons)
                 for (int32 I=0; I<128; ++I) Buttons[I] = (State.rgbButtons[I] & 0x80) != 0;
             return true;
@@ -211,27 +228,28 @@ bool FWinWheelDevices::ForceReady() const
     return Native->Wheel.Motor!=nullptr;
 }
 
-bool FWinWheelDevices::SetForce(float Torque)
+EWheelForceResult FWinWheelDevices::SetForce(float Torque)
 {
     auto& Wheel=Native->Wheel;
-    if (!Wheel.Motor) return false;
+    if (!Wheel.Motor) return EWheelForceResult::Failed;
+    if (GetForegroundWindow()!=Wheel.Window || IsIconic(Wheel.Window)) return EWheelForceResult::Interrupted;
     const float Limit=FWheelForce::MaxPercent*.01f;
     DICONSTANTFORCE Constant{};
-    if (FMath::IsFinite(Torque) && GetForegroundWindow()==Wheel.Window)
+    if (FMath::IsFinite(Torque))
         Constant.lMagnitude=FMath::RoundToInt(FMath::Clamp(Torque,-Limit,Limit)*DI_FFNOMINALMAX);
     if (!Constant.lMagnitude) {
-        if (Wheel.Playing && FAILED(Wheel.Motor->Stop())) return false;
+        const auto Result=Wheel.Playing ? ForceResult(Wheel.Motor->Stop()) : EWheelForceResult::Sent;
         Wheel.Playing=false;
-        return true;
+        return Result;
     }
     DIEFFECT Effect{};
     Effect.dwSize=sizeof(Effect);
     Effect.dwFlags=DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS;
     Effect.cbTypeSpecificParams=sizeof(Constant);
     Effect.lpvTypeSpecificParams=&Constant;
-    const HRESULT Result=Wheel.Motor->SetParameters(&Effect,DIEP_TYPESPECIFICPARAMS | DIEP_START);
-    Wheel.Playing=SUCCEEDED(Result) && Result!=DI_DOWNLOADSKIPPED;
-    return Wheel.Playing;
+    const auto Result=ForceResult(Wheel.Motor->SetParameters(&Effect,DIEP_TYPESPECIFICPARAMS | DIEP_START));
+    Wheel.Playing=Result==EWheelForceResult::Sent;
+    return Result;
 }
 
 bool FWinWheelDevices::Read(const FString& WheelId, const FString& PedalId, FWheelSample& Result, bool RequestForce)

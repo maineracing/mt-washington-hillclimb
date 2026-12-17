@@ -30,7 +30,7 @@ struct FLook
         if(FParse::Param(FCommandLine::Get(),Tag.IsEmpty()?TEXT("OriginalPond"):TEXT("OriginalForest")))return false;
         Track=Mat(TEXT("Track")); Bank=Mat(TEXT("Bank")); Sprays=Mat(TEXT("Sprays")); Wood=Mat(TEXT("Wood"));
         if (!Track || !Bank || !Sprays || !Wood) return false;
-        for (int I=8;I<Pack.Gravel.Num();I+=17) Grid.FindOrAdd(Cell(FVector(Pack.Gravel[I]))).Add(I);
+        for (int I=8;I+8<Pack.Gravel.Num();I+=17) Grid.FindOrAdd(Cell(FVector(Pack.Gravel[I]))).Add(I);
         UE_LOG(LogTemp,Display,TEXT("Pond forest active"));
         return true;
     }
@@ -131,8 +131,15 @@ struct FClump
             auto* Plants=Leaf.Install(&Course,Look.Sprays,false);
             Plants->SetCullDistance(Range);
             Plants->SetCastShadow(true);
+            // Both materials in this clump share bounds, culling and collision.
+            if(Timber.Indices.Num()){
+                for(auto& N:Timber.Normals)N.Normalize();
+                Plants->SetMaterial(1,Look.Wood);
+                Plants->CreateMeshSection(1,Timber.Positions,Timber.Indices,Timber.Normals,
+                    Timber.UV,Timber.Colors,{},false);
+            }
         }
-        if(Timber.Indices.Num()){
+        else if(Timber.Indices.Num()){
             auto* Trunks=Timber.Install(&Course,Look.Wood,false);
             Trunks->SetCullDistance(Range);
         }
@@ -147,6 +154,16 @@ static void Meadow(AActor& Course,const FPack& Pack,const FLook& Look,const TArr
     auto R=[&](){return double(Rand.FRand());};
     TMap<FIntPoint,FClump> Blocks;
     auto At=[&](FVector P)->FClump&{return Blocks.FindOrAdd(FLook::Cell(P));};
+    // Index each exclusion disk in every 32 m cell it touches. Prop poses
+    // use centimetres, while the procedural geometry and cell keys use metres.
+    TMap<FIntPoint,TArray<FVector>> Exclusions;
+    for(const auto& Prop:Pack.Props){
+        const FVector Center=Prop.Pose.GetLocation();
+        const auto Lo=FLook::Cell((Center-FVector(160.,160.,0.))*.01);
+        const auto Hi=FLook::Cell((Center+FVector(160.,160.,0.))*.01);
+        for(int X=Lo.X;X<=Hi.X;++X)for(int Y=Lo.Y;Y<=Hi.Y;++Y)
+            Exclusions.FindOrAdd(FIntPoint(X,Y)).Add(Center);
+    }
     // Scatter on actual triangles so plants follow cut banks, ditches and rises.
     for(int I=0;I<Pack.Faces.Num();I+=3){
         int A=Pack.Faces[I],B=Pack.Faces[I+1],C=Pack.Faces[I+2];
@@ -162,8 +179,10 @@ static void Meadow(AActor& Course,const FPack& Pack,const FLook& Look,const TArr
             if(D<-.14||D>12.|| (D>4.&&R()>.13))continue;
             double Patch=.49+.21*sin(Base.X*.91+Base.Y*.63)+.19*cos(Base.Y*1.65-Base.X*.51)+.11*sin(Base.Y*4.13);
             if(D<.37-.46*Patch || R()>Patch+.27)continue;
-            if(Pack.Props.ContainsByPredicate([&](const auto& Prop){
-                return FVector::DistSquared2D(Base*100.,Prop.Pose.GetLocation())<FMath::Square(160.);}))continue;
+            if(const auto* Nearby=Exclusions.Find(FLook::Cell(Base))){
+                if(Nearby->ContainsByPredicate([&](const FVector& Center){
+                    return FVector::DistSquared2D(Base*100.,Center)<FMath::Square(160.);}))continue;
+            }
             auto& Block=At(Base);
             const double Stand=.5+.26*sin(Base.X*.183-Base.Y*.269)+.24*cos(Base.Y*.32+Base.X*.091);
             const double Verge=D+.91*Stand+.38*sin(Base.X*.91+Base.Y*.57);
@@ -207,10 +226,9 @@ static void Meadow(AActor& Course,const FPack& Pack,const FLook& Look,const TArr
         Batch->SetupAttachment(Course.GetRootComponent());
         Batch->SetStaticMesh(Mesh);
         if(!Look.Tag.IsEmpty()){
-            if(Slot<4)Batch->SetMaterial(0,Look.Mat(TEXT("Frond")));
-            else{
-                Batch->SetMaterial(0,Look.Mat(TEXT("Bark")));
-                Batch->SetMaterial(1,Look.Mat(TEXT("Needles")));
+            if(auto* Mat=Look.Mat(Slot<4?TEXT("Frond"):TEXT("Bark")))Batch->SetMaterial(0,Mat);
+            if(Slot>=4){
+                if(auto* Mat=Look.Mat(TEXT("Needles")))Batch->SetMaterial(1,Mat);
             }
         }
         Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -223,13 +241,13 @@ static void Meadow(AActor& Course,const FPack& Pack,const FLook& Look,const TArr
     }
     // Irregular clusters of loose stone beside the wheel paths. Interpolate the
     // same triangles as the road mesh, keeping each small stone partly buried.
-    for(int I=17;Look.Tag!=TEXT("Loop") && I<Pack.Gravel.Num();I+=17){
+    for(int I=17;Look.Tag!=TEXT("Loop") && I+16<Pack.Gravel.Num();I+=17){
         for(int Sign:{-1,1}){
             double Density=.52+.24*sin(I*.013+Sign)+.19*cos(.067*I);
             for(int J=0;J<(Look.Tag==TEXT("Morton")?17:31)*Density;++J){
                 const double X=R();
                 const double Y=J<3?R()*.95:3.8+4.2*sqrt(R());
-                int K=I-17+8+Sign*FMath::FloorToInt(Y);
+                const int K=I-17+8+Sign*FMath::Clamp(FMath::FloorToInt(Y),0,7);
                 const int L=K+Sign;
                 // The diagonal joins the previous left vertex to the next right vertex.
                 const FVector A(Pack.Gravel[FMath::Min(K,L)]),B(Pack.Gravel[FMath::Max(K,L)]);

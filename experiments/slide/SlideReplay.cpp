@@ -27,6 +27,8 @@ struct FSlideReplay
     TArray<TSharedPtr<FJsonValue>> Shots;
     bool bConfirmed=false;
 
+    ~FSlideReplay() { CheckShot(); }
+
     bool Plan(ACarPawn* Car)
     {
         FString Path;

@@ -36,6 +36,8 @@ private:
     FTire Tires[4];
     FRandomStream Random{6517};
     TArray<FParticle> Particles;
+    TArray<FTransform> ParticleTransforms;
+    TArray<float> ParticleData;
     UPROPERTY() TObjectPtr<UMaterialInterface> RubberMaterial;
     TArray<TWeakObjectPtr<class UDecalComponent>> Marks;
     int32 NextMark=0;

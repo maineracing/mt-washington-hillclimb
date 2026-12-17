@@ -128,6 +128,7 @@ export async function software(canvas,road) {
     if(!(innerWidth>0&&innerHeight>0))return
     const scale=Math.min(devicePixelRatio,1.5,1600/innerWidth)
     canvas.width=innerWidth*scale;canvas.height=innerHeight*scale
+    if(sky)return
     sky=panorama(1800,810,false)
     forest=['#143632','#254537','#33513a','#112e2b'].map((color,i)=>{
       const layer=surface(200,500)

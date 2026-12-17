@@ -16,6 +16,13 @@ CIRCLES=tuple(f'circle-{v}-{side}' for v in PAD_SPEEDS for side in ('left','righ
 FRONT=WHEELS[:2]
 
 
+def peak_load(solver, step):
+    # A partial window would change the meaning of the 250 ms average.
+    indices = range(step-15, step+15)
+    require(all(i in solver for i in indices), "Incomplete 250 ms peak load window")
+    return mean(float(solver[i]['FR_tire_load_N']) for i in indices)
+
+
 def bar_force(left,right,k,pre_l,pre_r):
     return max(-pre_l,min(pre_r,(left-right)*.01*k))
 
@@ -191,6 +198,7 @@ def series_info(path,base,meta):
         return int(drivers[i]['physics_step'])+1
     peak=step(events['peak'])
     frames=[step(i) for i,x in enumerate(rows) if 272<=x['time']<=274.5]
+    require(all(j in solver for j in frames) and peak-2 in solver,"Missing solver sample near peak")
     records=[solver[j] for j in frames]
     checks=[force_check(x,k) for x in records]
     require(max(a for a,b in checks)<.05 and max(b for a,b in checks if b is not None)<.05,
@@ -205,7 +213,7 @@ def series_info(path,base,meta):
         return dict(step=j,loads=[float(x[w+'_tire_load_N']) for w in WHEELS],
             pre=[float(x[w+'_pre_bar_N']) if x[w+'_pre_bar_N'] else None for w in FRONT],clipped=[int(x[w+'_clipped']) for w in FRONT],
             fy=[float(x[w+'_fy_N']) for w in FRONT],caps=[float(x[w+'_limit_N']) for w in FRONT],
-            fr_mean_250ms=mean(float(solver[i]['FR_tire_load_N']) for i in range(j-15,j+15)),
+            fr_mean_250ms=peak_load(solver,j),
             fr_speed=float(x['FR_damper_m_s']) if x['FR_damper_m_s'] else None,
             compression_cm=[float(x[w+'_trace_compression_cm']) if x[w+'_trace_compression_cm'] else None for w in FRONT])
     gap=[j for j in frames if solver[j]['FR_contact']=='0']

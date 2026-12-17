@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Generated from vehicle-lab/web/telemetry.html by scripts/build_viewer.py -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -143,7 +144,7 @@ footer{padding:18px 0 26px}
   <footer>All processing stays on this device. Metrics use the visible interval. Braking and cornering use 0.2 s averages in contact. Braking requires pedal or lever input. A dashed line shows run B. Missing values appear as dashes.</footer>
 </div>
 </main>
-<script id="payload" type="application/octet-stream" data-name="__CAR_NAME__" data-trim="__CAR_TRIM__" data-pick="" data-compare="" data-start="" data-landing="" data-road="">__CAR_CSV__</script>
+<script id="payload" type="application/octet-stream" data-name="__CAR_NAME__" data-trim="__CAR_TRIM__" data-pick="" data-compare="" data-start="" data-landing="" data-road="" data-wheel="">__CAR_CSV__</script>
 <script id="physics" type="application/octet-stream">__CAR_PHYSICS__</script>
 <script id="settings" type="application/octet-stream">__CAR_SETUPS__</script>
 <script id="model">
@@ -252,6 +253,12 @@ function parseSession(name,csv,jsonl='',trim=false){
   if(!required.every(k=>Number.isInteger(col[k]))||keys.length>180||new Set(keys).size!==keys.length)
     throw Error('Open a Vehicle Lab driving CSV from Saved/Telemetry.');
   const session={name,header,trim,records:readSetups(jsonl),legacy:!('handbrake'in col),skipped:0,runs:[]};
+  const numeric=keys.filter(k=>!['impacts','profile','venue','ffb_source'].includes(k)&&!k.endsWith('_surface'));
+  // Convert one run at a time so only the current columns need growable storage.
+  function finish(r){
+    for(const k of numeric)r.c[k]=Float64Array.from(r.c[k]);
+    prepare(r);
+  }
   let run;
   for(const line of lines){
     const row=line.split(',');
@@ -261,28 +268,22 @@ function parseSession(name,csv,jsonl='',trim=false){
     const key=[rev,lap,row[col.recoveries],venue].join('/');
     const step=+row[col.step];
     if(!run||run.key!==key||t<=run.last||('step' in col && step!==run.step+1)){
-      run={session,key,rev,lap,venue,profile:row[col.profile],raw:[],c:Object.create(null),events:[],maxGap:0};
+      if(run)finish(run);
+      run={session,key,rev,lap,venue,profile:row[col.profile],raw:[],c:Object.create(null),events:[],maxGap:0,hits:[],ground:[]};
+      for(const k of numeric)run.c[k]=[];
       session.runs.push(run);
     }
     run.raw.push(line); run.last=t;run.step=step;
-  }
-  for(const r of session.runs){
-    const n=r.raw.length;
-    const numeric=keys.filter(k=>k!=='profile'&&k!=='venue'&&k!=='ffb_source'&&!k.endsWith('_surface'));
-    for(const k of numeric)r.c[k]=new Float64Array(n);
-    r.ground=[];
-    for(let i=0;i<n;i++){
-      const row=r.raw[i].split(',');
-      const mode=row[col.ffb_source];
-      if(mode==='virtual'||mode==='g920')r.feedback=mode;
-      for(const k of numeric){
-        const v=row[col[k]];
-        r.c[k][i]=v!=='' && finite(+v)?+v:NaN;
-      }
-      r.ground.push(wheels.map(w=>row[col[w+'_surface']]).filter(Boolean));
+    run.hits.push(row[col.impacts]||"");
+    const mode=row[col.ffb_source];
+    if(mode==='virtual'||mode==='g920')run.feedback=mode;
+    for(const k of numeric){
+      const v=row[col[k]];
+      run.c[k].push(v!=='' && finite(+v)?+v:NaN);
     }
-    prepare(r);
+    run.ground.push(wheels.map(w=>row[col[w+'_surface']]).filter(Boolean));
   }
+  if(run)finish(run);
   return session;
 }
 function prepare(r){
@@ -383,6 +384,44 @@ function prepare(r){
        !(at('RL_brake_Nm',i-1)>2000 && at('RR_brake_Nm',i-1)>2000) && c.kmh[i]>5)
       add(i,'torque','High rear torque');
   }
+  // A callback belongs to the next written sample. Group sustained contacts by object.
+  const recent=new Map(), hitTimes=[];
+  let start=0;
+  for(let i=0;i<n;i++){
+    const t=c.time[i];
+    if(i && t-c.time[i-1]>.12){start=i;recent.clear()}
+    for(const entry of r.hits[i].split(';')){
+      const [id,impulse,x,y,z,stamp]=entry.split('|');
+      if(!id || ![impulse,x,y,z,stamp].every(v=>v && finite(+v)))continue;
+      hitTimes.push(t);
+      const last=recent.get(id);
+      recent.set(id,t);
+      if(t-last<.15)continue;
+      const part=(+x>.5?'Front':+x<-.5?'Rear':'Center')+(+y<-.25?' left':+y>.25?' right':'');
+      const k=c.kmh, before=i>start?k[i-1].toFixed(1):'?';
+      let low=k[i];
+      for(let j=i+1;j<n && c.time[j]-t<=.050001;j++)low=Math.min(low,k[j]);
+      const object=id.replace('ForestTrunks','Tree').replace('ForestBoulders','Boulder').replace('ForestGate','Gate');
+      add(i,'impact','Hit · '+object+' · '+part+' · '+impulse+' N·s · '+before+' → '+low.toFixed(1)+' km/h (50 ms min)');
+      r.lastMove=Math.max(r.lastMove,i);
+    }
+  }
+  // Walk back from the first near-stop sample to the most recent qualifying speed.
+  let armed=true;
+  for(let i=1;i<n;i++){
+    if(c.kmh[i]>=25)armed=true;
+    if(!armed || c.kmh[i]>7)continue;
+    for(let j=i-1;j>=0 && c.time[i]-c.time[j]<=.200001;j--){
+      if(c.time[j+1]-c.time[j]>.12)break;
+      if(c.kmh[j]-c.kmh[i]<25)continue;
+      armed=false;
+      if(hitTimes.some(t=>t>=c.time[j]-.05 && t<=c.time[i]+.10))break;
+      const reason=r.session.header.split(',').includes('impacts')?'no recorded impact':'impact data unavailable';
+      add(i,'stop','Abrupt stop · '+reason+' · '+c.kmh[j].toFixed(1)+' → '+c.kmh[i].toFixed(1)+' km/h');
+      r.lastMove=Math.max(r.lastMove,i);
+      break;
+    }
+  }
   r.events.sort((a,b)=>a.i-b.i);
   r.route=r.route && c.route[n-1]-c.route[0]>5;
   r.end=c.time[n-1];
@@ -442,7 +481,8 @@ const label=r=>[r.pro?'PRO':'Run',r.rev,places[r.venue]||'',r.lap>0?'· Lap '+(r
 function details(r){
   const s=tag(r).setup;
   return [car(r),s?.tire_type,s?.dirt_balance,s?.driver_aids?'ABS '+s.driver_aids.abs+' / TC '+s.driver_aids.traction_control:'',
-    fmt((r.n-1)/r.end,1)+' Hz',r.session.legacy?'Legacy':r.pro?'Physics':'Driver'].filter(Boolean).join('  ·  ');
+    fmt((r.n-1)/r.end,1)+' Hz',r.session.legacy?'Legacy':r.pro?'Physics':'Driver',
+    r.feedback==='g920'?'G920 requests':r.feedback==='virtual'?'Virtual wheel':''].filter(Boolean).join('  ·  ');
 }
 function row(el,text,cls){
   const node=document.createElement(el);node.textContent=text;
@@ -466,6 +506,7 @@ function removeSession(name){
   pinned=false;lanes=[];projections=[];
   for(const id of ['sessions','first','second','event','events'])$(id).replaceChildren();
   $('review').hidden=true;$('empty').hidden=false;
+  window.dispatchEvent(new Event('drive-axis'));
   $('source').textContent='Offline review';$('notice').textContent='';
 }
 function refresh(preferred,compare=B){
@@ -524,6 +565,7 @@ function choose(){
     ...A.events.map((e,i)=>new Option(fmt(A.c.time[e.i],2)+' s  ·  '+e.label,String(i))));
   $('events').replaceChildren(...A.events.slice(0,160).map((e,i)=>{
     const b=row('button',e.label+'  '+fmt(A.c.time[e.i],1)+' s',e.type==='mark'?'b':'');
+    if(e.type==='stop'||e.type==='impact')b.style.color=e.type==='stop'?'#ff6276':'#ffbc68';
     b.onclick=()=>jump(i);return b;
   }));
   if(A.events.length>160)$('events').append(row('span','+'+(A.events.length-160)+' more in dropdown'));
@@ -533,7 +575,7 @@ function choose(){
     '  ·  Forward and right are positive. Wheel slip near −100% indicates lock. Grip used compares the modeled tire force with its current combined force limit.';
   const config=r=>{
     const m=tag(r),s=m.setup||{};
-    return {venue:places[r.venue]||'—',route:m.route,active_car:car(r),tires:s.tire_type,balance:s.dirt_balance,
+    return {sim_version:m.sim_version,venue:places[r.venue]||'—',route:m.route,active_car:car(r),tires:s.tire_type,balance:s.dirt_balance,
       ...(typeof m.road_wear==='boolean'?{road_wear:m.road_wear?'On':'Off'}:{}),
       ...s.driver_aids,...s.parameters,effective_front_brake_nm:m.effective_front_brake_nm,effective_rear_brake_nm:m.effective_rear_brake_nm,
       nominal_rear_share:m.nominal_rear_share,contact:m.wheel_contact_model,damper:m.damper_model,engine:m.engine_version};
@@ -548,8 +590,9 @@ function choose(){
   $('setup').replaceChildren(cells(['Setting','Run A','Run B'],true),...Object.keys({...a,...b}).map(k=>
     cells([names(k),display(a[k]),display(b[k])])));
   const forest=[A,B].some(r=>r?.venue==='mini_rally' && r.c.FL_wear_mm);
-  if(!forest && group==='Road')group='Driver';
-  tabs('groups',Object.keys(channels).filter(k=>forest||k!=='Road'),group,k=>{group=k;customChannels();draw()});
+  const available={Road:forest,Feedback:!!(A.feedback||B?.feedback),Support:!!(A.c.FL_trace_hit||B?.c.FL_trace_hit)};
+  if(available[group]===false)group='Driver';
+  tabs('groups',Object.keys(channels).filter(k=>available[k]!==false),group,k=>{group=k;customChannels();draw()});
   customChannels();setAxis();
 }
 function setAxis(){
@@ -564,6 +607,7 @@ function setAxis(){
     A.c.delta[i]=A.c.time[i]-referenceTime(B,A.x[i]);
   }
   reset(true);
+  window.dispatchEvent(new Event('drive-axis'));
 }
 function reset(initial=false){
   lo=A.x[0];hi=Math.max(lo+.01,A.x.at(-1));
@@ -603,6 +647,7 @@ function jump(i){
   hoverEvent=i;$('event').value=i;cursor=A.x[e.i];pinned=true;
   const span=unit==='s'?1.6:30;
   zoom(cursor-span,cursor+span*2);
+  window.dispatchEvent(new Event('drive-sample'));
   const chip=$('events').children[i];
   if(chip)$('events').scrollLeft=chip.offsetLeft-$('events').offsetLeft-15;
 }
@@ -641,7 +686,7 @@ function text(g,str,x,y,color,align='left'){
   g.textAlign=align;g.fillStyle=color;g.fillText(str,x,y);
 }
 function sample(r){
-  if(!r||cursor<r.x[0]||cursor>r.x.at(-1))return -1;
+  if(!r||!finite(cursor)||cursor<r.x[0]||cursor>r.x.at(-1))return -1;
   return nearest(r.x,cursor);
 }
 function atX(x){
@@ -653,7 +698,7 @@ function xAt(px){
   return width>0 && hi>lo ? clamp(lo+(hi-lo)*(px-X0)/width,lo,hi) : lo;
 }
 function scaleTop(v){
-  if(!finite(v)||v<.05)return 1;
+  if(!finite(v)||v<=0||(v<.05&&group!=='Feedback'))return 1;
   const step=10**Math.floor(Math.log10(v));
   return Math.ceil(v/step*2)*step/2;
 }
@@ -679,9 +724,13 @@ function traces(){
     text(g,fmt(lo+(hi-lo)*j/count,hi-lo>100?0:hi-lo>10?1:2)+unit,x,h-13,muted,j===count?'right':'center');
   }
   for(const e of A.events){
-    if(!['mark','land','lever','brake','torque'].includes(e.type))continue;
+    if(!['impact','stop','mark','land','lever','brake','torque'].includes(e.type))continue;
     const v=A.x[e.i];if(v<lo||v>hi)continue;
     const x=atX(v);
+    if(e.type==='impact'||e.type==='stop'){
+      const color=e.type==='stop'?'#ff6276':'#ffbc68';
+      line(g,x,0,x,bottom-4,color);dot(g,x,6,color);continue;
+    }
     line(g,x,0,x,bottom-4,e.type==='mark'?'#ffbc6888':'#ffbc6828');
     if(e.type==='mark')dot(g,x,6,amber);
   }
@@ -698,7 +747,7 @@ function traces(){
       }
     }
     const bound=scaleTop(Math.max(pos,-neg));
-    const low=neg<-.02?-bound:0;
+    const low=neg<(group==='Feedback'?0:-.02)?-bound:0;
     const high=bound;
     const yAt=v=>base-(base-top)*(v-low)/(high-low);
     lanes.push({series,y,yAt,valid});
@@ -713,7 +762,7 @@ function traces(){
     }
     for(const v of low<0?[low,0,high]:[0,high]){
       const Y=yAt(v);line(g,X0,Y,w-margin,Y,v===0?'#455866':grid);
-      text(g,String(v),X0-8,Y,muted,'right');
+      text(g,String(+v.toPrecision(5)),X0-8,Y,muted,'right');
     }
     for(const r of [B,A].filter(Boolean)){
       const [i0,i1]=visible(r);
@@ -722,7 +771,7 @@ function traces(){
       g.globalAlpha=r===B?.85:1;
       series.forEach(([k],p)=>{
         const c=r.c[k];if(!c||(k==='delta'&&r!==A))return;
-        g.strokeStyle=colors[p];
+        g.strokeStyle=r===A?colors[p]:['#ffbc68','#ffde99','#efa567','#ffe2c3'][p];
         g.beginPath();
         tracePath(g,r.x,r.c.time,c,i0,i1,project,yAt,plot.width/w);
         g.stroke();
@@ -733,6 +782,7 @@ function traces(){
   backdrop=snapshot(plot,backdrop);
 }
 function cursorLayer(){
+  window.dispatchEvent(new Event('drive-cursor'));
   if(!backdrop?.width||!backdrop.height||!plot.clientWidth||!plot.clientHeight)return;
   const [g,w,h]=ctx(plot);
   g.drawImage(backdrop,0,0,w,h);
@@ -746,7 +796,7 @@ function cursorLayer(){
     const narrow=w<580,spacing=(w-(narrow?16:164))/series.length;
     series.forEach(([k,name],p)=>{
       const val=A.c[k]?.[a],ref=k==='delta'?NaN:B?.c[k]?.[b];
-      const n=group==='Custom'?3:['rpm','gas','pedal','lever','abs','gear'].includes(k)||Math.abs(val)>100?0:
+      const n=group==='Custom'||k.startsWith('ffb_')?3:['rpm','gas','pedal','lever','abs','gear'].includes(k)||Math.abs(val)>100?0:
         ['lat_g','long_g','vertical_g','delta'].includes(k)||k.endsWith('_damper_m_s')||k.endsWith('_wear_mm')?2:1;
       const xx=(narrow?12:158)+spacing*p,yy=y+(narrow?30:14);
       g.font='11px system-ui';
@@ -754,26 +804,25 @@ function cursorLayer(){
       text(g,s,xx,yy,colors[p]);
       if(finite(ref) && spacing>106)text(g,' / '+fmt(ref,n),xx+g.measureText(s).width+2,yy,amber);
       if(finite(val))dot(g,x,yAt(val),colors[p],3.1);
-      if(finite(ref)){
-        g.beginPath();g.arc(x,yAt(ref),4,0,2*Math.PI);g.strokeStyle=colors[p];g.stroke();
-      }
+      if(finite(ref))dot(g,x,yAt(ref),amber,2.3);
     });
   }
   $('position').textContent=(pinned?'Pinned   ':'')+fmt(A.c.time[a],2)+' s   /   '+fmt(A.c.distance[a],1)+' m   /   '+fmt(A.c.kmh[a],1)+' km/h';
   const read=k=>A.c[k]?.[a];
   const surface=[...new Set(A.ground[a]||[])].join(' / ');
   $('surface').textContent=surface||'Surface unknown';
-  $('tires').tBodies[0].replaceChildren(...wheels.map((key,p)=>{
-    const tr=row('tr','');
+  const body=$('tires').tBodies[0];
+  wheels.forEach((key,p)=>{
+    const tr=body.rows[p]||body.insertRow();
     const vals=[key,fmt(read(key+'Kmh')),fmt(read(key+'_tire_load_N'),0),fmt(read(key+'_slip_deg')),
       fmt(read(key+'Ratio'),0),read(key+'_abs')?'ON':finite(read(key+'_abs'))?'Off':'—'];
     vals.forEach((v,j)=>{
-      const td=row('td',v);
+      const td=tr.cells[j]||tr.insertCell();
+      if(td.textContent!==v)td.textContent=v;
       if(j===0)td.style.color=colors[p];
-      if((j===4&&Math.abs(read(key+'Ratio'))>=25)||(j===5&&v==='ON'))td.className='b';
-      tr.append(td);
-    });return tr;
-  }));
+      td.classList.toggle('b',(j===4&&Math.abs(read(key+'Ratio'))>=25)||(j===5&&v==='ON'));
+    });
+  });
   $('balance').textContent='Front load '+fmt(read('frontLoad'),0)+'%   ·   '+(finite(read('bias'))?'Front brake '+fmt(read('bias'),0)+'%':'Gear '+fmt(read('gear'),0)+'   ·   '+fmt(read('rpm'),0)+' rpm');
   mapCursor();
 }
@@ -975,8 +1024,11 @@ try{
   }
   if(sessions.size){
     const all=[...sessions.values()].flatMap(s=>s.runs).filter(r=>r.moving && r.n>=3);
-    const byRevision=rev=>all.findLast(r=>r.rev===+rev);
-    const pick=source.pick?byRevision(source.pick):all.sort((a,b)=>b.rev-a.rev||b.lap-a.lap||Number(b.pro)-Number(a.pro)||b.last-a.last)[0];
+    const wheel=source.wheel==='yes';
+    const byRevision=rev=>all.findLast(r=>r.rev===+rev&&(!wheel||r.feedback));
+    const pick=source.pick?byRevision(source.pick):all.sort((a,b)=>
+      (wheel?Number(!!b.feedback)-Number(!!a.feedback):0)||b.rev-a.rev||b.lap-a.lap||Number(b.pro)-Number(a.pro)||b.last-a.last)[0];
+    if(wheel&&pick?.feedback&&channels.Feedback)group='Feedback';
     refresh(pick,source.compare?byRevision(source.compare):null);
     if(source.road==='yes' && A.venue==='mini_rally' && A.c.FL_wear_mm){
       $('axis').value='distance';setAxis();

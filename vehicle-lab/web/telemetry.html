@@ -28,6 +28,7 @@ small,.sub,.caption,footer{color:var(--muted);font-size:12px}
 .caption{font-weight:640;text-transform:uppercase;letter-spacing:.09em;font-size:11px}
 .a{color:var(--a)}.b{color:var(--b)}.blue{color:var(--blue)}
 .panel,details,.metrics{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+#sessions{flex-wrap:wrap;margin-bottom:8px}#sessions button{max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .runs{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border-radius:10px;overflow:hidden;border:1px solid var(--line)}
 .run{background:var(--panel);padding:14px 18px;min-width:0}
 .run .row{flex-wrap:nowrap}
@@ -83,6 +84,7 @@ footer{padding:18px 0 26px}
 [hidden]{display:none!important}
 @media(max-width:1050px){.grid{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:repeat(3,1fr);row-gap:14px}.metric:nth-child(4){border:0}}
 @media(max-width:730px){.runs,aside{grid-template-columns:1fr}.run{padding:12px}.metric{padding:0 10px}.metric .caption{font-size:10px}.metric strong{font-size:20px}.metric small{font-size:11px;margin-left:4px}header .sub{display:none}header{gap:6px}h1{font-size:17px;padding-left:10px}.brand{gap:6px;font-size:11px}.brand svg{width:28px}.push{margin-left:0}.open{margin-left:auto;font-size:12px}.head{padding:10px}.tools{padding:8px}#event{max-width:100%;flex-basis:100%}#plot{height:545px}.metrics{row-gap:12px}}
+/* companion */
 #journal{margin-bottom:12px}
 #journalBody{padding:0 16px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:20px}
 #journal form,#journal article{display:grid;gap:10px;align-content:start}
@@ -101,6 +103,7 @@ footer{padding:18px 0 26px}
 #journal dt{color:var(--muted)}
 #journal dd{margin:0;text-align:right}
 #journal dl strong{grid-column:1/-1;margin-top:8px}
+/* /companion */
 </style>
 </head>
 <body>
@@ -112,6 +115,7 @@ footer{padding:18px 0 26px}
 </header>
 <main>
 <div id="notice" role="status"></div>
+<!-- companion -->
 <section class="panel row" id="library" hidden>
   <strong class="a">Recordings</strong>
   <select id="sessionList" aria-label="Saved sessions"></select>
@@ -147,12 +151,14 @@ footer{padding:18px 0 26px}
     </section>
   </div>
 </details>
+<!-- /companion -->
 <section id="empty" class="panel">
   <div class="caption a">Session review</div><h2>Drop a driving log here</h2>
   <p class="sub">Open a Vehicle Lab CSV with its matching .csv.setups.jsonl file to see the car setup. Add a second session to compare runs.</p>
   <span class="sub">Files stay on this device.</span>
 </section>
 <div id="review" hidden>
+  <div id="sessions" class="row" aria-label="Loaded logs"></div>
   <div class="runs">
     <div class="run"><div class="row"><label class="caption a" for="first">A &nbsp; Run</label><select id="first"></select></div><div class="sub" id="firstInfo"></div></div>
     <div class="run"><div class="row"><label class="caption b" for="second">B &nbsp; Compare</label><select id="second"></select><button id="swap" title="Swap runs" aria-label="Swap runs">⇄</button></div><div class="sub" id="secondInfo"></div></div>
@@ -174,7 +180,7 @@ footer{padding:18px 0 26px}
       </div>
       <div id="custom" hidden></div>
       <canvas id="plot" tabindex="0" aria-label="Synchronized traces. Use arrow keys to move through samples."></canvas>
-      <div class="row foot"><span id="position"></span><span class="sub">Move to inspect · Click to pin · Drag to zoom · Double-click to reset</span></div>
+      <div class="row foot"><span id="position"></span><span class="sub">Move to inspect · Click to pin · Wheel or drag to zoom · Shift+drag to pan · Double-click to reset</span></div>
       <div id="events"></div>
     </section>
     <aside>
@@ -243,6 +249,41 @@ function lower(x,v){
   while(l<h){const m=(l+h)>>1;if(x[m]<v)l=m+1;else h=m}
   return l;
 }
+// Use the first recorded arrival at an exact station, including the start.
+function referenceTime(r,x){
+  const j=lower(r.x,x);
+  if(j===r.n)return NaN;
+  if(r.x[j]===x)return r.c.time[j];
+  if(!j)return NaN;
+  const dt=r.c.time[j]-r.c.time[j-1],span=r.x[j]-r.x[j-1];
+  if(!(dt>0 && dt<=.25 && span>0))return NaN;
+  return r.c.time[j-1]+(x-r.x[j-1])/span*dt;
+}
+// Keep time order and both extrema within each physical pixel. Breaks
+// terminate a bucket even when both sides project to the same column.
+function tracePath(g,x,time,values,first,last,project,yAt,density){
+  const point=i=>g.lineTo(project(x[i]),yAt(values[i]));
+  let start=true;
+  for(let i=first;i<=last;){
+    if(!finite(values[i])){start=true;i++;continue}
+    const px=project(x[i]),column=Math.floor(px*density);
+    if(start || time[i]-time[i-1]>.25)g.moveTo(px,yAt(values[i]));
+    else g.lineTo(px,yAt(values[i]));
+    start=false;
+    let low=i,high=i,j=i+1;
+    while(j<=last && finite(values[j]) && time[j]-time[j-1]<=.25 &&
+          Math.floor(project(x[j])*density)===column){
+      if(values[j]<values[low])low=j;
+      if(values[j]>values[high])high=j;
+      j++;
+    }
+    const a=Math.min(low,high),b=Math.max(low,high);
+    if(a>i && a<j-1)point(a);
+    if(b>a && b<j-1)point(b);
+    if(j-1>i)point(j-1);
+    i=j;
+  }
+}
 function nearest(x,v){
   const i=lower(x,v);
   if(i===0)return 0;
@@ -268,6 +309,12 @@ function parseSession(name,csv,jsonl='',trim=false){
   if(!required.every(k=>Number.isInteger(col[k]))||keys.length>180||new Set(keys).size!==keys.length)
     throw Error('Open a Vehicle Lab driving CSV from Saved/Telemetry.');
   const session={name,header,trim,records:readSetups(jsonl),legacy:!('handbrake'in col),skipped:0,runs:[]};
+  const numeric=keys.filter(k=>!['impacts','profile','venue','ffb_source'].includes(k)&&!k.endsWith('_surface'));
+  // Convert one run at a time so only the current columns need growable storage.
+  function finish(r){
+    for(const k of numeric)r.c[k]=Float64Array.from(r.c[k]);
+    prepare(r);
+  }
   let run;
   for(const line of lines){
     const row=line.split(',');
@@ -277,30 +324,22 @@ function parseSession(name,csv,jsonl='',trim=false){
     const key=[rev,lap,row[col.recoveries],venue].join('/');
     const step=+row[col.step];
     if(!run||run.key!==key||t<=run.last||('step' in col && step!==run.step+1)){
-      run={session,key,rev,lap,venue,profile:row[col.profile],raw:[],c:Object.create(null),events:[],maxGap:0};
+      if(run)finish(run);
+      run={session,key,rev,lap,venue,profile:row[col.profile],raw:[],c:Object.create(null),events:[],maxGap:0,hits:[],ground:[]};
+      for(const k of numeric)run.c[k]=[];
       session.runs.push(run);
     }
     run.raw.push(line); run.last=t;run.step=step;
-  }
-  for(const r of session.runs){
-    const n=r.raw.length;
-    const numeric=keys.filter(k=>k!=='impacts'&&k!=='profile'&&k!=='venue'&&k!=='ffb_source'&&!k.endsWith('_surface'));
-    for(const k of numeric)r.c[k]=new Float64Array(n);
-    r.hits=[];
-    r.ground=[];
-    for(let i=0;i<n;i++){
-      const row=r.raw[i].split(',');
-      r.hits.push(row[col.impacts]||"");
-      const mode=row[col.ffb_source];
-      if(mode==='virtual'||mode==='g920')r.feedback=mode;
-      for(const k of numeric){
-        const v=row[col[k]];
-        r.c[k][i]=v!=='' && finite(+v)?+v:NaN;
-      }
-      r.ground.push(wheels.map(w=>row[col[w+'_surface']]).filter(Boolean));
+    run.hits.push(row[col.impacts]||"");
+    const mode=row[col.ffb_source];
+    if(mode==='virtual'||mode==='g920')run.feedback=mode;
+    for(const k of numeric){
+      const v=row[col[k]];
+      run.c[k].push(v!=='' && finite(+v)?+v:NaN);
     }
-    prepare(r);
+    run.ground.push(wheels.map(w=>row[col[w+'_surface']]).filter(Boolean));
   }
+  if(run)finish(run);
   return session;
 }
 function prepare(r){
@@ -444,6 +483,7 @@ function prepare(r){
   r.end=c.time[n-1];
   r.moving=peak(c.kmh,0,n-1)>4;
 }
+/* companion */
 function recording(r,i){
   return {file:r.session.name,key:r.key,time_s:r.c.time_s[i],step:r.c.step?.[i]??null,
     speed_kmh:r.c.kmh[i],revision:r.rev,lap:r.lap,venue:r.venue,profile:r.profile,
@@ -486,13 +526,14 @@ function mergeNotebook(current,data){
   }
   return [...merged.values()].sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated));
 }
+/* /companion */
 </script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
 const colors=['#56e3c2','#79b9ff','#ff8d80','#d2a1ff'],amber='#ffbc68',grid='#2a3943',muted='#a3b4c0';
 const sessions=new Map(),metadata=new Map();
-let runs=[],A,B,group='Driver',spatial='Path',unit='s',lo=0,hi=1,cursor=0,pinned=false,drag=null,hoverEvent=-1;
+let runs=[],A,B,group='Driver',spatial='Path',unit='s',lo=0,hi=1,cursor=0,pinned=false,drag=null,pan=null,hoverEvent=-1;
 const speed=['Speed','km/h',['kmh','Car']];
 const wheelGroup=(title,unit,key)=>[title,unit,...wheels.map(w=>[w+key,w])];
 const channels={
@@ -512,6 +553,7 @@ const channels={
   ['Elevation','m',['z_m','Height']],['Acceleration','g',['long_g','Long'],['lat_g','Lat'],['vertical_g','Vert']]],
  Road:[speed,wheelGroup('Road grip','%','Road'),wheelGroup('New wear','mm','_wear_mm'),
   wheelGroup('Compression','cm','_compression_cm'),wheelGroup('Wheel load','N','_tire_load_N')],
+/* companion */
  Feedback:[['Steering','',['ffb_turn','Turn'],['ffb_command','Command'],['ffb_motor_request','Motor request']],
   ['Front grip','',['ffb_front_use','Used'],['ffb_grip','Weight gain']],
   ['Slip angle','°',['front','Front'],['ffb_rear_slip_deg','Signed rear']],
@@ -520,6 +562,7 @@ const channels={
  Support:[wheelGroup('Road ray hit','','_trace_hit'),wheelGroup('Compression','cm','_trace_compression_cm'),
   ['Before bar','N',['FL_pre_bar_N','FL'],['FR_pre_bar_N','FR']],wheelGroup('Tire load','N','_tire_load_N'),
   wheelGroup('Grip limit','N','_limit_N')],
+/* /companion */
  Custom:[]
 };
 const customKeys=['yaw_rate_deg_s','body_slip_deg','RL_wheel_m_s','RL_brake_Nm','RL_tire_load_N'];
@@ -562,6 +605,23 @@ function tabs(parent,items,selected,action){
     b.onclick=()=>{action(name);tabs(parent,items,name,action)};return b;
   }));
 }
+function removeSession(name){
+  sessions.delete(name);
+  if(![...sessions.keys()].some(key=>metadataName(key)===metadataName(name)))metadata.delete(metadataName(name));
+  if(runs.some(r=>sessions.get(r.session.name)===r.session)){
+    refresh(A.session.name===name?B:A,B);
+    return;
+  }
+  sessions.clear();metadata.clear();runs=[];A=B=drag=pan=pickPoint=backdrop=mapImage=null;
+  pinned=false;lanes=[];projections=[];
+  for(const id of ['sessions','first','second','event','events'])$(id).replaceChildren();
+  $('review').hidden=true;$('empty').hidden=false;
+  window.dispatchEvent(new Event('drive-axis'));
+/* companion */
+  $('journal').dispatchEvent(new Event('runschanged'));
+/* /companion */
+  $('source').textContent='Offline review';$('notice').textContent='';
+}
 function refresh(preferred,compare=B){
   runs=[];
   const prev=compare;
@@ -570,6 +630,12 @@ function refresh(preferred,compare=B){
     runs.push(...(moving.length?moving:s.runs.filter(r=>r.n>=3 && r.end>0)));
   }
   if(!runs.length)throw Error('No driving samples yet. Drive a run, then press Page Down again.');
+  $('sessions').replaceChildren(...[...sessions.keys()].map(name=>{
+    const button=row('button',name+'  ×');
+    button.setAttribute('aria-label','Remove '+name);
+    button.onclick=()=>removeSession(name);
+    return button;
+  }));
   $('review').hidden=false;$('empty').hidden=true;
   for(const name of ['first','second']){
     const select=$(name);
@@ -587,6 +653,7 @@ function refresh(preferred,compare=B){
   choose();
 }
 function choose(){
+  drag=pan=null;
   A=runs[+$('first').value];
   if($('first').value===$('second').value)$('second').value='';
   B=$('second').value===''?null:runs[+$('second').value];
@@ -614,6 +681,7 @@ function choose(){
     if(e.type==='stop'||e.type==='impact')b.style.color=e.type==='stop'?'#ff6276':'#ffbc68';
     b.onclick=()=>jump(i);return b;
   }));
+  if(A.events.length>160)$('events').append(row('span','+'+(A.events.length-160)+' more in dropdown'));
   if(!A.events.length)$('events').append(row('span','No braking, jump or marker events in this run.','sub'));
   $('prev').disabled=$('next').disabled=!A.events.length;
   $('info').textContent=[A,B].filter(Boolean).map(r=>r.session.name+' · '+r.n+' samples · longest interval '+fmt(r.maxGap*1000,1)+' ms'+(r.pro?' · '+(r.c.dropped?.at(-1)||0)+' dropped steps':'')).join('   /   ')+
@@ -639,7 +707,9 @@ function choose(){
   if(available[group]===false)group='Driver';
   tabs('groups',Object.keys(channels).filter(k=>available[k]!==false),group,k=>{group=k;customChannels();draw()});
   customChannels();setAxis();
+/* companion */
   $('journal').dispatchEvent(new Event('runschanged'));
+/* /companion */
 }
 function setAxis(){
   const mode=$('axis').value;
@@ -650,10 +720,7 @@ function setAxis(){
   }
   A.c.delta.fill(NaN);
   if(B && unit==='m')for(let i=0;i<A.n;i++){
-    const x=A.x[i],j=lower(B.x,x);
-    if(j<1||j>=B.n||B.x[j]===B.x[j-1])continue;
-    const f=(x-B.x[j-1])/(B.x[j]-B.x[j-1]);
-    A.c.delta[i]=A.c.time[i]-(B.c.time[j-1]+f*(B.c.time[j]-B.c.time[j-1]));
+    A.c.delta[i]=A.c.time[i]-referenceTime(B,A.x[i]);
   }
   reset(true);
   window.dispatchEvent(new Event('drive-axis'));
@@ -681,7 +748,7 @@ function update(){
     const box=row('div','','metric');box.append(row('div',caption,'caption'),row('strong',measure(A)),row('small',u));
     if(B)box.append(row('div','B  '+measure(B)+' '+u,'b'));return box;
   }));
-  for(const [i,b] of [...$('events').children].entries())b.classList.toggle('active',hoverEvent===i);
+  for(const [i,b] of [...$('events').children].entries())b.classList.toggle('active',i<160 && hoverEvent===i);
   draw();
 }
 function zoom(left,right){
@@ -713,7 +780,7 @@ $('save').onclick=()=>{
   const [i,j]=visible(A);
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([[A.session.header,...A.raw.slice(i,j+1)].join('\n')+'\n'],{type:'text/csv'}));
-  link.download=A.session.name.replace(/\.csv$/,'')+'-run-'+A.rev+'-slice.csv';link.click();
+  link.download=A.session.name.replace(/\.csv$/i,'')+'-run-'+A.rev+'-slice.csv';link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
 const plot=$('plot'),xy=$('xy');
@@ -735,17 +802,32 @@ function text(g,str,x,y,color,align='left'){
   g.textAlign=align;g.fillStyle=color;g.fillText(str,x,y);
 }
 function sample(r){
-  if(!r||cursor<r.x[0]||cursor>r.x.at(-1))return -1;
+  if(!r||!finite(cursor)||cursor<r.x[0]||cursor>r.x.at(-1))return -1;
   return nearest(r.x,cursor);
 }
-function atX(x){return X0+(plot.clientWidth-X0-margin)*(x-lo)/(hi-lo)}
-function xAt(px){return clamp(lo+(hi-lo)*(px-X0)/(plot.clientWidth-X0-margin),lo,hi)}
+function atX(x){
+  const width=plot.clientWidth-X0-margin;
+  return width>0 && hi>lo ? X0+width*(x-lo)/(hi-lo) : X0;
+}
+function xAt(px){
+  const width=plot.clientWidth-X0-margin;
+  return width>0 && hi>lo ? clamp(lo+(hi-lo)*(px-X0)/width,lo,hi) : lo;
+}
 function scaleTop(v){
   if(!finite(v)||v<=0||(v<.05&&group!=='Feedback'))return 1;
   const step=10**Math.floor(Math.log10(v));
   return Math.ceil(v/step*2)*step/2;
 }
-let backdrop,lanes=[],xyPoints=[],mapImage,projections=[];
+let backdrop,lanes=[],pickPoint,mapImage,projections=[];
+// Copy transparent pixels as well, so a redrawn plot cannot retain old lines.
+function snapshot(source,canvas=document.createElement('canvas')){
+  if(canvas.width!==source.width)canvas.width=source.width;
+  if(canvas.height!==source.height)canvas.height=source.height;
+  const g=canvas.getContext('2d');
+  g.globalCompositeOperation='copy';
+  g.drawImage(source,0,0);
+  return canvas;
+}
 function traces(){
   const [g,w,h]=ctx(plot),bottom=h-27;
   const project=x=>X0+(w-X0-margin)*(x-lo)/(hi-lo);
@@ -788,7 +870,8 @@ function traces(){
     g.fillStyle='#131c23';g.fillRect(0,y,w,top-y-3);
     g.font='600 12px system-ui';
     text(g,title,13,y+14,'#e9f1f5');
-    g.font='11px system-ui';text(g,u,20+g.measureText(title).width*1.18,y+14,muted);
+    const unitX=20+g.measureText(title).width;
+    g.font='11px system-ui';text(g,u,unitX,y+14,muted);
     if(!valid){
       const hint=title==='Time A − B'?'Select B and a distance axis':A.pro?'No data in range':'Unavailable in this log';
       text(g,hint,(X0+w)/2,(top+base)/2,muted,'center');return;
@@ -805,22 +888,14 @@ function traces(){
       series.forEach(([k],p)=>{
         const c=r.c[k];if(!c||(k==='delta'&&r!==A))return;
         g.strokeStyle=r===A?colors[p]:['#ffbc68','#ffde99','#efa567','#ffe2c3'][p];
-        let start=true;
         g.beginPath();
-        for(let i=i0;i<=i1;i++){
-          if(!finite(c[i])){start=true;continue}
-          if(i>i0 && r.c.time[i]-r.c.time[i-1]>.25)start=true;
-          const x=project(r.x[i]),Y=yAt(c[i]);
-          if(start)g.moveTo(x,Y);else g.lineTo(x,Y);
-          start=false;
-        }
+        tracePath(g,r.x,r.c.time,c,i0,i1,project,yAt,plot.width/w);
         g.stroke();
       });
     }
     g.setLineDash([]);g.globalAlpha=1;g.lineWidth=1;
   });
-  backdrop=document.createElement('canvas');backdrop.width=plot.width;backdrop.height=plot.height;
-  backdrop.getContext('2d').drawImage(plot,0,0);
+  backdrop=snapshot(plot,backdrop);
 }
 function cursorLayer(){
   window.dispatchEvent(new Event('drive-cursor'));
@@ -852,17 +927,18 @@ function cursorLayer(){
   const read=k=>A.c[k]?.[a];
   const surface=[...new Set(A.ground[a]||[])].join(' / ');
   $('surface').textContent=surface||'Surface unknown';
-  $('tires').tBodies[0].replaceChildren(...wheels.map((key,p)=>{
-    const tr=row('tr','');
+  const body=$('tires').tBodies[0];
+  wheels.forEach((key,p)=>{
+    const tr=body.rows[p]||body.insertRow();
     const vals=[key,fmt(read(key+'Kmh')),fmt(read(key+'_tire_load_N'),0),fmt(read(key+'_slip_deg')),
       fmt(read(key+'Ratio'),0),read(key+'_abs')?'ON':finite(read(key+'_abs'))?'Off':'—'];
     vals.forEach((v,j)=>{
-      const td=row('td',v);
+      const td=tr.cells[j]||tr.insertCell();
+      if(td.textContent!==v)td.textContent=v;
       if(j===0)td.style.color=colors[p];
-      if((j===4&&Math.abs(read(key+'Ratio'))>=25)||(j===5&&v==='ON'))td.className='b';
-      tr.append(td);
-    });return tr;
-  }));
+      td.classList.toggle('b',(j===4&&Math.abs(read(key+'Ratio'))>=25)||(j===5&&v==='ON'));
+    });
+  });
   $('balance').textContent='Front load '+fmt(read('frontLoad'),0)+'%   ·   '+(finite(read('bias'))?'Front brake '+fmt(read('bias'),0)+'%':'Gear '+fmt(read('gear'),0)+'   ·   '+fmt(read('rpm'),0)+' rpm');
   mapCursor();
 }
@@ -877,9 +953,35 @@ function mapCursor(){
     if(finite(x)&&finite(y)){dot(g,x,y,'#10171d',7);dot(g,x,y,r===A?'white':amber,4.5)}
   }
 }
+// Stroke consecutive segments of the same color together. A gap ends a
+// subpath. The reference trace and the selected window keep their own colors.
+function drawPath(g,r,pt,l,u,reference){
+  const c=r.c;
+  let lastX,lastY,ink,resume=true;
+  g.lineWidth=reference?1.6:2.5;
+  g.lineJoin='round';
+  for(let i=0;i<r.n;i++){
+    const [x,y]=pt(i);
+    if(!finite(x)||!finite(y)){lastX=undefined;continue}
+    if(lastX!==undefined && c.time[i]-c.time[i-1]<=.25){
+      const color=i<l||i>u?'#344753':reference?amber:c.lever[i]>0?'#d2a1ff':c.pedal[i]>10?'#ff8d80':colors[0];
+      if(color!==ink){
+        if(ink)g.stroke();
+        ink=g.strokeStyle=color;
+        g.beginPath();
+        g.moveTo(lastX,lastY);
+      }else if(resume)g.moveTo(lastX,lastY);
+      g.lineTo(x,y);
+      resume=false;
+    }else resume=true;
+    lastX=x;lastY=y;
+  }
+  if(ink)g.stroke();
+  g.lineJoin='miter';
+}
 function mapPlot(){
   if(!xy.clientWidth||!xy.clientHeight)return;
-  const [g,w,h]=ctx(xy);xyPoints=[];projections=[];mapImage=null;
+  const [g,w,h]=ctx(xy);pickPoint=null;projections=[];
   const gg=spatial==='G–G';
   $('mapTitle').textContent=gg?'Acceleration':'Driven path';
   const axisX=gg?'lat_g':'x_m',axisY=gg?'long_g':'y_m';
@@ -899,7 +1001,7 @@ function mapPlot(){
       bounds[2]=Math.min(bounds[2],y-dy);bounds[3]=Math.max(bounds[3],y-dy);
     }
   }
-  if(!bounds.length){text(g,'No data',w/2,h/2,muted,'center');$('mapFoot').textContent='';return}
+  if(!bounds.length){mapImage=undefined;text(g,'No data',w/2,h/2,muted,'center');$('mapFoot').textContent='';return}
   if(gg){
     const m=clamp(Math.ceil(Math.max(...bounds.map(Math.abs))*2)/2,1,4);
     bounds=[-m,m,-m,m];
@@ -922,24 +1024,29 @@ function mapPlot(){
     const [dx,dy]=offset(r);
     const [l,u]=visible(r);
     const pt=i=>[toX(r.c[axisX]?.[i]-dx),toY(r.c[axisY]?.[i]-dy)];
-    const [start,stop]=gg?[l,u]:[0,r.n-1];
-    let last;
-    for(let i=start;i<=stop;i++){
+    // Map selection is infrequent. Search the original samples on click,
+    // without storing a second array of projected triples on every redraw.
+    if(r===A){
+      const xs=r.c[axisX],ys=r.c[axisY],first=gg?l:0,last=gg?u:r.n-1;
+      pickPoint=(px,py)=>{
+        let best=Infinity,idx=-1;
+        if(xs && ys)for(let i=first;i<=last;i++){
+          const d=(toX(xs[i]-dx)-px)**2+(toY(ys[i]-dy)-py)**2;
+          if(d<best){best=d;idx=i}
+        }
+        return idx;
+      };
+    }
+    if(!gg)drawPath(g,r,pt,l,u,r===B);
+    else for(let i=l;i<=u;i++){
       const [x,y]=pt(i);
       if(!finite(x)||!finite(y))continue;
-      if(r===A)xyPoints.push([x,y,i]);
       const color=r===B?amber:r.c.lever[i]>0?'#d2a1ff':r.c.pedal[i]>10?'#ff8d80':colors[0];
-      if(gg)dot(g,x,y,color+'7a',1.6);
-      else if(last && r.c.time[i]-r.c.time[i-1]<=.25){
-        g.lineWidth=r===B?1.6:2.5;
-        line(g,...last,x,y,i>=l&&i<=u?color:'#344753');
-      }
-      last=[x,y];
+      dot(g,x,y,color+'7a',1.6);
     }
     projections.push([r,pt]);
   }
-  mapImage=document.createElement('canvas');mapImage.width=xy.width;mapImage.height=xy.height;
-  mapImage.getContext('2d').drawImage(xy,0,0);
+  mapImage=snapshot(xy,mapImage);
   $('mapFoot').textContent=gg?'Right →   ·   Acceleration ↑   ·   Braking ↓   ·   Up to 4 g':'Mint  ·  driving      Coral  ·  brake      Violet  ·  lever';
 }
 function draw(){if(!A||!plot.clientWidth||!plot.clientHeight)return;traces();mapPlot();cursorLayer()}
@@ -949,15 +1056,37 @@ function inspect(v){
   if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;cursorLayer()})}
 }
 function point(e){return xAt(e.clientX-plot.getBoundingClientRect().left)}
-plot.onpointerdown=e=>{drag=point(e);plot.setPointerCapture(e.pointerId)};
-plot.onpointermove=e=>{if(!pinned||drag!==null)inspect(point(e))};
+plot.onwheel=e=>{
+  if(!A||drag!==null||pan||e.ctrlKey||e.metaKey||!e.deltaY||hi<=lo)return;
+  e.preventDefault();
+  const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?plot.clientHeight:1);
+  const span=hi-lo,total=A.x.at(-1)-A.x[0];
+  const next=Math.min(total,Math.max(unit==='s'?.2:2,span*Math.exp(clamp(pixels*.002,-1,1))));
+  const anchor=point(e),left=anchor-(anchor-lo)*next/span;
+  zoom(left,left+next);
+};
+plot.onpointerdown=e=>{
+  if(e.button!==0||pan||drag!==null)return;
+  plot.setPointerCapture(e.pointerId);
+  if(e.shiftKey)pan={x:e.clientX,lo,hi,pixels:Math.max(1,atX(hi)-atX(lo))};
+  else drag=point(e);
+};
+function movePan(e){
+  const dx=(pan.x-e.clientX)*(pan.hi-pan.lo)/pan.pixels;
+  zoom(pan.lo+dx,pan.hi+dx);
+}
+plot.onpointermove=e=>{
+  if(pan)movePan(e);
+  else if(!pinned||drag!==null)inspect(point(e));
+};
 plot.onpointerup=e=>{
+  if(pan){movePan(e);pan=null;return}
   if(drag===null)return;
   const a=drag,b=point(e);drag=null;
   if(Math.abs(atX(a)-atX(b))>7)zoom(Math.min(a,b),Math.max(a,b));
   else{pinned=!pinned;inspect(b)}
 };
-plot.onpointercancel=()=>{drag=null;cursorLayer()};
+plot.onpointercancel=()=>{pan=drag=null;cursorLayer()};
 plot.ondblclick=()=>reset();
 plot.onkeydown=e=>{
   if(!['ArrowLeft','ArrowRight','Escape'].includes(e.key))return;
@@ -966,11 +1095,7 @@ plot.onkeydown=e=>{
   pinned=true;inspect(A.x[clamp(sample(A)+(e.key==='ArrowRight'?1:-1),0,A.n-1)]);
 };
 xy.onclick=e=>{
-  let best=Infinity,idx=-1;
-  for(const [x,y,i] of xyPoints){
-    const d=(x-e.offsetX)**2+(y-e.offsetY)**2;
-    if(d<best){idx=i;best=d}
-  }
+  const idx=pickPoint?.(e.offsetX,e.offsetY)??-1;
   if(idx<0)return;
   pinned=true;
   if(A.x[idx]<lo||A.x[idx]>hi)zoom(A.x[idx]-(hi-lo)/2,A.x[idx]+(hi-lo)/2);
@@ -978,14 +1103,14 @@ xy.onclick=e=>{
 };
 tabs('mapTabs',['Path','G–G'],spatial,k=>{spatial=k;mapPlot();mapCursor()});
 window.addEventListener('resize',draw);
-const metadataName=name=>name.replace(/\.physics\.csv$/i,'')+'.setups.jsonl';
+const metadataName=name=>name.toLowerCase().replace(/\.physics\.csv$/,'')+'.setups.jsonl';
 async function loadFiles(files){
   const list=Array.from(files);let count=0;
   try{
-    for(const f of list.filter(f=>f.name.endsWith('.jsonl'))){
-      const s=await f.text();readSetups(s);metadata.set(f.name,s);count++;
+    for(const f of list.filter(f=>f.name.toLowerCase().endsWith('.jsonl'))){
+      const s=await f.text();readSetups(s);metadata.set(f.name.toLowerCase(),s);count++;
     }
-    for(const f of list.filter(f=>f.name.endsWith('.csv'))){
+    for(const f of list.filter(f=>f.name.toLowerCase().endsWith('.csv'))){
       if(f.size>128*1024*1024)throw Error('Select an export under 128 MiB or use Page Down for a recent snapshot.');
       const s=parseSession(f.name,await f.text(),metadata.get(metadataName(f.name)));
       if(!s.runs.length)throw Error('No driving samples found in '+f.name);
@@ -1019,7 +1144,7 @@ try{
     const byRevision=rev=>all.findLast(r=>r.rev===+rev&&(!wheel||r.feedback));
     const pick=source.pick?byRevision(source.pick):all.sort((a,b)=>
       (wheel?Number(!!b.feedback)-Number(!!a.feedback):0)||b.rev-a.rev||b.lap-a.lap||Number(b.pro)-Number(a.pro)||b.last-a.last)[0];
-    if(wheel&&pick?.feedback)group='Feedback';
+    if(wheel&&pick?.feedback&&channels.Feedback)group='Feedback';
     refresh(pick,source.compare?byRevision(source.compare):null);
     if(source.road==='yes' && A.venue==='mini_rally' && A.c.FL_wear_mm){
       $('axis').value='distance';setAxis();
@@ -1041,6 +1166,7 @@ try{
   }
 }catch(e){$('notice').textContent='Could not read this recording. '+e.message}
 </script>
+<!-- companion -->
 <script>
 'use strict';
 const notebookKey='vehicle-lab-notes-v1';
@@ -1127,13 +1253,17 @@ function snapshotView(l,index){
     l.currentWheel.wheel_profile||l.currentWheel);
   return box;
 }
+const searchIndex=new WeakMap();
 function renderNotebook(){
   $('noteCount').textContent='· '+entries.length;
   $('backup').disabled=!entries.length;
   const query=$('findNote').value.trim().toLowerCase();
   const list=$('history');list.replaceChildren();
   for(const n of entries){
-    if(query&&!JSON.stringify(n).toLowerCase().includes(query))continue;
+    if(query){
+      if(!searchIndex.has(n))searchIndex.set(n,JSON.stringify(n).toLowerCase());
+      if(!searchIndex.get(n).includes(query))continue;
+    }
     const item=row('article','');
     item.append(row('div',[n.kind,n.verdict,n.buildLabel].filter(Boolean).join(' · '),'caption a'),
       row('h2',n.subject),row('small',new Date(n.created).toLocaleString()));
@@ -1223,7 +1353,7 @@ $('restore').onchange=async e=>{
   e.target.value='';
   try{
     const data=JSON.parse(await file.text());
-    persist(mergeNotebook(entries,data));
+    await persist(mergeNotebook(entries,data));
   }catch{statusNote('Import failed. Choose a Vehicle Lab notebook JSON export.')}
 };
 async function library(){
@@ -1244,7 +1374,7 @@ async function openLocal(file,includePhysics=false){
     if(!response.ok)throw Error('Could not open '+name+(response.status===413?' (over 128 MiB).':'.'));
     return response.text();
   }
-  const settings=await read(metadataName(file),true);
+  const settings=await read(file+'.setups.jsonl',true);
   const driver=parseSession(file,await read(file),settings);
   const usable=r=>r.n>=3&&r.end>0;
   const recent=driver.runs.findLast(r=>usable(r)&&r.moving);
@@ -1375,5 +1505,6 @@ async function initNotebook(){
 }
 initNotebook();
 </script>
+<!-- /companion -->
 </body>
 </html>

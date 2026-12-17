@@ -43,6 +43,7 @@ struct FWheelProfile
 };
 
 struct FWinWheelDevices;
+enum class EWheelForceResult { Sent, Interrupted, Failed };
 
 struct FWinWheel
 {
@@ -83,6 +84,7 @@ private:
     void Close();
     bool Capture();
     bool Commit(bool Enable);
+    void HandleForceLoss(ACarPawn& Car, EWheelForceResult Result);
     void Process(ACarPawn& Car, bool Human, bool Available, const FWheelSample& Reading);
     bool TestShoulder(ACarPawn& Car, float Seconds, FJsonObject& Report);
     friend class ACarPawn;

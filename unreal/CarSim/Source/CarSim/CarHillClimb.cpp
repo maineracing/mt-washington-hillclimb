@@ -512,10 +512,11 @@ void ACarPawn::ApplyHillCamera(float Delta, FMinimalViewInfo& View)
     // Don't lead the driver into the next leg while reversing or recovering.
     const bool Chase=DriveView==ECarDriveView::Chase;
     const FVector Here=HillCourse->At(Hill.DistanceM);
-    const FVector Heading=HillCourse->At(Hill.DistanceM+5.)-Here;
+    const auto Transform=HillCourse->GetActorTransform();
+    const FVector Heading=Transform.TransformVectorNoScale(HillCourse->At(Hill.DistanceM+5.)-Here);
     const double Speed=FVector::DotProduct(GetVelocity(),Heading.GetSafeNormal())*.01;
     const float Weight=FMath::Clamp(float(Speed-2.)/8.f,0.f,1.f);
-    const FVector Ahead=HillCourse->At(Hill.DistanceM+FMath::Clamp(Speed*1.4,12.,32.))-Here;
+    const FVector Ahead=Transform.TransformVectorNoScale(HillCourse->At(Hill.DistanceM+FMath::Clamp(Speed*1.4,12.,32.))-Here);
     const bool Aligned=!Hill.OffRoad && !Hill.Finished &&
         FVector::DotProduct(Heading.GetSafeNormal2D(),GetActorForwardVector())>.65;
     const float Turn=FMath::FindDeltaAngleDegrees(Heading.Rotation().Yaw,Ahead.Rotation().Yaw);

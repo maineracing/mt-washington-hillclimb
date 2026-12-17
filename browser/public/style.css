@@ -56,7 +56,7 @@ a{color:#ff9468}
 @media(hover:hover){nav button:hover,#buttons button:hover,dialog button:hover{background:#4c5967cc}#buttons .primary:hover,dialog .primary:hover{background:#ff8a48}#credits:hover{color:white}}
 #hud{pointer-events:none;text-shadow:0 2px 8px #040812c9}
 #clockPanel,#dash,#map,#message,#tip,#note,#recover,#touch{position:absolute}
-#clockPanel{left:var(--pad);top:4vh}
+#clockPanel{left:var(--pad);top:max(4vh,env(safe-area-inset-top))}
 #clock{font:700 clamp(32px,4.1vw,56px)/1.1 Dash;font-variant-numeric:tabular-nums}
 #distance{margin-top:6px}
 #progress,#rpm{background:#ffffff42}
@@ -64,16 +64,16 @@ a{color:#ff9468}
 #progress>div,#rpm>div{height:100%;background:var(--fire);transform-origin:left}
 #note,#tip,#message,#recover{left:50%;transform:translateX(-50%);text-align:center}
 #note,#tip,#recover{padding:10px 18px;background:#101824cc;border-radius:6px;white-space:nowrap}
-#note{top:5vh;font:700 1.35rem Dash;text-transform:uppercase}
+#note{top:max(5vh,env(safe-area-inset-top));font:700 1.35rem Dash;text-transform:uppercase}
 #note:empty{display:none}
 #message{top:23%;font:italic 800 clamp(24px,4.4vw,58px) Race;text-transform:uppercase;width:90%}
-#recover{bottom:27%;background:#d64b13;color:black;text-shadow:none;font-weight:700}
-#map{bottom:4vh;left:var(--pad);width:clamp(104px,14vw,166px)}
-#dash{bottom:5vh;right:var(--pad);font:700 1.15rem Dash;text-align:right}
+#recover{bottom:27%;background:#f56626;color:black;text-shadow:none;font-weight:700}
+#map{bottom:max(4vh,env(safe-area-inset-bottom));left:var(--pad);width:clamp(104px,14vw,166px)}
+#dash{bottom:max(5vh,env(safe-area-inset-bottom));right:var(--pad);font:700 1.15rem Dash;text-align:right}
 #dash b{font:italic 800 clamp(68px,8vw,114px)/1.05 Race}
 #gear{display:inline-block;background:var(--fire);color:#121927;text-shadow:none;font:italic 800 2rem Race;width:1.25em;text-align:center;margin-right:12px;border-radius:4px}
 #rpm{width:clamp(145px,17vw,240px);height:7px;margin-top:6px}
-#tip{bottom:6vh}
+#tip{bottom:max(6vh,env(safe-area-inset-bottom))}
 kbd{display:inline-block;font:700 .95rem Barlow;background:#ffffff25;padding:4px 7px;border-radius:4px}
 #touch{display:none;justify-content:space-between;bottom:max(15px,env(safe-area-inset-bottom));left:max(3vw,env(safe-area-inset-left));right:max(3vw,env(safe-area-inset-right))}
 #touch div{display:flex;gap:10px}
@@ -102,10 +102,10 @@ kbd{display:inline-block;font:700 .95rem Barlow;background:#ffffff25;padding:4px
  #home{transform:translateY(-47%)}#buttons{margin-top:16px}
  #buttons button{height:42px;font-size:1.1rem;padding:0 1em}
  #record{margin-top:5px;font-size: .8rem}#carLabel span{font-size:.75rem}
- #note{top:5vh}#map{width:88px}#dash b{font-size:50px}
+ #note{top:max(5vh,env(safe-area-inset-top))}#map{width:88px}#dash b{font-size:50px}
 }
 @media(pointer:coarse),(any-pointer:coarse){
- #touch{display:flex}#tip{display:none}#dash,#map{bottom:100px}
+ #touch{display:flex}#tip{display:none}#dash,#map{bottom:calc(85px + max(15px,env(safe-area-inset-bottom)))}
  #dash b{font-size:48px}#gear{font-size:1.4rem}#map{width:84px}
  #dash{font-size:.85rem}#rpm{width:118px;height:4px}
 }
@@ -113,7 +113,7 @@ kbd{display:inline-block;font:700 .95rem Barlow;background:#ffffff25;padding:4px
 body:not(.menu) #title,.menu #view{visibility:hidden}
 #note.alert{background:#a32c10}
 #record,.stats{text-shadow:0 1px 5px #101523}
-@media(max-width:420px){#brand{font-size:19px}header{left:16px;right:16px}nav{gap:4px}nav button{width:34px;height:34px}#note{top:15vh;font-size:1rem}#touch button{height:64px}}
+@media(max-width:420px){#brand{font-size:19px}nav{gap:4px}nav button{width:34px;height:34px}#note{top:15vh;font-size:1rem}#touch button{height:64px}}
 body:not(.menu) #board{display:none}
 #board{display:flex;align-items:center;justify-content:center;gap:9px;width:auto;padding:0 18px;border-radius:26px;font:700 1rem Dash;text-transform:uppercase;letter-spacing:.065em}
 #board svg{color:#ff9b5d}

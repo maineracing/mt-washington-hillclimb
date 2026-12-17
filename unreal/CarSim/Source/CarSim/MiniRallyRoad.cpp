@@ -39,13 +39,12 @@ bool FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
         if(auto* Surface=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Pond/M_LoopTrack.M_LoopTrack"))) GroundMaterial=Surface;
     }
     const int Ends[]={0,Steps*SoilStartPct/100,Steps*SoilEndPct/100,Steps};
-    Rows.SetNum(Steps+1);
-    Prints.SetNum(Steps+1);
-    Published.SetNum(Rows.Num()*Width);
+    TArray<FRow> CandidateRows;
+    CandidateRows.SetNum(Steps+1);
     const auto Local=ESplineCoordinateSpace::Local;
     for(int I=0;I<Steps;++I){
         const double S=Length*I/Steps;
-        auto& R=Rows[I];
+        auto& R=CandidateRows[I];
         R.Center=FVector2D(Path.GetLocationAtDistanceAlongSpline(S*100,Local))*.01;
         const FVector2D Forward=FVector2D(Path.GetDirectionAtDistanceAlongSpline(S*100,Local)).GetSafeNormal();
         if (R.Center.ContainsNaN() || Forward.ContainsNaN() || Forward.IsNearlyZero()) return false;
@@ -86,6 +85,9 @@ bool FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
             C.Grip=1.+R.Fade*(.04*Rut-.07*Lip-.15*Loose-.14*Pocket-.035*Broken);
         }
     }
+    Rows=MoveTemp(CandidateRows);
+    Prints.SetNum(Steps+1);
+    Published.SetNum(Rows.Num()*Width);
     Rows[Steps]=Rows[0];
     CornerRoad::Site(true).Reset();
     if(CornerRoad::Enabled()){
@@ -168,8 +170,8 @@ void FMiniRallyRoad::ScatterChips(FRallyMesh& Stones,const FProcMeshSection& Roa
     FRandomStream Random(HashCombine(Row,471));
     const int Count=Soil ? 12 : 34;
     auto Chip=[&](double Y,float Bank,FRandomStream& Rng){
-        const double Cross=RoadColumn(Y);
-        const int K=FMath::FloorToInt(Cross);
+        const double Cross=FMath::Clamp(RoadColumn(Y),0.,double(Width-1));
+        const int K=FMath::Min(FMath::FloorToInt(Cross),Width-2);
         const auto* Edge=Road.ProcVertexBuffer.GetData()+(Row-First-1)*Width+K;
         const auto A=FMath::Lerp(Edge[0].Position,Edge[1].Position,Cross-K);
         const auto B=FMath::Lerp(Edge[Width].Position,Edge[Width+1].Position,Cross-K);

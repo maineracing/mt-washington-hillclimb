@@ -60,7 +60,7 @@ function atmosphere(scene){
   return (cam,car)=>{
     sky.position.copy(cam.position)
     sun.target.position.copy(car.position)
-    sun.position.copy(car.position).add(vec(56,39,26))
+    sun.position.set(56,39,26).add(car.position)
   }
 }
 function terrain(scene,heights){
@@ -234,6 +234,7 @@ export function barrierSections(road,gate,side){
 function barriers(scene,road,gate){
   const materials=[0xf0e9df,0xf34e12].map(color=>
     new T.MeshLambertMaterial({color,flatShading:true,side:T.DoubleSide}))
+  const batches=materials.map(()=>({positions:[],indices:[]}))
   for(const side of [-1,1]){
     const sections=barrierSections(road,gate,side)
     for(let i=1;i<sections.length;i++){
@@ -244,11 +245,17 @@ function barriers(scene,road,gate){
       }
       if(i===1)indices.push(0,2,1,0,3,2)
       if(i===sections.length-1)indices.push(4,5,6,4,6,7)
-      const block=mesh([...sections[i-1],...sections[i]],null,indices,materials[i%2])
-      block.castShadow=block.receiveShadow=true
-      scene.add(block)
+      const batch=batches[i%2],base=batch.positions.length/3
+      batch.positions.push(...sections[i-1],...sections[i])
+      batch.indices.push(...indices.map(index=>base+index))
     }
   }
+  batches.forEach(({positions,indices},i)=>{
+    if(!indices.length)return
+    const block=mesh(positions,null,indices,materials[i])
+    block.castShadow=block.receiveShadow=true
+    scene.add(block)
+  })
 }
 function timing(scene,road){
   // Keep each gate independently culled, including its original shadow geometry.
@@ -309,7 +316,7 @@ export function world(canvas,road,carData,mapData){
     terrain(scene,scene.userData.heights)
     const select=course(scene,road)
     timing(scene,road)
-    const car=carModel(carData);scene.add(car)
+    const car=carModel(carData),ahead=vec();scene.add(car)
     function resize(){
       if(!(innerWidth>0&&innerHeight>0))return
       cam.aspect=innerWidth/innerHeight
@@ -321,18 +328,18 @@ export function world(canvas,road,carData,mapData){
       const {s,d}=run
       select(s)
       const p=road.point(s,d),a=p.yaw
-      const right=vec(Math.cos(a),0,Math.sin(a)),ahead=vec(Math.sin(a),p.grade,-Math.cos(a))
+      ahead.set(Math.sin(a),p.grade,-Math.cos(a))
       car.position.set(p.x,p.h-.015*Math.abs(d)+.014,p.z)
       car.rotation.set(Math.atan(p.grade),-a-run.heading,0,'YXZ')
       car.visible=view!=='bumper'
       car.animate(run,brake)
-      const relative=(long,wide,up)=>car.position.clone().addScaledVector(ahead,long).addScaledVector(right,wide).add(vec(0,up,0))
       const hood=view==='bumper',far=view==='far'
       const portrait=clamp(1/cam.aspect-1,0,1.5)
       cam.fov=(hood?69:far?64:59)+run.v*.09+portrait*18
       const offset=hood?1.85:far?-9.3:-7.05
       const height=hood?1.12:far?4.2:2.67
-      cam.position.copy(relative(offset,0,height))
+      cam.position.copy(car.position).addScaledVector(ahead,offset)
+      cam.position.y+=height
       const look=road.point(s+12+run.v*.15,d*.5)
       const turn=Math.atan2(look.x-p.x,p.z-look.z)-a
       // Clamp the preview angle at hairpins so the car stays in the frame.
