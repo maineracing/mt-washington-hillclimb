@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "MiniRallyPrints.h"
+#include "MiniRallyGrid.h"
 
 class ACarPawn;
 class USplineComponent;
@@ -65,6 +66,7 @@ private:
 
     FVector Origin;
     TArray<FRow> Rows;
+    MiniRallyGrid::FIndex Lookup;
     TArray<FMiniRallyPrints> Prints;
     TArray<FPiece> Pieces;
     TArray<FContact> Published;

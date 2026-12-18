@@ -1,5 +1,6 @@
 #include "CarLab.h"
 #include "CarMovement.h"
+#include "CarHUDCache.h"
 #include "SurfaceLab.h"
 #include "CarVenueTests.h"
 #include "CarHillFilm.h"
@@ -41,6 +42,13 @@ void ACarLabGameMode::Tick(float D){
     C->bTestMode=true;Elapsed+=D;
     if(TestName==TEXT("surfaces") || TestName==TEXT("surfacepower") || TestName==TEXT("surfaceturn") || TestName==TEXT("surfacecross")){
         #include "SurfaceTest.inl"
+        return;
+    }
+    if(TestName==TEXT("hud_cache")){
+        bWroteReport=true;
+        auto Report=MakeShared<FJsonObject>();
+        const bool Passed=TestCarHUDCache(*Report);
+        WriteLabTest(TestName,Report,Passed);
         return;
     }
     if(TestName==TEXT("telemetry_review")){

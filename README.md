@@ -154,7 +154,7 @@ Try **Braking** to see which wheels locked, then **Driver** to check the yaw res
 
 ## Run the physics tests
 
-You can run these checks without Unreal Engine or game content. They exercise torque distribution, tire effects and audio, wheel contact over steps and slopes, suspension support during rebound and persistent Mini Rally tire marks. Use a C++17 compiler with assertions enabled.
+You can run these checks without Unreal Engine or game content. They exercise torque distribution, tire effects and audio, wheel contact over steps and slopes, suspension support during rebound, Mini Rally road lookup and persistent tire marks. Use a C++17 compiler with assertions enabled.
 
 **macOS** · From the repository root in Terminal
 
@@ -170,6 +170,8 @@ clang++ -std=c++17 scripts/test_tire_contact.cpp -o builds/tests/contact
 ./builds/tests/contact
 clang++ -std=c++17 scripts/test_rally_prints.cpp -o builds/tests/prints
 ./builds/tests/prints
+clang++ -std=c++17 scripts/test_rally_grid.cpp -o builds/tests/rally_grid
+./builds/tests/rally_grid
 ```
 
 **Windows** · From the repository root in an x64 Native Tools Command Prompt for Visual Studio
@@ -186,9 +188,11 @@ cl /nologo /EHsc /std:c++17 scripts\test_tire_contact.cpp /Fobuilds\tests\contac
 builds\tests\contact.exe
 cl /nologo /EHsc /std:c++17 scripts\test_rally_prints.cpp /Fobuilds\tests\prints.obj /Febuilds\tests\prints.exe
 builds\tests\prints.exe
+cl /nologo /EHsc /std:c++17 scripts\test_rally_grid.cpp /Fobuilds\tests\rally_grid.obj /Febuilds\tests\rally_grid.exe
+builds\tests\rally_grid.exe
 ```
 
-Each test exits silently with status zero on success. The [source checks](.github/workflows/source-checks.yml) run on macOS and Windows. They do not build Unreal or test gameplay.
+Each test exits with status zero on success. The [source checks](.github/workflows/source-checks.yml) run on macOS and Windows. They do not build Unreal or test gameplay.
 
 For the [packaged physics benchmarks](benchmarks/README.md), run `.\platforms\windows\Test-Drive.ps1 -Packaged -Tests physics` from PowerShell. The guide includes the original and current suspension measurements, skidpad results, tire audio checks and known failures. Raw recordings stay in `builds/tests/`.
 

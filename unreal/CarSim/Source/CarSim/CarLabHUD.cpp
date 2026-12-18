@@ -14,7 +14,6 @@
 #include "Components/SplineComponent.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "CanvasItem.h"
-#include "Styling/CoreStyle.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
 #include "Dom/JsonObject.h"
@@ -201,7 +200,7 @@ void ACarLabHUD::DrawHillPaceNote(const ACarPawn& Car, float Scale, float Right,
     };
     auto Text = [&](const FString& S, float L, float T, FLinearColor Color, float Size) {
         FCanvasTextItem Item(FVector2D(X+L,Y+T)*Scale,FText::FromString(S),GEngine->GetMediumFont(),Color);
-        Item.SlateFontInfo=FCoreStyle::GetDefaultFontStyle(TEXT("Bold"),FMath::Max(7,FMath::RoundToInt(10.f*Size*Scale)));
+        Item.SlateFontInfo=LayoutCache.Bold(FMath::RoundToInt(10.f*Size*Scale));
         Canvas->DrawItem(Item);
     };
     Rect(0,0,W,H,FLinearColor(.008,.017,.027,.88));
@@ -549,20 +548,17 @@ void ACarLabHUD::DrawHUD(){
         button(TEXT("HillChase"),TEXT("START IN CHASE VIEW"),ButtonX,ButtonY,ButtonW,36,true,.75f);
         button(TEXT("HillCockpit"),TEXT("START IN COCKPIT"),ButtonX+ButtonW+8,ButtonY,ButtonW,36,true,.75f);
         box(402,Height-99,Width-764,77,Panel);
-        TArray<FString> Words;C->GarageMessage.ParseIntoArray(Words,TEXT(" "),true);FString MessageLine;float MessageY=Height-84;
-        for(const auto& Word:Words){
-            FString Next=MessageLine.IsEmpty()?Word:MessageLine+TEXT(" ")+Word;
+        auto* Font=GEngine->GetMediumFont();
+        const auto& Lines=LayoutCache.GarageLines(C->GarageMessage,Width-796,Font,[&](const FString& Line){
             float TW=0,TH=0;
-            GetTextSize(Next,TW,TH,GEngine->GetMediumFont(),.7f);
-            if(TW>Width-796 && !MessageLine.IsEmpty()){
-                if(MessageY+20>Height-44){MessageLine+=TEXT("...");break;}
-                text(MessageLine,418,MessageY,Mint,.7f);
-                MessageY+=20;
-                Next=Word;
-            }
-            MessageLine=MoveTemp(Next);
+            GetTextSize(Line,TW,TH,Font,.7f);
+            return TW;
+        });
+        float MessageY=Height-84;
+        for(const auto& Line:Lines){
+            text(Line,418,MessageY,Mint,.7f);
+            MessageY+=20;
         }
-        text(MessageLine,418,MessageY,Mint,.7f);
         return;
     }
     if (C->HillCourse) {
@@ -652,20 +648,20 @@ void ACarLabHUD::DrawHUD(){
         if(!IsValid(Route))return;
         const float Length=Route->GetSplineLength();
         if(!FMath::IsFinite(Length) || Length<=0)return;
-        auto MapPoint=[&](float Fraction){
-            const FVector P=Route->GetLocationAtDistanceAlongSpline(Length*Fraction,ESplineCoordinateSpace::Local);
-            return FVector2D(X+51+P.X*.005f,Top+14+P.Y*.005f);
-        };
+        LayoutCache.UpdateMap(*Route);
+        const FVector2D MapOrigin(X+51,Top+14);
         const auto& Rally=FCarVenueRegistry::Get().Base(ECarRouteSource::Rally);
-        FVector2D A=MapPoint(0);
-        for(int I=1;I<=128;++I){
-            const float U=I/128.f;
-            const FVector2D B=MapPoint(U);
+        FVector2D A=MapOrigin+LayoutCache.MapPoints[0];
+        for(int I=1;I<=FCarHUDCache::MapSegments;++I){
+            const float U=float(I)/FCarHUDCache::MapSegments;
+            const FVector2D B=MapOrigin+LayoutCache.MapPoints[I];
             DrawLine(A.X*Scale,(A.Y+MenuBarHeight)*Scale,B.X*Scale,(B.Y+MenuBarHeight)*Scale,
                 U>Rally.SoilStartPct/100.f && U<=Rally.SoilEndPct/100.f ? Amber : Muted,2.5f*Scale);
             A=B;
         }
-        const FVector2D Here=MapPoint(C->TrackProgress);
+        // Keep the moving marker on the spline, including between map vertices.
+        const FVector2D Here=MapOrigin+FVector2D(Route->GetLocationAtDistanceAlongSpline(
+            Length*C->TrackProgress,ESplineCoordinateSpace::Local))*.005f;
         box(A.X-1,A.Y-5,2,10,Ink);
         box(Here.X-4,Here.Y-4,8,8,Mint);
         int Dirt=0,Gravel=0;
@@ -708,12 +704,13 @@ void ACarLabHUD::DrawHUD(){
                 ESplineCoordinateSpace::Local).Rotation().Yaw;
         };
         float Turn=0,At=0;
-        for(int M=14; M<=84; M+=5){
+        const bool ShowBend=Movement->GetForwardSpeed()>100;
+        for(int M=14; ShowBend && M<=84; M+=5){
             const float Angle=FMath::FindDeltaAngleDegrees(Heading(M-14),Heading(M+14));
             if (Turn*Angle<0 || (Turn!=0 && FMath::Abs(Angle)<15)) break;
             if (FMath::Abs(Angle)>19 && FMath::Abs(Angle)>FMath::Abs(Turn)+2) { Turn=Angle; At=M; }
         }
-        if (FMath::Abs(Turn)>19 && Movement->GetForwardSpeed()>100) {
+        if (FMath::Abs(Turn)>19) {
             const float Center=Width*.5f;
             box(Center-93,Upper,186,48,Slate);
             const float Sign=Turn>0?1.f:-1.f;

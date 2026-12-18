@@ -6,7 +6,6 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
-#include "Styling/CoreStyle.h"
 
 namespace
 {
@@ -36,10 +35,9 @@ void ACarLabHUD::DrawHillStage(const ACarPawn& Car,float Scale,float Width,float
         DrawLine(A.X*Scale,(A.Y+MenuBarHeight)*Scale,B.X*Scale,(B.Y+MenuBarHeight)*Scale,Color,W*Scale);
     };
     auto Label=[&](const FString& S,float X,float Y,int32 Size,FLinearColor Color) {
-        const auto Font=FCoreStyle::GetDefaultFontStyle(TEXT("Bold"),FMath::Max(7,FMath::RoundToInt(Size*Scale)));
         FCanvasTextItem Item(FVector2D(X,Y+MenuBarHeight)*Scale,FText::FromString(S),GEngine->GetMediumFont(),Color);
         // Canvas checks the UFont cache even when using explicit Slate metrics.
-        Item.SlateFontInfo=Font;
+        Item.SlateFontInfo=LayoutCache.Bold(FMath::RoundToInt(Size*Scale));
         Canvas->DrawItem(Item);
     };
     if(Course.IsRallyStage() && CornerRoad::Site(false) && !Run.Finished){

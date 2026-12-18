@@ -9,7 +9,13 @@ void ACarLabHUD::DrawSkidpadTrace(ACarPawn* C,float Scale,float Width,float Heig
     auto Box=[&](float X,float Y,float W,float H,FLinearColor Color){DrawRect(Color,X*Scale,(Y+MenuBarHeight)*Scale,W*Scale,H*Scale);};
     auto Line=[&](float X,float Y,float X2,float Y2,FLinearColor Color,float Weight=1){DrawLine(X*Scale,(Y+MenuBarHeight)*Scale,X2*Scale,(Y2+MenuBarHeight)*Scale,Color,Weight*Scale);};
     auto Button=[&](FName Name,const FString& Label,float X,float Y,float W){Box(X,Y,W,32,Grid);Text(Label,X+10,Y+8,Ink,.7f);AddHitBox(FVector2D(X,Y+MenuBarHeight)*Scale,FVector2D(W,32)*Scale,Name,true);};
-    auto Wrap=[&](const FString& Message,float Y,FLinearColor Color){TArray<FString> Words;Message.ParseIntoArray(Words,TEXT(" "),true);FString Row;for(const auto& Word:Words){if(Row.Len()+Word.Len()>38){Text(Row,38,Y,Color,.66f);Y+=18;Row.Empty();}if(!Row.IsEmpty())Row+=TEXT(" ");Row+=Word;}Text(Row,38,Y,Color,.66f);return Y+22;};
+    auto Wrap=[&](const FString& Message,float Y,FLinearColor Color){
+        for(const auto& Row:LayoutCache.TraceLines(Message,39,true)){
+            Text(Row,38,Y,Color,.66f);
+            Y+=18;
+        }
+        return Y+4;
+    };
     Box(0,0,Width,Height,FLinearColor(.012,.022,.032,1));Box(22,22,Width-44,132,Panel);
     Text(TEXT("SKIDPAD RESPONSE"),42,39,Ink,1.55f);
     Text(TEXT("MEASURED LAP %  /  POSITION AROUND THE CIRCLE  /  UP-DOWN SELECT B"),42,80,Mint,.78f);

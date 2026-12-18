@@ -1,5 +1,4 @@
 #include "MiniRallyRoad.h"
-#include "MiniRallyGrid.h"
 #include "CornerRoad.h"
 #include "CarLab.h"
 #include "CarTireEffects.h"
@@ -89,6 +88,7 @@ bool FMiniRallyRoad::Build(USplineComponent& Path,UMaterialInterface* Gravel,UMa
     Prints.SetNum(Steps+1);
     Published.SetNum(Rows.Num()*Width);
     Rows[Steps]=Rows[0];
+    Lookup.Build(Rows.Num(),[&](int I){return Rows[I].Center;});
     CornerRoad::Site(true).Reset();
     if(CornerRoad::Enabled()){
         auto Map=MakeShared<CornerRoad::FMap,ESPMode::ThreadSafe>();
@@ -370,7 +370,7 @@ FMiniRallyRoad::FTrack FMiniRallyRoad::Locate(const FVector& WorldCm) const
 {
     if (Rows.Num()<2) return {};
     const FVector2D P=FVector2D(WorldCm-Origin)*.01;
-    const int Best=MiniRallyGrid::Nearest(Rows.Num(),[&](int I){return (P-Rows[I].Center).SizeSquared();});
+    const int Best=Lookup.Find(P.X,P.Y,[&](int I){return (P-Rows[I].Center).SizeSquared();});
     if (Best==INDEX_NONE) return {};
     return {Best,FVector2D::DotProduct(P-Rows[Best].Center,Rows[Best].Right)};
 }

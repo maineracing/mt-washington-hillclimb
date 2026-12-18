@@ -44,9 +44,11 @@ void ACarLabHUD::DrawBenchTrace(ACarPawn* C,float Scale,float Width,float Height
     auto Button=[&](FName Name,const FString& Label,float X,float Y,float W){Box(X,Y,W,32,FLinearColor(.07,.13,.17,1));Text(Label,X+10,Y+8,Ink,.72f);AddHitBox(FVector2D(X,Y+MenuBarHeight)*Scale,FVector2D(W,32)*Scale,Name,true);};
     const float Compact=FMath::Clamp((Height-194)/706.f,.78f,1.f);
     auto Wrapped=[&](const FString& Message,float X,float Y,FLinearColor Color,int32 Chars=39){
-        TArray<FString> Words;Message.ParseIntoArray(Words,TEXT(" "),true);FString Row;
-        for(const auto& Word:Words){if(!Row.IsEmpty()&&Row.Len()+Word.Len()+1>Chars){Text(Row,X,Y,Color,.68f*Compact);Y+=18*Compact;Row.Empty();}if(!Row.IsEmpty())Row+=TEXT(" ");Row+=Word;}
-        if(!Row.IsEmpty()){Text(Row,X,Y,Color,.68f*Compact);Y+=18*Compact;}return Y;
+        for(const auto& Row:LayoutCache.TraceLines(Message,Chars)){
+            Text(Row,X,Y,Color,.68f*Compact);
+            Y+=18*Compact;
+        }
+        return Y;
     };
     Box(0,0,Width,Height,FLinearColor(.012,.022,.032,1));
     const auto A=C->BenchReference,B=C->SelectedBenchResult();

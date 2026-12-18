@@ -7,6 +7,7 @@
 #include "GameFramework/HUD.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "CarBench.h"
+#include "CarHUDCache.h"
 #include "CarTour.h"
 #include "CarSpringComparison.h"
 #include "CarTrace.h"
@@ -541,6 +542,7 @@ public:
     void DrawBenchTrace(ACarPawn* Car,float Scale,float Width,float Height);
     void DrawSkidpadTrace(ACarPawn* Car,float Scale,float Width,float Height);
 private:
+    FCarHUDCache LayoutCache;
     void DrawCachedTrace(const ACarPawn& Car, FVector2D Origin, FVector2D Extent, TFunctionRef<void()> DrawPlots);
     UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> TraceTexture;
     TWeakObjectPtr<const ACarPawn> TraceOwner;

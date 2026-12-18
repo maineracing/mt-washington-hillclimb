@@ -21,7 +21,37 @@ Open **Esc → Tracks** and highlight **Mini Rally**. Click **Road Wear** or use
 - [CarRally.cpp](../unreal/CarSim/Source/CarSim/CarRally.cpp) clears all legs of the loop when placing the forest and granite. Tree centers start at least 10.2 m from the course centerline, rock centers at least 10 m. Cone pairs moved from ±4.2 m to ±5.8 m. Roadside posts, chevrons on posts and tape were removed. The checkered gate supports moved out to ±7.65 m.
 - Low-rebound collision shapes follow the trunks and the interior of the boulders. Only the vehicle body hits them. The suspension can follow the ground under foliage. The gate feet are solid. Small gravel chips, grass and branches remain decorative. A glancing hit may slide or deflect the car. The collision solver handles the impulse.
 
+## Road lookup and HUD
+
+The road index groups every sixteenth centerline row into 8 m squares using
+local X and Y in metres. Each square includes the coarse samples from all eight
+neighbours in their original order. A winner less than 8 m away beats every
+omitted coarse sample. Otherwise the search checks the full coarse set before
+refining the same 33 rows around the winner. The closing duplicate, tie order
+and 6.5 m cutoff match the original search. The index is read-only after road
+construction. Wear changes cell heights and grip while row centers stay fixed.
+
+The HUD keeps 129 local map points per route and spline revision. Resizing
+repositions the map, and the moving marker still samples the spline directly.
+Bend calls use live headings when the car is moving fast enough to show them.
+The HUD also reuses bold fonts by pixel size and wraps garage and trace messages
+again when the text or available width changes.
+
 ## Verification
+
+[The grid test](../scripts/test_rally_grid.cpp) compares each indexed result
+with the original lookup on a synthetic crossing loop, including negative
+coordinates, cell boundaries, off-road points and ties. It counts distance
+evaluations and checks that the new search uses less than a third as many on
+that fixture. For local timing, compile with optimization and assertions enabled
+and pass `--benchmark` to the test executable.
+
+After building the Windows editor, run
+`.\platforms\windows\Test-Drive.ps1 -ProTelemetry -Tests hud_cache,rally_ground,rally`.
+The HUD test requires one map build over 120 unchanged frames, identical map
+vertices, refresh on a spline edit or replacement, and no repeated text
+measurements for an unchanged garage message. Compare the lap, road wear and
+grip with the same preset and logging mode on the baseline build.
 
 The `rally_ground` test measures the loose layer in the right wheel path and on both sides, once per pass. It requires progressive clearing and growth of both banks. A third pass with wear off must leave the original collision height and grip intact, with no accumulated marks. Turning wear back on must recover the previous height, print and loose layer. A C++ source check tests redistribution across existing banks and bounds on the total loose material.
 

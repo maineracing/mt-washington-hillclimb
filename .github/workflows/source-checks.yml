@@ -57,7 +57,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p builds/tests
-          for test in hill_differential tire_response tire_audio tire_contact rally_prints wheel_models; do
+          for test in hill_differential tire_response tire_audio tire_contact rally_prints rally_grid wheel_models; do
             clang++ -std=c++17 "scripts/test_$test.cpp" -o "builds/tests/$test"
             "./builds/tests/$test"
           done
@@ -70,7 +70,7 @@ jobs:
           if (!$vs) { throw 'Visual Studio with x64 C++ tools not found' }
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           New-Item -ItemType Directory -Force builds\tests | Out-Null
-          foreach ($test in 'hill_differential', 'tire_response', 'tire_audio', 'tire_contact', 'rally_prints', 'wheel_models') {
+          foreach ($test in 'hill_differential', 'tire_response', 'tire_audio', 'tire_contact', 'rally_prints', 'rally_grid', 'wheel_models') {
             cl.exe /nologo /EHsc /std:c++17 "scripts\test_$test.cpp" "/Fobuilds\tests\$test.obj" "/Febuilds\tests\$test.exe"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             & ".\builds\tests\$test.exe"
