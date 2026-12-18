@@ -167,10 +167,14 @@ void Discover(TArray<FCarRoute>& Routes)
     }
 }
 
-static void PlantForest(ACarHillCourse& Course,const FPack& Pack)
+#include "Pond.inl"
+
+static void PlantForest(ACarHillCourse& Course,const FPack& Pack,const Pond::FLook& Look)
 {
     const TCHAR* Ids[]={TEXT("tree.spruce"),TEXT("tree.fir"),TEXT("tree.paper-birch"),TEXT("tree.maple")};
-    TArray<FTransform> Groups[4];
+    // Keep the full canopy. Only the roadside band needs to render into shadow maps.
+    const bool Morton=Look.Tag==TEXT("Morton") && !Look.Grid.IsEmpty();
+    TArray<FTransform> Groups[8];
     FRandomStream Seed(2021);
     for (const auto& Tree : Pack.Trees) {
         const FVector Base(Tree.X*100.,-Tree.Y*100.,Tree.Z*100.);
@@ -178,15 +182,24 @@ static void PlantForest(ACarHillCourse& Course,const FPack& Pack)
             return FVector::DistSquared2D(Base,Prop.Pose.GetLocation())<FMath::Square(325.);
         })) continue;
         const int32 Species=Seed.RandRange(0,3);
-        Groups[Species].Emplace(FRotator(0,Seed.FRandRange(0,360),0),Base,FVector(Tree.W*100.));
+        const bool Distant=Morton && Look.Margin(Pack,Base*.01)>24.;
+        Groups[Species+(Distant?4:0)].Emplace(FRotator(0,Seed.FRandRange(0,360),0),Base,FVector(Tree.W*100.));
     }
-    for (int32 I=0; I<4; ++I) {
-        auto* Mesh=CarSharedAssets::LoadMesh(Ids[I]);
+    for (int32 I=0; I<(Morton?8:4); ++I) {
+        auto* Mesh=CarSharedAssets::LoadMesh(Ids[I%4]);
         if (!Mesh) continue;
-        auto* Forest=Course.Forest[I].Get();
-        // SpawnActor has already registered these static components. Assign
-        // the template mesh while unregistered, then publish the whole batch.
-        Forest->UnregisterComponent();
+        UHierarchicalInstancedStaticMeshComponent* Forest;
+        if (I<4) {
+            Forest=Course.Forest[I].Get();
+            Forest->UnregisterComponent();
+        } else {
+            Forest=NewObject<UHierarchicalInstancedStaticMeshComponent>(&Course);
+            Forest->SetupAttachment(Course.GetRootComponent());
+            Forest->SetMobility(EComponentMobility::Static);
+            Forest->SetCollisionProfileName(TEXT("NoCollision"));
+            Forest->SetCastShadow(false);
+            Course.Forest.Add(Forest);
+        }
         Forest->SetStaticMesh(Mesh);
         Forest->SetCullDistances(30000,60000);
         const auto Bounds=Mesh->GetBoundingBox();
@@ -281,7 +294,6 @@ static void Dress(ACarHillCourse& Course,const FPack& Pack)
     }
 }
 
-#include "Pond.inl"
 #include "LoopForest.inl"
 
 ACarHillCourse* Spawn(UWorld* World,const FCarRoute& Route)
@@ -361,7 +373,7 @@ ACarHillCourse* Spawn(UWorld* World,const FCarRoute& Route)
         Road.Triangle(I,I+18,I+1);
     }
     Road.Install(Course,Enhanced?Look.Track:Gravel,true,Loose);
-    PlantForest(*Course,Pack);
+    PlantForest(*Course,Pack,Look);
     if(Enhanced){
         Pond::Meadow(*Course,Pack,Look,Margins);
         Pond::Atmosphere(*Course,Look);

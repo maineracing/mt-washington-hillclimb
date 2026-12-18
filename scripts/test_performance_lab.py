@@ -1,6 +1,7 @@
 """Synthetic checks for the Performance Lab report and comparison rules."""
 import copy
 import json
+import struct
 import math
 from pathlib import Path
 import tempfile
@@ -39,6 +40,35 @@ class PerformanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lab.metrics([])
 
+    def test_render_probe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            saved = root / "diagnostics/Saved"
+            (saved / "Tests").mkdir(parents=True)
+            info = dict(width=1280, height=720, route="nefr-2021-morton-cutoff/forward")
+            for tick in (120, 600, 1200, 1800):
+                name = f"view-{tick:04d}"
+                info[name] = tick / 10
+                image = saved / (name + ".png")
+                image.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", 1280, 720))
+            (saved / "Tests/performance.json").write_text(json.dumps(info))
+            csv = saved / "passes.csv"
+            header = "EVENTS,GPU/Basepass"
+            final = header + ",GPU/Shadows"
+            csv.write_text(header + "\n" + ",1\n" * 120 + ",3,6\n" * 120 + final + "\n")
+            data = lab.diagnostics(root, (1280, 720))
+            self.assertEqual(data["passes"], {"Basepass": 2, "Shadows": 3})
+            html = lab.render_diagnostics(dict(diagnostics=data, prior_diagnostics=data, prior_path="../before"))
+            self.assertIn("../before/diagnostics/Saved/view-1800.png", html)
+            with self.assertRaises(ValueError):
+                lab.diagnostics(root, (1920, 1080))
+            csv.write_text(header + "\n,1\n" + header)
+            with self.assertRaises(ValueError):
+                lab.diagnostics(root, (1280, 720))
+            image.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing screenshot"):
+                lab.diagnostics(root, (1280, 720))
+
     def test_recording_drain(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -68,13 +98,18 @@ class PerformanceTests(unittest.TestCase):
             data.mkdir(parents=True)
             (root / "result.json").write_text('{"test":"perf_garage","passed":true}')
             info = dict(cpu="<cpu>", gpu="GPU", rhi="D3D12", width=1280, height=720, engine="UE",
-                        setup={}, route="", wear=True, warmup=60, step_s=1/60, frames=100,
+                        setup={}, route="", wear=True, trees=0, hism_instances=9, vram_mib=512, warmup=60, step_s=1/60, frames=100,
                         startup_s=4, entry_ms=25, peak_mib=2000)
             (data / "performance.json").write_text(json.dumps(info))
             csv = data / "frames.csv"
-            csv.write_text("frame_ms,game_ms,render_ms,gpu_ms,vehicle_ms,telemetry_ms\n" + "10,4,3,6,0.25,0\n" * 100)
+            csv.write_text("frame_ms,game_ms,render_ms,gpu_ms,vehicle_ms,telemetry_ms,gc_ms,draw_calls,primitives\n" + "10,4,3,6,0.25,0,0,120,40000\n" * 100)
             trial = lab.capture(root, "garage", 300, "content")
-            csv.write_text(csv.read_text() + "10,4,3,6,0.25,0\n")
+            self.assertEqual(trial["metrics"]["draw_calls"], 120)
+            self.assertEqual(trial["metrics"]["primitives"], 40000)
+            self.assertEqual(trial["metrics"]["vram_mib"], 512)
+            with self.assertRaises(ValueError):
+                lab.capture(root, "garage", 300, "content", (1920, 1080))
+            csv.write_text(csv.read_text() + "10,4,3,6,0.25,0,0,120,40000\n")
             with self.assertRaises(ValueError):
                 lab.capture(root, "garage", 300, "content")
             batch = dict(protocol=lab.PROTOCOL, revision="abc", dirty=True, cases={"garage": [trial]})

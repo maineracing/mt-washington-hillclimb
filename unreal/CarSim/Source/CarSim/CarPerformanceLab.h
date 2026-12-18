@@ -15,10 +15,13 @@ struct FCarPerformanceLab
 private:
     struct FFrame
     {
-        double Wall,Game,Render,GPU,Vehicle,Telemetry;
+        double Wall,Game,Render,GPU,Vehicle,Telemetry,GC;
+        int32 Draws,Primitives;
     };
     TArray<FFrame> Frames;
     TSharedPtr<class FJsonObject> Info;
     double Last=0;
-    uint64 PeakBytes=0;
+    uint64 PeakBytes=0,PeakVRAM=0;
+    double PreviousGC=0.;
+    bool Probe=false;
 };

@@ -334,7 +334,9 @@ void ACarLabHUD::DrawHUD(){
         }
     }
     float MouseX=0,MouseY=0;
-    const bool HasMouse=PlayerOwner->GetMousePosition(MouseX,MouseY);
+    // The desktop cursor can hover the hidden offscreen benchmark viewport.
+    static const bool Benchmark=FParse::Param(FCommandLine::Get(),TEXT("CarPerformance"));
+    const bool HasMouse=!Benchmark && PlayerOwner->GetMousePosition(MouseX,MouseY);
     const bool ShowBar=!C->OnLooseCourse() || C->bControllerMenuOpen || C->GetVelocity().Size2D()<80 ||
         (HasMouse && MouseY<(MenuBarHeight+52)*Scale);
     if (ShowBar) DrawMenuBar(C,Scale,Width);

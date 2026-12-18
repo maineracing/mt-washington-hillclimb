@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 import shutil
 from statistics import fmean, median
+import struct
 import subprocess
 import uuid
 
@@ -69,13 +70,16 @@ def check_recording(folder):
     return writes
 
 
-def capture(folder, case, distance, assets):
+RESOLUTIONS = {"720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440)}
+
+
+def capture(folder, case, distance, assets, size=(1280, 720)):
     outcome = read(folder / "result.json")
     require(outcome.get("passed") is True and outcome["test"] == CASES[case], f"Failed {case} in {folder}")
     data = folder / "Saved/Tests"
     info = read(data / "performance.json")
     require(info["warmup"] == 60 and math.isclose(info["step_s"], 1 / 60, abs_tol=1e-7)
-            and (info["width"], info["height"]) == (1280, 720)
+            and (info["width"], info["height"]) == size
             and info["rhi"].lower() not in ("", "null", "nullrhi"), "Unexpected render settings or clock")
     if case == "rally":
         require(info["wear"] and outcome["lap_s"] > 0 and outcome["opening_print_after_lap"] > .1,
@@ -90,6 +94,13 @@ def capture(folder, case, distance, assets):
         rows = [{k: float(v) for k, v in row.items()} for row in csv.DictReader(stream)]
     require(len(rows) == info["frames"], "Truncated frame capture")
     values = metrics(rows)
+    for key in ("draw_calls", "primitives"):
+        samples = [r[key] for r in rows]
+        values[key] = fmean(samples) if all(v > 0 for v in samples) else None
+    values["gc_ms"] = sum(r["gc_ms"] for r in rows)
+    values["vram_mib"] = info["vram_mib"] or None
+    values["trees"] = info["trees"]
+    values["hism_instances"] = info["hism_instances"]
     for key in ("startup_s", "entry_ms", "peak_mib"):
         require(math.isfinite(info[key]) and info[key] > 0, f"Invalid {key}")
         values[key] = info[key]
@@ -114,18 +125,52 @@ def fingerprint(paths):
     return digest.hexdigest()
 
 
-def launch(exe, folder, stage_dir, case, distance):
+def launch(exe, folder, stage_dir, case, distance, size, probe=False):
     folder.mkdir()
     cmd = [str(exe), str(PROJECT / "CarSim.uproject"), "-game", "-unattended", "-nosplash",
-           "-nosound", "-NoLiveCoding", "-RenderOffscreen", "-windowed", "-ResX=1280", "-ResY=720",
+           "-nosound", "-NoLiveCoding", "-RenderOffscreen", "-windowed", "-ForceRes", f"-ResX={size[0]}", f"-ResY={size[1]}",
            "-UseFixedTimeStep", "-FPS=60", "-FixedSeed", "-NoVSync", "-CarPerformance",
            f"-CarPerfDistance={distance}", f"-CarTest={CASES[case]}", f"-UserDir={folder}",
            f"-CarReportPath={folder / 'result.json'}", f"-RallyStageDir={stage_dir}"]
+    if probe:
+        cmd += ["-CarRenderProbe", "-ExecCmds=r.GPUCsvStatsEnabled 1", "-csvcategories=GPU"]
     hidden = subprocess.STARTUPINFO()
     hidden.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     hidden.wShowWindow = subprocess.SW_HIDE
     subprocess.run(cmd, startupinfo=hidden, creationflags=subprocess.CREATE_NO_WINDOW,
                    stdin=subprocess.DEVNULL, timeout=1800, check=True)
+
+
+def diagnostics(folder, size):
+    saved = folder / "diagnostics/Saved"
+    info = read(saved / "Tests/performance.json")
+    require((info["width"], info["height"]) == size and "morton-cutoff" in info["route"],
+            "Unexpected diagnostic viewport or stage")
+    views = {}
+    for tick in (120, 600, 1200, 1800):
+        name = f"view-{tick:04d}"
+        image = saved / (name + ".png")
+        require(image.is_file(), f"Missing screenshot {name}")
+        with image.open("rb") as stream:
+            png = stream.read(24)
+        require(len(png) == 24 and png.startswith(b"\x89PNG\r\n\x1a\n") and
+                struct.unpack(">II", png[16:]) == size, f"Invalid screenshot or resolution for {name}")
+        require(math.isfinite(info[name]), f"Invalid camera station for {name}")
+        views[name] = info[name]
+    # UE repeats its header before the metadata footer.
+    with (saved / "passes.csv").open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(stream)
+        header = next(reader, [])
+        rows = [next(reader, []) for _ in range(240)]
+        # UE appends counters as they first appear. Earlier frames have implicit zeroes.
+        final = next(reader, [])
+    require(header and final[:len(header)] == header and
+            all(len(header) <= len(r) <= len(final) and r[0] != header[0] for r in rows),
+            "Incomplete GPU capture")
+    passes = {key[4:]: fmean(float(r[i] or 0) if i < len(r) else 0 for r in rows)
+              for i, key in enumerate(final) if key.startswith("GPU/")}
+    require(any(passes.values()) and all(math.isfinite(v) and v >= 0 for v in passes.values()), "Missing GPU timers")
+    return {"views": views, "passes": passes}
 
 
 def run(args):
@@ -146,17 +191,28 @@ def run(args):
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
     report = {"protocol": PROTOCOL, "revision": revision, "dirty": dirty,
               "module": fingerprint([module]), "cases": {}}
+    size = RESOLUTIONS[args.resolution]
     for repeat in range(args.repeat):
         for case in args.scenarios:
             target = folder / f"{case}-{repeat + 1}"
             print(f"Running {target.name}", flush=True)
             stage = stage_dir if case == "morton" else folder / "EmptyStages"
-            launch(exe, target, stage, case, args.distance)
+            launch(exe, target, stage, case, args.distance, size)
             run_assets = assets + (fingerprint(stage.glob("*.mrstage")) if case == "morton" else "")
-            trial = capture(target, case, args.distance, run_assets)
+            trial = capture(target, case, args.distance, run_assets, size)
             trial["background_writes"] = check_recording(target)
             print(f"{trial['frames']} frames, {trial['metrics']['fps']:.1f} FPS", flush=True)
             report["cases"].setdefault(case, []).append(trial)
+    if args.diagnostics:
+        print("Running separate Morton rendering capture", flush=True)
+        probe = folder / "diagnostics"
+        launch(exe, probe, stage_dir, "morton", args.distance, size, probe=True)
+        measured = report["cases"]["morton"][0]
+        trial = capture(probe, "morton", args.distance, measured["settings"]["assets"], size)
+        require(trial["settings"] == measured["settings"] and
+                trial["metrics"]["trees"] == measured["metrics"]["trees"], "Unmatched diagnostic drive")
+        check_recording(probe)
+        report["diagnostics"] = diagnostics(folder, size)
     require(fingerprint([module]) == report["module"], "Editor module changed during run")
     return folder, report
 
@@ -166,10 +222,14 @@ COLUMNS = {"fps": "FPS", "low": "1% low", "mean_ms": "Frame", "p99_ms": "P99", "
            "vehicle_ms": "Vehicle", "log_max_ms": "Log max", "peak_mib": "MiB", "startup_s": "Boot (s)", "entry_ms": "Entry"}
 
 
+RENDER = {"draw_calls": "Draw calls", "primitives": "Primitives", "vram_mib": "VRAM MiB",
+          "gc_ms": "GC total (ms)", "trees": "Trees", "hism_instances": "Stage HISM"}
+
+
 def summarize(trials):
     require(all(t["settings"] == trials[0]["settings"] for t in trials), "Conditions changed between repeats")
     result = {}
-    for key in COLUMNS:
+    for key in (*COLUMNS, *RENDER):
         values = [t["metrics"].get(key) for t in trials]
         result[key] = None if None in values else median(values)
     return result
@@ -183,7 +243,7 @@ def compare(report, baseline, limit):
         require(prior and trials[0]["settings"] == prior[0]["settings"], f"Missing or unmatched baseline for {case}")
         current, old = summarize(trials), summarize(prior)
         deltas[case] = {key: (current[key] / old[key] - 1) * 100
-                        for key in COLUMNS if old[key] and current[key] is not None}
+                        for key in (*COLUMNS, *RENDER) if old[key] and current[key] is not None}
         for key in ("mean_ms", "p99_ms"):
             if limit is not None and deltas[case][key] > limit:
                 failures.append(f"{case} {key} increased {deltas[case][key]:.1f}%")
@@ -210,11 +270,39 @@ def chart(trial):
             'stroke-dasharray="3 3" opacity=".7"/></svg></figure>')
 
 
+def render_diagnostics(report):
+    data = report.get("diagnostics")
+    if not data:
+        return ""
+    prior = report.get("prior_diagnostics")
+    parts = ['<h2>Morton GPU passes</h2><p>Mean milliseconds over 240 frames in a separate drive. '
+             'GPU scopes can overlap. <a href="diagnostics/Saved/passes.csv">Raw capture</a></p>',
+             '<table><tr><th>GPU scope</th><th>Baseline</th><th>Current</th></tr>']
+    for key, value in sorted(data["passes"].items(), key=lambda pair: -pair[1]):
+        old = prior["passes"].get(key) if prior else None
+        if max(value, old or 0) < .01:
+            continue
+        label = "—" if old is None else f"{old:.3f}"
+        parts.append(f"<tr><th>{escape(key)}</th><td>{label}</td><td>{value:.3f}</td></tr>")
+    parts.append("</table><h2>Chase camera</h2>")
+    for key, station in data["views"].items():
+        parts.append(f"<h3>{station:.2f} m</h3><div class='views'>")
+        images = [("Current", "")]
+        if prior:
+            images.insert(0, ("Baseline", report["prior_path"] + "/"))
+        for label, prefix in images:
+            url = escape(f"{prefix}diagnostics/Saved/{key}.png")
+            parts.append(f'<figure><figcaption>{label}</figcaption><a href="{url}">'
+                         f'<img alt="{label} at {station:.2f} m" src="{url}"></a></figure>')
+        parts.append("</div>")
+    return "".join(parts)
+
+
 def render(report):
-    def row(label, values, changes=None):
+    def row(label, values, changes=None, columns=COLUMNS):
         cells = []
-        for key in COLUMNS:
-            value = values[key]
+        for key in columns:
+            value = values.get(key)
             cell = "—" if value is None else f"{value:.{3 if key in ('vehicle_ms', 'log_max_ms') else 2}f}"
             if changes and key in changes:
                 delta = changes[key]
@@ -224,6 +312,7 @@ def render(report):
         return f'<tr><th>{label}</th>{"".join(cells)}</tr>'
 
     header = "<tr><th>Scenario</th>" + "".join(f"<th>{escape(v)}</th>" for v in COLUMNS.values()) + "</tr>"
+    rendering = ["<tr><th>Scenario</th>" + "".join(f"<th>{v}</th>" for v in RENDER.values()) + "</tr>"]
     summary, detail, plots = [], [], []
     for case, trials in report["cases"].items():
         settings = trials[0]["settings"]
@@ -231,6 +320,7 @@ def render(report):
         if case in ("hill", "morton"):
             name += f' · {settings["distance_m"]} m' if settings["distance_m"] else " · full"
         summary.append(row(name, summarize(trials), report.get("changes", {}).get(case)))
+        rendering.append(row(name, summarize(trials), report.get("changes", {}).get(case), RENDER))
         for t in trials:
             label = f'<a href="{t["folder"]}/Saved/Tests/frames.csv">{t["folder"]}</a> · {t["frames"]} frames'
             detail.append(row(label, t["metrics"]))
@@ -248,13 +338,19 @@ section{{overflow:auto}} table{{border-collapse:collapse;width:100%;font-variant
 th,td{{padding:.7rem .6rem;text-align:right;border-bottom:1px solid #35505b;white-space:nowrap}}
 th:first-child{{text-align:left;position:sticky;left:0;background:#162832}}
 tr:first-child th{{color:#8fb7c6}} small{{display:block}} .gain,a{{color:#6fe6c0}} .loss{{color:#ffa280}}
+.views{{display:flex;gap:12px}} .views figure{{flex:1;min-width:0}} img{{width:100%}}
 figure{{margin:1.2em 0}} svg{{width:100%;height:90px;background:#162832;display:block;margin-top:.4em}}
 </style><main><h1>CarSim Performance Lab</h1>
-<p>{machine}<br>1280 × 720 offscreen · 60 Hz simulation · audio off · {report['revision'][:10]}{' + local edits' if report['dirty'] else ''}</p>
+<p>{machine}<br>{info['width']} × {info['height']} offscreen · 60 Hz simulation · audio off · {report['revision'][:10]}{' + local edits' if report['dirty'] else ''}</p>
 <h2>Median by scenario</h2>
 <p>Wall-clock throughput after 60 warm-up frames. Times in ms unless labeled. A dash means unavailable.</p>
 <p>Baseline · {reference}</p><strong class="loss">{warnings}</strong>
 <section><table>{header}{''.join(summary)}</table></section>
+<h2>Rendering</h2>
+<section><table>{''.join(rendering)}</table></section>
+<p>Average RHI submissions per frame, including non-triangle primitives. VRAM is sampled peak local GPU memory.
+GC is cumulative collection time. Stage HISM counts registered hierarchical instances, including trees.</p>
+{render_diagnostics(report)}
 <h2>Frame times</h2><p>Hover over a bar for its frame range and peak time.
 The dashed lines mark 16.7 and 33.3 ms. Orange marks spikes. Heights stop at 50 ms.</p>
 {''.join(plots)}
@@ -270,12 +366,16 @@ MiB is sampled peak process memory. Entry measures the first scenario tick inter
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenarios", choices=CASES, nargs="+", default=list(CASES))
+    parser.add_argument("--resolution", choices=RESOLUTIONS, default="720p")
+    parser.add_argument("--diagnostics", action="store_true", help="Extra Morton drive for screenshots and GPU CSV")
     parser.add_argument("--stage", type=Path, default=Path.home() / "MaineRacing/Stages/nefr-2021-morton-cutoff.mrstage")
     parser.add_argument("--distance", type=int, default=300, help="Hill and Morton metres, 0 for full routes")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--baseline", type=Path, help="Prior batch directory")
     parser.add_argument("--max-regression-pct", type=float, help="Fail on slower mean or p99 wall frame time")
     args = parser.parse_args()
+    if args.diagnostics and ("morton" not in args.scenarios or 0 < args.distance < 300):
+        parser.error("--diagnostics requires morton and at least 300 m or the full stage")
     if args.repeat < 1 or args.distance < 0 or len(set(args.scenarios)) != len(args.scenarios):
         parser.error("Choose a positive repeat count, a nonnegative distance and distinct scenarios")
     limit = args.max_regression_pct
@@ -287,6 +387,12 @@ def main():
         report["baseline"] = args.baseline.name
         try:
             report["changes"], report["regressions"] = compare(report, baseline, limit)
+            if "diagnostics" in report and "diagnostics" in baseline:
+                prior = baseline["diagnostics"]
+                require(all(abs(station - prior["views"][key]) < .05
+                            for key, station in report["diagnostics"]["views"].items()), "Camera stations differ")
+                report["prior_path"] = Path(os.path.relpath(args.baseline.resolve(), folder)).as_posix()
+                report["prior_diagnostics"] = prior
         except (KeyError, ValueError, TypeError) as error:
             report["regressions"] = [f"Comparison rejected · {error}"]
     (folder / "summary.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")

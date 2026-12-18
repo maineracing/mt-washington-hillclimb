@@ -4,7 +4,9 @@ Run a freshly built Win64 Development editor with the local Vehicle Lab content.
 The runner uses Python 3.9+ and UE 5.8. Set `UE_ENGINE_ROOT` if the engine is
 outside the default Windows installation. Each scenario runs alone with a fresh
 user directory, a fixed seed, no physical wheel, no audio and a rendered
-1280 × 720 offscreen viewport. Keep background load, driver, power mode and
+1280 × 720 offscreen viewport by default. Use `--resolution 1080p` or
+`--resolution 1440p` for larger runs. The runner verifies the actual viewport.
+Keep background load, driver, power mode and
 shader cache state consistent. Run once to warm caches before comparing builds.
 
 ```powershell
@@ -49,6 +51,35 @@ scenario length, route and initial setup. A changed module is expected across
 revisions. Each percentage is relative to the baseline median. Higher FPS
 and 1% lows are better. Lower durations, memory and spike counts are better.
 Missing samples or a zero baseline have no percentage.
+
+## Comparing Morton rendering
+
+Run this once before changing the renderer. Rebuild and repeat with
+`--baseline` pointing to the first output directory.
+
+```powershell
+python -B scripts/performance_lab.py --scenarios morton --diagnostics
+```
+
+Use the default 300 m or a longer drive. A separate process captures 240
+frames of GPU counters starting at tick 180 and saves unedited chase views
+at ticks 120, 600, 1200 and 1800. This keeps readback and profiling out of
+the timed drive. GPU pass times can overlap. The report pairs screenshots
+when both runs include diagnostics and stations differ by less than 5 cm.
+Keep both folders for the links to work. Check distant canopy gaps, shadows
+on the road and the skyline. Still frames cannot establish smooth transitions.
+
+The rendering table shows average RHI draws and submitted primitives per
+frame across passes, sampled peak local GPU memory, total observed garbage
+collection time and registered stage instance counts. Trees are included
+in the hierarchical instanced mesh count. These counts describe loaded
+geometry, independent of which instances are visible in a frame.
+
+On enhanced Morton Cutoff the canopy keeps the same placement and 300/600 m
+cull distances. Trees more than 24 m beyond the road shoulder receive light
+and shadows but skip shadow casting. The split uses the stage's road grid
+at load time, so the boundary stays fixed as the car moves. This can lighten
+shadows in the forest interior, across the road and on the car. Check long sightlines and open corners on longer drives.
 
 ## Reading the timings
 
