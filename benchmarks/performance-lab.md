@@ -65,10 +65,15 @@ Missing samples or a zero baseline have no percentage.
   sums the elapsed time of Chaos vehicle ticks completed per game frame,
   including zero work when paused. It covers only the vehicle simulation.
   Never add the columns together. Missing timers display a dash.
-- Log max is the largest game-thread time in one frame spent pumping driver,
-  physics and setup telemetry to their files. The CSV shows this per frame as
-  'telemetry_ms'. It excludes row formatting and queue construction. Each
-  chart counts spikes in which that timer exceeds half the wall interval.
+- Log max is the largest game-thread time in one frame spent encoding and
+  queuing telemetry batches. Each chart counts spikes where this takes over
+  half the wall interval. The earlier synchronous build measured file writes
+  and flushes instead. Use wall times for comparisons across the change.
+  Background disk time and the final drain on exit fall outside this timer.
+- After each process exits, the runner checks that all recording writes
+  ran off the game thread and that the final file sizes match the submitted
+  byte counts. It rejects incomplete sessions. The summary includes the
+  number of background write attempts for each trial.
 - Boot measures engine time to the first ready test tick. Entry is the first
   tick interval including synchronous scenario setup and may include other
   frame work. Neither measures completion of all asynchronous streaming.

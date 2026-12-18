@@ -7,6 +7,7 @@ from html import escape
 import json
 import math
 import os
+import re
 from pathlib import Path
 import shutil
 from statistics import fmean, median
@@ -50,6 +51,22 @@ def metrics(rows):
         # a thread or GPU timer is unavailable. Never fill gaps with estimates.
         result[key] = fmean(samples) if (any(samples) if key == "vehicle_ms" else all(samples)) else None
     return result
+
+
+def check_recording(folder):
+    """Verify the editor finished the recording after the last measured tick."""
+    log = (folder / "Saved/Logs/CarSim.log").read_text(encoding="utf-8-sig", errors="replace")
+    match = re.search(r"Recording drained: writes=(\d+) game_thread=(\d+) driver=(\d+) physics=(\d+) setup=(\d+)", log)
+    require(match and "Incomplete telemetry" not in log, f"Missing or incomplete recording in {folder}")
+    writes, main, driver, physics, setup = map(int, match.groups())
+    require(writes and not main, f"Unexpected game-thread recording work in {folder}")
+    files = list((folder / "Saved/Telemetry").glob("*.csv.setups.jsonl"))
+    require(len(files) == 1 and driver and setup, "Missing or ambiguous session")
+    session = files[0].with_suffix("").with_suffix("")
+    for suffix, count in (("", driver), (".physics.csv", physics), (".setups.jsonl", setup)):
+        path = Path(str(session) + suffix)
+        require((path.stat().st_size if path.exists() else 0) == count, f"Recording size mismatch in {path}")
+    return writes
 
 
 def capture(folder, case, distance, assets):
@@ -137,6 +154,7 @@ def run(args):
             launch(exe, target, stage, case, args.distance)
             run_assets = assets + (fingerprint(stage.glob("*.mrstage")) if case == "morton" else "")
             trial = capture(target, case, args.distance, run_assets)
+            trial["background_writes"] = check_recording(target)
             print(f"{trial['frames']} frames, {trial['metrics']['fps']:.1f} FPS", flush=True)
             report["cases"].setdefault(case, []).append(trial)
     require(fingerprint([module]) == report["module"], "Editor module changed during run")
@@ -184,7 +202,7 @@ def chart(trial):
                     f'<title>Frames {begin}–{end} · {value:.2f} ms</title></rect>')
     values = trial["metrics"]
     return (f'<figure><figcaption>{trial["folder"]} · worst {max(peaks):.2f} ms · '
-            f'telemetry writes took over half the frame in {values["log_spikes"]} of '
+            f'game-thread logging took over half the frame in {values["log_spikes"]} of '
             f'{values["spikes"]} spikes</figcaption>'
             f'<svg viewBox="0 0 {len(peaks) * 5} 50" preserveAspectRatio="none" role="img" '
             f'aria-label="Frame time peaks in milliseconds">{"".join(bars)}'
@@ -197,7 +215,7 @@ def render(report):
         cells = []
         for key in COLUMNS:
             value = values[key]
-            cell = "—" if value is None else f"{value:.{3 if key == 'vehicle_ms' else 2}f}"
+            cell = "—" if value is None else f"{value:.{3 if key in ('vehicle_ms', 'log_max_ms') else 2}f}"
             if changes and key in changes:
                 delta = changes[key]
                 good = delta >= 0 if key in ("fps", "low") else delta <= 0
@@ -244,7 +262,8 @@ The dashed lines mark 16.7 and 33.3 ms. Orange marks spikes. Heights stop at 50 
 <section><table>{header}{''.join(detail)}</table></section>
 <p>1% low is the reciprocal of the mean duration of the slowest 1% of frames.
 Game, render, GPU and vehicle timings overlap. Vehicle measures Chaos vehicle ticks.
-Log max is the longest per-frame time spent writing telemetry.
+Log max measures game-thread time submitting telemetry. Earlier synchronous builds measured file I/O instead.
+The wall-clock columns use the same timer across both builds.
 MiB is sampled peak process memory. Entry measures the first scenario tick interval.</p></main></html>"""
 
 

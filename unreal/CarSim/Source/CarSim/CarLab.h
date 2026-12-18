@@ -16,7 +16,6 @@
 #include "CarHillClimb.h"
 #include "CarDriverAids.h"
 #include "CarTires.h"
-#include "CarLogBuffer.h"
 #include "RoadCars.h"
 #include "CarLab.generated.h"
 
@@ -408,6 +407,7 @@ public:
     bool bLogEveryFrame=false;
     bool bLogWriteFailed=false, bLogDataLost=false;
     bool LogMarkerPending() const { return bLogMarkPending || PhysicsMarkerPending!=0; }
+    bool LogMarkerSaving() const;
     FString LogMessage;
     bool bReportPending=false;
     int32 LogMarker=0;
@@ -495,12 +495,14 @@ private:
     const TCHAR* TelemetryVenue() const;
     FString Telemetry;
     friend struct FCarPhysicsLog;
-    CarLog::FStream DriverFile, PhysicsFile, SetupFile;
+    TSharedPtr<struct FCarLogWriter> LogWriter;
+    enum class ELogFile : uint8 { Driver, Physics, Setup };
     bool bPhysicsHeaderQueued=false;
     int32 PhysicsMarkerPending=0;
-    void QueueTelemetry(CarLog::FStream& File,const FString& Text);
-    void RetryTelemetry(bool Force=false);
-    void FlushTelemetry(bool Force=false);
+    void QueueTelemetry(ELogFile File,const FString& Text,bool Marker=false);
+    void TickTelemetryWriter();
+    void FlushTelemetry();
+    void FinishTelemetry();
     void WriteSetupEvent();
     void ResetToTransform(const FTransform& Transform,bool DirtPad=false);
     void StartCircuit(bool Rally);

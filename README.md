@@ -154,7 +154,7 @@ Try **Braking** to see which wheels locked, then **Driver** to check the yaw res
 
 ## Run the physics tests
 
-You can run these checks without Unreal Engine or game content. They exercise torque distribution, tire effects and audio, wheel contact over steps and slopes, suspension support during rebound, Mini Rally road lookup and persistent tire marks. Use a C++17 compiler with assertions enabled.
+You can run these checks without Unreal Engine or game content. They exercise torque distribution, tire effects and audio, wheel contact over steps and slopes, suspension support during rebound, Mini Rally road lookup, persistent tire marks and telemetry write recovery. Use a C++17 compiler with assertions enabled.
 
 **macOS** · From the repository root in Terminal
 
@@ -172,6 +172,8 @@ clang++ -std=c++17 scripts/test_rally_prints.cpp -o builds/tests/prints
 ./builds/tests/prints
 clang++ -std=c++17 scripts/test_rally_grid.cpp -o builds/tests/rally_grid
 ./builds/tests/rally_grid
+clang++ -std=c++17 scripts/test_log_buffer.cpp -o builds/tests/log_buffer
+./builds/tests/log_buffer
 ```
 
 **Windows** · From the repository root in an x64 Native Tools Command Prompt for Visual Studio
@@ -190,6 +192,8 @@ cl /nologo /EHsc /std:c++17 scripts\test_rally_prints.cpp /Fobuilds\tests\prints
 builds\tests\prints.exe
 cl /nologo /EHsc /std:c++17 scripts\test_rally_grid.cpp /Fobuilds\tests\rally_grid.obj /Febuilds\tests\rally_grid.exe
 builds\tests\rally_grid.exe
+cl /nologo /EHsc /std:c++17 scripts\test_log_buffer.cpp /Fobuilds\tests\log_buffer.obj /Febuilds\tests\log_buffer.exe
+builds\tests\log_buffer.exe
 ```
 
 Each test exits with status zero on success. The [source checks](.github/workflows/source-checks.yml) run on macOS and Windows. They do not build Unreal or test gameplay.

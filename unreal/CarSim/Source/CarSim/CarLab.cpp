@@ -795,7 +795,7 @@ void ACarPawn::Tick(float D){
         Pro.Race=UsesRaceCar();
         Pro.Enabled.Store(bLogEveryFrame && !bSetupOpen);
     }
-    if(bLogWriteFailed || !PhysicsFile.Pending.empty())RetryTelemetry();
+    TickTelemetryWriter();
     LogAccumulator+=D;
     if((LogAccumulator>=.05 || CrossedFinish || bLogEveryFrame || bLogMarkPending ||
         bLastLogLever!=M->GetHandbrakeInput() || (bTestMode && RideTrace)) && M->Wheels.Num()==4){
@@ -965,18 +965,16 @@ void ACarPawn::WriteSetupEvent(){
         Event->SetArrayField(TEXT("overall_ratios"),Ratios);
     }
     FString Data;auto Writer=TJsonWriterFactory<TCHAR,TCondensedJsonPrintPolicy<TCHAR>>::Create(&Data);FJsonSerializer::Serialize(Event,Writer);
-    QueueTelemetry(SetupFile,Data+TEXT("\n"));
-    RetryTelemetry();
+    QueueTelemetry(ELogFile::Setup,Data+TEXT("\n"));
 }
-void ACarPawn::FlushTelemetry(bool Force){
+void ACarPawn::FlushTelemetry(){
     const auto& Reading=CastChecked<UCarMovement>(Movement())->PowerReading;
     if(Reading && Reading->PhysicsLog)Reading->PhysicsLog->Drain(*this,true);
     if(TelemetryPath.IsEmpty())return;
     if(!Telemetry.IsEmpty()) {
-        QueueTelemetry(DriverFile,Telemetry);
+        QueueTelemetry(ELogFile::Driver,Telemetry,bLogMarkPending);
         Telemetry.Reset();
     }
-    RetryTelemetry(Force);
 }
 void ACarPawn::EndPlay(const EEndPlayReason::Type R){
     CloseQuickMenu();
@@ -987,13 +985,7 @@ void ACarPawn::EndPlay(const EEndPlayReason::Type R){
 #endif
     if(HillCourse)LeaveHillClimb();if(bBenchRunning)FinishBench(false,TEXT("Session ended before the experiment completed"));RestoreExperimentClock();RestoreSmoothSpatialStudy();
     WaitForVehiclePhysics(GetWorld());
-    // One final attempt per file, without sleeps or a retry loop.
-    FlushTelemetry(true);
-    if(bLogWriteFailed || bLogDataLost || LogMarkerPending())
-        UE_LOG(LogTemp,Error,TEXT("Incomplete telemetry. Unconfirmed bytes driver=%llu physics=%llu setup=%llu, rejected bytes=%llu, pending marker=%d, prior overflow=%d"),
-            uint64(DriverFile.Pending.size()),uint64(PhysicsFile.Pending.size()),uint64(SetupFile.Pending.size()),
-            uint64(DriverFile.RejectedBytes+PhysicsFile.RejectedBytes+SetupFile.RejectedBytes),
-            LogMarkerPending()?LogMarker:0,int32(bLogDataLost));
+    FinishTelemetry();
     Super::EndPlay(R);
 }
 

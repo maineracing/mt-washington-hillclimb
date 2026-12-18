@@ -313,10 +313,10 @@ void ACarLabHUD::DrawHUD(){
     if(!C->bSetupOpen && (!FMath::IsFinite(Vehicle->EngineSetup.MaxRPM) ||
         Vehicle->EngineSetup.MaxRPM<=0 || !FMath::IsFinite(Vehicle->GetEngineRotationSpeed())))return;
     const float Width=Canvas->SizeX/Scale,Height=Canvas->SizeY/Scale-MenuBarHeight;
-    if(!C->bSetupOpen && (C->bLogWriteFailed || C->bLogDataLost || C->LogMarkerPending() || GetWorld()->GetTimeSeconds()-C->LogMarkerTime<1.6)) {
+    if(!C->bSetupOpen && (C->bLogWriteFailed || C->bLogDataLost || C->LogMarkerSaving() || GetWorld()->GetTimeSeconds()-C->LogMarkerTime<1.6)) {
         DrawRect(FLinearColor(.015f,.035f,.045f,.96f),(Width/2-100)*Scale,55*Scale,200*Scale,32*Scale);
         DrawText(C->bLogDataLost ? TEXT("LOG INCOMPLETE") : C->bLogWriteFailed ? TEXT("LOG RETRYING") :
-            C->LogMarkerPending() ? TEXT("EVENT PENDING") : FString::Printf(TEXT("EVENT   %03d   SAVED"),C->LogMarker),
+            C->LogMarkerSaving() ? TEXT("EVENT PENDING") : FString::Printf(TEXT("EVENT   %03d   SAVED"),C->LogMarker),
             FLinearColor(1.f,.74f,.34f),(Width/2-80)*Scale,62*Scale,GEngine->GetMediumFont(),Scale);
     }
     // A small roof marker keeps the reference locatable over the player's

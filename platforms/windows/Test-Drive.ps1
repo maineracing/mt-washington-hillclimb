@@ -126,6 +126,18 @@ function Invoke-DrivingTest([string] $test, [string] $name, [string] $setupFile,
     if ($test -eq 'note_sweep' -and (Get-Item -LiteralPath "$fixture\stems.f32").Length -ne 120*400*3*4) {
         throw "Unexpected sweep length"
     }
+    # The driving result is written before EndPlay drains the recording.
+    # Check the editor log after process exit so a dropped batch fails the test.
+    if (!$Packaged -and $ProTelemetry) {
+        $sessionLog = "$output\$name\Saved\Logs\CarSim.log"
+        if (Select-String -LiteralPath $sessionLog -Quiet -Pattern 'Incomplete telemetry|Telemetry backlog full|Recording drained: .*game_thread=[1-9]') {
+            throw "Telemetry write failure in $sessionLog"
+        }
+        if ($test -in @('rally','brake_turn','telemetry_review') -and
+            !(Select-String -LiteralPath $sessionLog -Quiet -Pattern 'Recording drained: writes=[1-9]\d* game_thread=0 driver=[1-9]\d* physics=[1-9]\d* setup=[1-9]')) {
+            throw "Missing Pro telemetry drain in $sessionLog"
+        }
+    }
     if ($test -eq 'telemetry_review') {
         $log = Get-ChildItem -LiteralPath "$output\$name\Saved\Telemetry" -Filter '*.html' | Select-Object -First 1
         $page = Get-Content -LiteralPath $log.FullName -Raw -Encoding utf8

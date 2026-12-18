@@ -120,7 +120,17 @@ void ACarLabGameMode::TickWorkflowTest(ACarPawn* C){
 }
 
 void ACarLabGameMode::FinishControllerTest(ACarPawn* C){
-    bWroteReport=true;
+    if(WorkflowReference){
+        if(C->bReportPending && Elapsed<30.f)return;
+        bWroteReport=true;
+        auto Checks=WorkflowReference->GetObjectField(TEXT("checks"));
+        Checks->SetBoolField(TEXT("report_saved"),!C->bReportPending &&
+            IFileManager::Get().FileExists(*FPaths::ChangeExtension(C->TelemetryPath,TEXT("html"))));
+        bool Passed=true;
+        for(const auto& Pair:Checks->Values)Passed&=Pair.Value->AsBool();
+        WriteWorkflowReport(TestName,WorkflowReference.ToSharedRef(),Passed);
+        return;
+    }
     auto Report=MakeShared<FJsonObject>(),Checks=MakeShared<FJsonObject>();
     auto* PC=GetWorld()->GetFirstPlayerController();
     auto* Client=GetWorld()->GetGameViewport();
@@ -176,8 +186,7 @@ void ACarLabGameMode::FinishControllerTest(ACarPawn* C){
     Tap(EKeys::F6);Check(TEXT("f6_opens_tire_telemetry"),C->bWheelTelemetryOpen);
     Tap(EKeys::F6);Check(TEXT("f6_closes_tire_telemetry"),!C->bWheelTelemetryOpen);
     Tap(EKeys::PageDown);
-    Check(TEXT("telemetry_review"),C->QuickPage==ACarPawn::EQuickPage::Controls &&
-        IFileManager::Get().FileExists(*FPaths::ChangeExtension(C->TelemetryPath,TEXT("html"))));
+    Check(TEXT("telemetry_review"),C->QuickPage==ACarPawn::EQuickPage::Controls && C->bReportPending);
     const bool InitialRate=C->bLogEveryFrame;
     C->QuickAction(TEXT("QuickRate"));
     Check(TEXT("telemetry_frame_rate"),C->bLogEveryFrame!=InitialRate);
@@ -238,8 +247,7 @@ void ACarLabGameMode::FinishControllerTest(ACarPawn* C){
     Tap(EKeys::Gamepad_LeftShoulder);Check(TEXT("controller_menu_wraps_to_exit"),C->bControllerMenuOpen&&C->ControllerMenuSelection==ACarPawn::ControllerMenuCount-1);
     Tap(EKeys::Gamepad_LeftShoulder);Tap(EKeys::Gamepad_LeftShoulder);
     Tap(EKeys::Gamepad_FaceButton_Bottom);
-    Check(TEXT("controller_telemetry_button"),GetWorld()->IsPaused() && C->QuickPage==ACarPawn::EQuickPage::Controls &&
-        IFileManager::Get().FileExists(*FPaths::ChangeExtension(C->TelemetryPath,TEXT("html"))));
+    Check(TEXT("controller_telemetry_button"),GetWorld()->IsPaused() && C->QuickPage==ACarPawn::EQuickPage::Controls && C->bReportPending);
     C->CloseQuickMenu();
     Tap(EKeys::Gamepad_LeftShoulder);
     Tap(EKeys::Gamepad_RightShoulder);Tap(EKeys::Gamepad_RightShoulder);Tap(EKeys::Gamepad_FaceButton_Bottom);
@@ -308,9 +316,8 @@ void ACarLabGameMode::FinishControllerTest(ACarPawn* C){
     Check(TEXT("reenter_keeps_sequential"),C->HillCourse&&!C->Movement()->GetUseAutoGears());
     Tap(EKeys::Backslash);
     Check(TEXT("keyboard_restores_auto"),C->Movement()->GetUseAutoGears()&&!C->bHillSequential);
-    bool Passed=true;for(const auto& Pair:Checks->Values)Passed&=Pair.Value->AsBool();
     Report->SetObjectField(TEXT("checks"),Checks);Report->SetStringField(TEXT("limits"),TEXT("Right stick through the scene viewport. Other inputs through PlayerInput. Bluetooth hardware delivery requires live verification."));
-    WriteWorkflowReport(TestName,Report,Passed);
+    WorkflowReference=Report;
 }
 
 // Exercise rendered hit boxes, including cancellation and the real quit path.
@@ -326,6 +333,7 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
         WorkflowStage=-2;return;
     }
     if(Elapsed<2)return;
+    if(WorkflowStage==-32 && C->bReportPending)return;
     if((WorkflowStage==9||WorkflowStage==11)&&GetWorld()->GetTimeSeconds()<TimingWait)return;
     int32 W=0,H=0;PC->GetViewportSize(W,H);
     const float Scale=ACarLabHUD::LayoutScale(W,H,C->bSetupOpen);
@@ -570,11 +578,13 @@ void ACarLabGameMode::TickMenuTest(ACarPawn* C){
     case -11:
         Click(TEXT("MenuTires"),986);Check(TEXT("close_tire_window_while_driving"),!C->bWheelTelemetryOpen&&C->bOnCircuit);
         Click(TEXT("MenuTelemetry"),1135);
-        Check(TEXT("driving_telemetry_report"),GetWorld()->IsPaused() && C->QuickPage==ACarPawn::EQuickPage::Controls &&
-            IFileManager::Get().FileExists(*FPaths::ChangeExtension(C->TelemetryPath,TEXT("html"))));
+        Check(TEXT("driving_telemetry_request"),GetWorld()->IsPaused() &&
+            C->QuickPage==ACarPawn::EQuickPage::Controls && C->bReportPending);
         C->CloseQuickMenu();
         WorkflowStage=-32;break;
     case -32:
+        Check(TEXT("driving_telemetry_report"),
+            IFileManager::Get().FileExists(*FPaths::ChangeExtension(C->TelemetryPath,TEXT("html"))));
         Click(TEXT("MenuControls"),560);WorkflowStage=-10;break;
     case -10:
         Check(TEXT("gentle_handbrake_selected"),QuickClick(TEXT("QuickLever0"),480,447) &&

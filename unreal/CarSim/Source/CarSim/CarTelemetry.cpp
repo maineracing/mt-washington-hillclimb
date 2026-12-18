@@ -1,5 +1,8 @@
 #include "CarLab.h"
 #include "CarPerformanceLab.h"
+#include "CarLogBuffer.h"
+#include "Tasks/Pipe.h"
+#include "Misc/ScopeLock.h"
 #include "Async/Async.h"
 #include "CarRoadSurface.h"
 #include "CornerRoad.h"
@@ -45,6 +48,7 @@ void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
         Buffer+=TEXT(",FL_pre_bar_N,FR_pre_bar_N,impacts");
         Buffer+=TEXT("\n");
     }
+    bool ContainsMarker=false;
     FSample S;
     while(Samples.Dequeue(S)) {
         const double Interval=S.Time-Last.Time;
@@ -101,6 +105,7 @@ void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
         }
         Buffer+=TEXT("\n");
         if(S.Marker && S.Marker==Car.PhysicsMarkerPending) {
+            ContainsMarker=true;
             Car.PhysicsMarkerPending=0;
             Flush=true;
         }
@@ -108,42 +113,152 @@ void FCarPhysicsLog::Drain(ACarPawn& Car,bool Flush)
         HasLast=true;
     }
     if((Flush || Buffer.Len()>=128*1024) && !Buffer.IsEmpty()) {
-        Car.QueueTelemetry(Car.PhysicsFile,Buffer);
+        Car.QueueTelemetry(ACarPawn::ELogFile::Physics,Buffer,ContainsMarker);
         Buffer.Reset();
     }
 }
 
-void ACarPawn::QueueTelemetry(CarLog::FStream& File,const FString& Text)
+// The pawn owns the writer. Only the game thread submits work. Tasks have no
+// prerequisites so the pipe preserves submission order, including review requests.
+// The writer outlives all of its tasks, even during an unexpected world teardown.
+struct FCarLogWriter
 {
+    explicit FCarLogWriter(const FString& InPath) : Path(InPath) {}
+    ~FCarLogWriter() { Pipe.WaitUntilEmpty(); }
+
+    const FString Path;
+    CarLog::FStream Driver,Physics,Setup;
+    UE::Tasks::FPipe Pipe{TEXT("Car recording")};
+    std::atomic<double> RetryAt{0.};
+    int32 WriteAttempts=0,GameThreadAttempts=0;
+
+    // A fast headless drive can submit multiple chunks while one flush is
+    // still in progress. Collect them into the next task and flush each file
+    // once. The lock only protects handoff, never the actual I/O.
+    struct FChunk
+    {
+        CarLog::FStream* Stream;
+        std::vector<uint8> Bytes;
+    };
+    using FBatch=TArray<FChunk>;
+    FCriticalSection Handoff;
+    TSharedPtr<FBatch,ESPMode::ThreadSafe> Collecting;
+
+    void Submit(CarLog::FStream& Stream,std::vector<uint8>&& Bytes)
+    {
+        TSharedPtr<FBatch,ESPMode::ThreadSafe> Batch;
+        {
+            FScopeLock Lock(&Handoff);
+            if(Collecting){
+                Collecting->Add(FChunk{&Stream,MoveTemp(Bytes)});
+                return;
+            }
+            Batch=MakeShared<FBatch,ESPMode::ThreadSafe>();
+            Batch->Add(FChunk{&Stream,MoveTemp(Bytes)});
+            Collecting=Batch;
+        }
+        Pipe.Launch(UE_SOURCE_LOCATION,[this,Batch]{
+            {
+                FScopeLock Lock(&Handoff);
+                if(Collecting==Batch)Collecting.Reset();
+            }
+            for(auto& Chunk:*Batch)
+                Chunk.Stream->Append(MoveTemp(Chunk.Bytes));
+            Pump(false);
+        },UE::Tasks::ETaskPriority::BackgroundNormal);
+    }
+
+    void Seal()
+    {
+        // No later submission may join a task preceding a report request.
+        FScopeLock Lock(&Handoff);
+        Collecting.Reset();
+    }
+
+    bool Pump(bool Force)
+    {
+        const double Now=FPlatformTime::Seconds();
+        auto& Files=FPlatformFileManager::Get().GetPlatformFile();
+        double Next=0.;
+        auto Write=[&](CarLog::FStream& File,const TCHAR* Suffix){
+            if(!File.Pump(Now,Force,[&]{
+                ++WriteAttempts;
+                if(IsInGameThread())++GameThreadAttempts;
+                return TUniquePtr<IFileHandle>(Files.OpenWrite(*(Path+Suffix),true,true));
+            })) Next=Next ? FMath::Min(Next,File.RetryAt) : File.RetryAt;
+        };
+        Write(Driver,TEXT(""));
+        Write(Physics,TEXT(".physics.csv"));
+        Write(Setup,TEXT(".setups.jsonl"));
+        RetryAt.store(Next);
+        return Next==0.;
+    }
+
+    void Flush(bool Force)
+    {
+        Pipe.Launch(UE_SOURCE_LOCATION,[this,Force]{ Pump(Force); },UE::Tasks::ETaskPriority::BackgroundNormal);
+    }
+};
+
+void ACarPawn::QueueTelemetry(ELogFile File,const FString& Text,bool Marker)
+{
+    static const bool Measure=FParse::Param(FCommandLine::Get(),TEXT("CarPerformance"));
+    const double Start=Measure?FPlatformTime::Seconds():0.;
+    FCarLogWriter* Writer=LogWriter.Get();
+    CarLog::FStream* Stream=File==ELogFile::Driver ? &Writer->Driver :
+        File==ELogFile::Physics ? &Writer->Physics : &Writer->Setup;
     FTCHARToUTF8 Bytes(*Text);
-    if(!File.Queue(reinterpret_cast<const uint8*>(Bytes.Get()),Bytes.Length())) {
+    if(Stream->Reserve(Bytes.Length(),Marker)){
+        const auto* Data=reinterpret_cast<const uint8*>(Bytes.Get());
+        Writer->Submit(*Stream,std::vector<uint8>(Data,Data+Bytes.Length()));
+    }else{
         if(!bLogDataLost) UE_LOG(LogTemp,Error,TEXT("Telemetry backlog full. Discarding whole batches"));
         bLogDataLost=true;
     }
+    if(Measure)FCarPerformanceLab::AddTelemetryTime(FPlatformTime::Seconds()-Start);
 }
 
-void ACarPawn::RetryTelemetry(bool Force)
+bool ACarPawn::LogMarkerSaving() const
 {
-    const double Now=FPlatformTime::Seconds();
-    auto& Files=FPlatformFileManager::Get().GetPlatformFile();
-    const auto Pump=[&](CarLog::FStream& File,const TCHAR* Suffix) {
-        return File.Pump(Now,Force,[&] {
-            return TUniquePtr<IFileHandle>(Files.OpenWrite(*(TelemetryPath+Suffix),true,true));
-        });
-    };
-    bool Ready=Pump(DriverFile,TEXT(""));
-    Ready&=Pump(PhysicsFile,TEXT(".physics.csv"));
-    Ready&=Pump(SetupFile,TEXT(".setups.jsonl"));
-    if(!Ready && !bLogWriteFailed) {
+    return LogMarkerPending() || (LogWriter && (LogWriter->Driver.MarkerSaving() || LogWriter->Physics.MarkerSaving()));
+}
+
+void ACarPawn::TickTelemetryWriter()
+{
+    if(!LogWriter)return;
+    const double RetryAt=LogWriter->RetryAt.load();
+    if(RetryAt && !bLogWriteFailed){
         LogMessage.Reset();
         UE_LOG(LogTemp,Warning,TEXT("Telemetry pending. Retrying %s"),*TelemetryPath);
-    } else if(Ready && bLogWriteFailed) {
+    }else if(!RetryAt && bLogWriteFailed){
         LogMessage.Reset();
         UE_LOG(LogTemp,Log,TEXT("Telemetry backlog written for %s"),*TelemetryPath);
     }
-    bLogWriteFailed=!Ready;
-    static const bool Measure=FParse::Param(FCommandLine::Get(),TEXT("CarPerformance"));
-    if(Measure)FCarPerformanceLab::AddTelemetryTime(FPlatformTime::Seconds()-Now);
+    bLogWriteFailed=RetryAt!=0.;
+    if(RetryAt && FPlatformTime::Seconds()>=RetryAt && !LogWriter->Pipe.HasWork())
+        LogWriter->Flush(false);
+}
+
+void ACarPawn::FinishTelemetry()
+{
+    if(!LogWriter)return;
+    FlushTelemetry();
+    // Normal exit is the only blocking boundary. Pending partial writes get
+    // one last attempt without sleeping or waiting for the retry interval.
+    LogWriter->Flush(true);
+    LogWriter->Pipe.WaitUntilEmpty();
+    const auto& Driver=LogWriter->Driver;
+    const auto& Physics=LogWriter->Physics;
+    const auto& Setup=LogWriter->Setup;
+    bLogWriteFailed=Driver.Outstanding() || Physics.Outstanding() || Setup.Outstanding();
+    if(bTestMode)
+        UE_LOG(LogTemp,Display,TEXT("Recording drained: writes=%d game_thread=%d driver=%lld physics=%lld setup=%lld"),
+            LogWriter->WriteAttempts,LogWriter->GameThreadAttempts,int64(Driver.Submitted),int64(Physics.Submitted),int64(Setup.Submitted));
+    if(bLogWriteFailed || bLogDataLost || LogMarkerSaving())
+        UE_LOG(LogTemp,Error,TEXT("Incomplete telemetry. Unconfirmed bytes driver=%llu physics=%llu setup=%llu, rejected bytes=%llu, pending marker=%d, prior overflow=%d"),
+            uint64(Driver.Outstanding()),uint64(Physics.Outstanding()),uint64(Setup.Outstanding()),
+            uint64(Driver.RejectedBytes+Physics.RejectedBytes+Setup.RejectedBytes),
+            LogMarkerSaving()?LogMarker:0,int32(bLogDataLost));
 }
 
 const TCHAR* ACarPawn::TelemetryVenue() const
@@ -174,6 +289,7 @@ void ACarPawn::StartTelemetry()
         FPaths::FileExists(TelemetryPath+TEXT(".setups.jsonl")); ++I)
         // Keep the final component numeric for recording readers and sync.
         TelemetryPath=Stem+FString::Printf(TEXT("%04d.csv"),I);
+    LogWriter=MakeShared<FCarLogWriter>(TelemetryPath);
 }
 
 static const TCHAR* LogSurface(const ACarPawn& Car,const FWheelStatus& W)
@@ -375,9 +491,9 @@ static FString WriteReview(const FString& Path,const FString& Report,int64 Drive
 
 void ACarPawn::ReviewTelemetry()
 {
-    if(bReportPending || !SelectQuickPage(EQuickPage::Controls))return;
-    FlushTelemetry(true);
-    if(bLogDataLost || bLogWriteFailed || LogMarkerPending()) {
+    if(!LogWriter || !SelectQuickPage(EQuickPage::Controls) || bReportPending)return;
+    FlushTelemetry();
+    if(bLogDataLost || LogMarkerPending()) {
         LogMessage=bLogDataLost?TEXT("Log incomplete"):TEXT("Log pending");
         return;
     }
@@ -386,9 +502,7 @@ void ACarPawn::ReviewTelemetry()
     bReportPending=true;
     LogMessage=TEXT("Saving report");
     TWeakObjectPtr<ACarPawn> WeakCar(this);
-    Async(EAsyncExecution::ThreadPool,[WeakCar,Path,Report,DriverSize=DriverFile.Committed,
-            PhysicsSize=PhysicsFile.Committed,SetupSize=SetupFile.Committed]{
-        const FString Error=WriteReview(Path,Report,DriverSize,PhysicsSize,SetupSize);
+    auto Complete=[WeakCar,Path,Report](const FString& Error){
         AsyncTask(ENamedThreads::GameThread,[WeakCar,Path,Report,Error]{
             auto* Car=WeakCar.Get();
             if(!Car || Car->IsActorBeingDestroyed() || !Car->HasActorBegunPlay())return;
@@ -398,5 +512,19 @@ void ACarPawn::ReviewTelemetry()
             if(Error.IsEmpty() && !Car->bTestMode && !FPlatformProcess::LaunchFileInDefaultExternalApplication(*Report))
                 Car->ShowTelemetryFolder();
         });
-    });
+    };
+    // Capture the exact prefix in submission order, even if driving resumes
+    // before the flush completes. A long HTML export must not stall the pipe.
+    FCarLogWriter* Writer=LogWriter.Get();
+    Writer->Seal();
+    Writer->Pipe.Launch(UE_SOURCE_LOCATION,[Writer,Path,Report,Complete]{
+        if(!Writer->Pump(true)){
+            Complete(TEXT("Log pending"));
+            return;
+        }
+        Async(EAsyncExecution::ThreadPool,[Path,Report,Complete,DriverSize=Writer->Driver.Committed.load(),
+                PhysicsSize=Writer->Physics.Committed.load(),SetupSize=Writer->Setup.Committed.load()]{
+            Complete(WriteReview(Path,Report,DriverSize,PhysicsSize,SetupSize));
+        });
+    },UE::Tasks::ETaskPriority::BackgroundNormal);
 }

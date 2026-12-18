@@ -55,7 +55,9 @@ Use **Controls → Log Folder**. Windows Shipping normally saves under `%LOCALAP
 | `<session>.csv.setups.jsonl` | Setup revision, engine version, active car, configured parameters, driver aids, effective brake capacities, differential setting and model details. |
 | `<session>.html` | Latest Telemetry snapshot. This includes the selected session data, so sharing a report shares the recordings inside it. |
 
-Standard logging is the startup default. Launch with `-CarLogEveryFrame` to start in Pro. Switching modes affects the current session. At the tested 120 Hz the physics file alone grows by about 5 MiB per minute. Logging is buffered. Markers, resets, reviews and normal exit flush pending data. A write error appears on the HUD. The physics thread puts samples into a bounded queue and the game thread handles formatting and disk access. Use `dropped` and the step sequence to check for missing samples.
+Standard logging is the startup default. Launch with `-CarLogEveryFrame` to start in Pro. Switching modes affects the current session. At the tested 120 Hz the physics file alone grows by about 5 MiB per minute. Logging is buffered. The physics thread queues samples and the game thread formats batches. A background writer appends driver, physics and setup data in submission order. Markers stay pending until the corresponding rows reach disk. A review captures the rows submitted through the request, even if you resume before the HTML is ready. Normal exit waits for the last writes.
+
+Each file can have up to 4 MiB of unconfirmed data, including queued batches. The HUD shows **Log retrying** after a write failure. Retries check any partial prefix before appending the remaining bytes. **Log incomplete** means a batch or sample was lost. Use `dropped` and the step sequence to check for missing samples.
 
 The in-game report embeds the most recent 24 MiB of each CSV when a file is larger. The raw files stay intact. The viewer accepts dropped CSV files up to 128 MiB each. For a full offline report, including a user-selected starting view, use Python with enough memory for the recordings.
 

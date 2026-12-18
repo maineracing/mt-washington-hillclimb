@@ -39,6 +39,28 @@ class PerformanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lab.metrics([])
 
+    def test_recording_drain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            logs = folder / "Saved/Logs"
+            files = folder / "Saved/Telemetry"
+            logs.mkdir(parents=True)
+            files.mkdir()
+            log = logs / "CarSim.log"
+            line = "Recording drained: writes=2 game_thread=0 driver=4 physics=0 setup=2"
+            log.write_text(line)
+            (files / "test.csv").write_bytes(b"abc\n")
+            setup = files / "test.csv.setups.jsonl"
+            setup.write_bytes(b"{}")
+            self.assertEqual(lab.check_recording(folder), 2)
+            log.write_text(line.replace("game_thread=0", "game_thread=1"))
+            with self.assertRaises(ValueError):
+                lab.check_recording(folder)
+            log.write_text(line)
+            setup.write_bytes(b"")
+            with self.assertRaises(ValueError):
+                lab.check_recording(folder)
+
     def test_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "garage-1"
