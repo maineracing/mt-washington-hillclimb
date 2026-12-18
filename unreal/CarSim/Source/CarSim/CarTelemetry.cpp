@@ -1,4 +1,5 @@
 #include "CarLab.h"
+#include "CarPerformanceLab.h"
 #include "Async/Async.h"
 #include "CarRoadSurface.h"
 #include "CornerRoad.h"
@@ -141,6 +142,8 @@ void ACarPawn::RetryTelemetry(bool Force)
         UE_LOG(LogTemp,Log,TEXT("Telemetry backlog written for %s"),*TelemetryPath);
     }
     bLogWriteFailed=!Ready;
+    static const bool Measure=FParse::Param(FCommandLine::Get(),TEXT("CarPerformance"));
+    if(Measure)FCarPerformanceLab::AddTelemetryTime(FPlatformTime::Seconds()-Now);
 }
 
 const TCHAR* ACarPawn::TelemetryVenue() const

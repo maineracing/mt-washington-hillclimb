@@ -47,6 +47,8 @@ jobs:
         run: python -B scripts/check_public.py
       - name: Check driving suite coverage and telemetry validation
         run: python -B scripts/test_driving_suite.py
+      - name: Test Performance Lab statistics and report
+        run: python -B scripts/test_performance_lab.py
       - name: Verify the external stage importer
         run: python -B venue-importers/rally-stage/test_stage.py
       - name: Validate the base venue registry and route schema

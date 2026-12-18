@@ -567,6 +567,8 @@ private:
     void FinishAITest(ACarPawn* Car);
     void TickCircuitHandlingTest(ACarPawn* Car);
     TSharedPtr<struct FCarDrivingRun> DrivingRun;
+    TSharedPtr<struct FCarPerformanceLab> Performance;
+    bool TickPerformance(ACarPawn* Car);
     void TickDrivingSuite(ACarPawn* Car,float Delta);
     void TickRallyTest(ACarPawn* Car,float Delta);
     void TickRallyGroundTest(ACarPawn* Car);

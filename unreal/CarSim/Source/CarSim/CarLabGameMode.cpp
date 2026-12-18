@@ -1,6 +1,8 @@
 #include "CarLab.h"
 #include "CarMovement.h"
 #include "CarHUDCache.h"
+#include "CarPerformanceLab.h"
+#include "Misc/ScopeExit.h"
 #include "SurfaceLab.h"
 #include "CarVenueTests.h"
 #include "CarHillFilm.h"
@@ -34,12 +36,25 @@
 #include "PhysicsEngine/BodySetup.h"
 
 ACarLabGameMode::ACarLabGameMode(){DefaultPawnClass=ACarPawn::StaticClass();HUDClass=ACarLabHUD::StaticClass();PrimaryActorTick.bCanEverTick=true;}
-void ACarLabGameMode::BeginPlay(){Super::BeginPlay();FParse::Value(FCommandLine::Get(),TEXT("CarTest="),TestName);SettledLoads.Init(0,4);TimingInitialDelta=FApp::GetFixedDeltaTime();bTimingInitialFixed=FApp::UseFixedTimeStep();TimingInitialPhysicsDelta=GetWorld()->GetPhysicsScene()->GetSolver()->GetAsyncDeltaTime();FParse::Value(FCommandLine::Get(),TEXT("CarWallFPS="),TimingWallFPS);}
+void ACarLabGameMode::BeginPlay()
+{
+    Super::BeginPlay();
+    FParse::Value(FCommandLine::Get(),TEXT("CarTest="),TestName);
+    SettledLoads.Init(0,4);
+    TimingInitialDelta=FApp::GetFixedDeltaTime();
+    bTimingInitialFixed=FApp::UseFixedTimeStep();
+    TimingInitialPhysicsDelta=GetWorld()->GetPhysicsScene()->GetSolver()->GetAsyncDeltaTime();
+    FParse::Value(FCommandLine::Get(),TEXT("CarWallFPS="),TimingWallFPS);
+    if(!TestName.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("CarPerformance")))
+        Performance=MakeShared<FCarPerformanceLab>();
+}
 void ACarLabGameMode::Tick(float D){
     Super::Tick(D);if(TestName.IsEmpty()||bWroteReport)return;
     auto* PC=GetWorld()->GetFirstPlayerController();auto* C=PC?Cast<ACarPawn>(PC->GetPawn()):nullptr;
     if(!C||C->Movement()->Wheels.Num()!=4)return;
     C->bTestMode=true;Elapsed+=D;
+    ON_SCOPE_EXIT { if(Performance && bWroteReport)Performance->Save(); };
+    if(Performance && TickPerformance(C))return;
     if(TestName==TEXT("surfaces") || TestName==TEXT("surfacepower") || TestName==TEXT("surfaceturn") || TestName==TEXT("surfacecross")){
         #include "SurfaceTest.inl"
         return;

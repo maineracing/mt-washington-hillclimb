@@ -1,4 +1,5 @@
 #include "CarMovement.h"
+#include "CarPerformanceLab.h"
 #include "CarRoadSurface.h"
 #include "CornerRoad.h"
 #include "MortonBalance.h"
@@ -143,7 +144,7 @@ static float RollingDistance(UWorld& World, const FHitResult& Hit, const Chaos::
 
 // Torque reaches the wheels after Chaos simulates the engine and gearbox, and
 // before it resolves each tire's combined longitudinal and lateral contact force.
-class FCarWheelSimulation final : public UChaosWheeledVehicleSimulation
+class FCarWheelSimulation : public UChaosWheeledVehicleSimulation
 {
 public:
     FCarWheelSimulation(bool Race, bool Rally, bool Winter, EDirtBalance Balance, const Midnight2026::FHandling& Setup, FCarDriverAids Aids, ECarTire Tires,
@@ -900,12 +901,29 @@ private:
     }
 };
 
+// Only the benchmark pays for reading the clock on the physics thread.
+class FTimedWheelSimulation final : public FCarWheelSimulation
+{
+public:
+    using FCarWheelSimulation::FCarWheelSimulation;
+    void TickVehicle(UWorld* WorldIn,float Dt,const FChaosVehicleAsyncInput& Input,
+        FChaosVehicleAsyncOutput& Output,Chaos::FRigidBodyHandle_Internal* Handle) override
+    {
+        const uint64 Start=FPlatformTime::Cycles64();
+        FCarWheelSimulation::TickVehicle(WorldIn,Dt,Input,Output,Handle);
+        FCarPerformanceLab::AddVehicleCycles(FPlatformTime::Cycles64()-Start);
+    }
+};
+
 TUniquePtr<Chaos::FSimpleWheeledVehicle> UCarMovement::CreatePhysicsVehicle()
 {
     PowerReading=MakeShared<FCarPowerReading,ESPMode::ThreadSafe>();
     PowerReading->PhysicsLog=MakeShared<FCarPhysicsLog,ESPMode::ThreadSafe>();
     PowerReading->MiniRallyRoad=MiniRallyRoad;
     PowerReading->RallyBrakeLevel.Store(RallyBrakeLevel);
-    VehicleSimulationPT=MakeUnique<FCarWheelSimulation>(bMidnight2026,bRally,bWinter,DirtBalance,Handling,DriverAids,TireType,PowerReading);
+    if(FParse::Param(FCommandLine::Get(),TEXT("CarPerformance")))
+        VehicleSimulationPT=MakeUnique<FTimedWheelSimulation>(bMidnight2026,bRally,bWinter,DirtBalance,Handling,DriverAids,TireType,PowerReading);
+    else
+        VehicleSimulationPT=MakeUnique<FCarWheelSimulation>(bMidnight2026,bRally,bWinter,DirtBalance,Handling,DriverAids,TireType,PowerReading);
     return UChaosVehicleMovementComponent::CreatePhysicsVehicle();
 }
